@@ -66,3 +66,26 @@ fn test_failures_and_results_are_parsed() {
     assert_eq!((total.passed, total.failed, total.ignored), (5, 1, 2));
     assert!(test_result_counts("running 3 tests").is_none());
 }
+
+/// Меню дерева проекта: пункты по порядку, горячие буквы не повторяются.
+#[test]
+fn project_menu_items_and_unique_hotkeys() {
+    use tvision::widgets::menu::MenuItem;
+    let menu = project_menu();
+    let items: Vec<(&str, u16)> = menu
+        .items
+        .iter()
+        .filter_map(|it| match it {
+            MenuItem::Command { name, command, .. } => Some((name.as_str(), *command)),
+            _ => None,
+        })
+        .collect();
+    let titles: Vec<String> = items.iter().map(|(n, _)| n.replace('~', "").trim_end_matches("...").to_string()).collect();
+    assert_eq!(titles, ["Новый файл", "Переименовать", "Удалить", "Найти в файлах", "Заменить в файлах"]);
+    let commands: Vec<u16> = items.iter().map(|(_, c)| *c).collect();
+    assert_eq!(commands, [CM_TREE_NEW, CM_TREE_RENAME, CM_TREE_DELETE, CM_FIND_FILES, CM_REPLACE_FILES]);
+    let mut hot: Vec<String> = items.iter().map(|(n, _)| n.split('~').nth(1).unwrap().to_lowercase()).collect();
+    hot.sort();
+    hot.dedup();
+    assert_eq!(hot.len(), items.len());
+}

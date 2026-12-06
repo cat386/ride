@@ -27,6 +27,9 @@ impl Ide {
         for c in [CM_COMPLETE, CM_GOTO_DEF, CM_FIND_REFS, CM_CODE_ACTIONS, CM_SYMBOL_FILE, CM_RENAME] {
             set(app, c, code && self.any_lsp());
         }
+        // Команды дерева проекта — по выбранному узлу (серые в его меню).
+        let node = self.project_win.and_then(|id| app.find::<ProjectWindow>(id)).and_then(|w| w.current_data()).filter(|_| has_p).unwrap_or_default();
+        crate::toolwins::set_tree_commands(&mut app.ctx, &node);
         set(app, CM_NAV_BACK, !self.lsp_state.nav.is_empty());
         set(app, CM_DIAGNOSTICS, self.any_lsp());
         set(app, CM_SYMBOL_PROJECT, self.lsp.is_some());

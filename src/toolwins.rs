@@ -2,8 +2,10 @@
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
-use emojis_rs::{EMOJI_CROSS, EMOJI_FILE, EMOJI_FOLDER, EMOJI_INFO, EMOJI_RUST, EMOJI_WARNING};
+use emojis_rs::{EMOJI_ERROR, EMOJI_FILE, EMOJI_FOLDER, EMOJI_INFO, EMOJI_RUST, EMOJI_WARNING};
+use tvision::event::{MB_LEFT, MB_RIGHT};
 use tvision::*;
 
 use crate::cmds::*;
@@ -238,6 +240,60 @@ impl ProjectWindow {
     pub fn current_data(&self) -> Option<String> {
         self.win.group.find::<TreeView>(self.tree_id).and_then(|t| t.current()).map(|n| n.data.clone())
     }
+
+    /// Правый щелчок по дереву: выделить узел под мышью и показать меню у
+    /// мыши. `false` — щелчок мимо дерева (рамка, полоса прокрутки).
+    fn right_click(&mut self, m: MouseEvent, ctx: &mut Ctx) -> bool {
+        // `m.pos` — в координатах владельца окна; дереву нужны координаты окна.
+        let in_window = m.pos - self.win.group.vs.origin;
+        let Some(tree) = self.win.group.find_mut::<TreeView>(self.tree_id) else { return false };
+        let local = tree.vs.make_local(in_window);
+        if local.x < 0 || local.y < 0 || local.x >= tree.vs.size.x || local.y >= tree.vs.size.y {
+            return false;
+        }
+        // Пустое место бывает только под последней строкой, когда все строки
+        // помещаются и дерево не прокручено. Тогда выбирается корень проекта:
+        // файловые пункты недоступны, новый файл создаётся в `src`.
+        if (local.y as usize) < tree.row_count() {
+            // Строку выбирает само дерево — обычным щелчком левой. Точка — у
+            // правого края строки, чтобы не попасть в стрелку и не свернуть узел.
+            let pos = Point::new(tree.vs.origin.x + tree.vs.size.x - 1, in_window.y);
+            let left = MouseEvent { pos, buttons: MB_LEFT, double: false, mods: Mods::NONE, wheel: 0 };
+            tree.handle_event(&mut Event::MouseDown(left), ctx);
+        } else {
+            tree.set_cursor_row(0);
+        }
+        let data = tree.current().map(|n| n.data.clone()).unwrap_or_default();
+        set_tree_commands(ctx, &data);
+        let id = self.win.group.vs.id;
+        ctx.with_program(move |app| {
+            app.focus(id);
+            let origin = app.group.owner_origin_of(id).unwrap_or_default();
+            app.ctx.popup_menu(Rc::new(project_menu()), origin + m.pos);
+        });
+        true
+    }
+}
+
+/// Контекстное меню дерева проекта. Клавиши — те же, что в самом дереве;
+/// поиск и замена идут по всему проекту.
+pub fn project_menu() -> Menu {
+    Menu::new()
+        .item_key("~Н~овый файл...", CM_TREE_NEW, kb::key(Key::Ins), "Ins")
+        .item_key("~П~ереименовать...", CM_TREE_RENAME, kb::ctrl('R'), "Ctrl+R")
+        .item_key("~У~далить...", CM_TREE_DELETE, kb::key(Key::Del), "Del")
+        .separator()
+        .item("Найти в ~ф~айлах...", CM_FIND_FILES)
+        .item("Заменить в фа~й~лах...", CM_REPLACE_FILES)
+}
+
+/// Доступность команд дерева по данным выбранного узла `data`: создать —
+/// при открытом проекте, переименовать и удалить — только файл.
+pub fn set_tree_commands(ctx: &mut Ctx, data: &str) {
+    let file = data.starts_with("file:");
+    ctx.set_command(CM_TREE_NEW, !data.is_empty());
+    ctx.set_command(CM_TREE_RENAME, file);
+    ctx.set_command(CM_TREE_DELETE, file);
 }
 
 /// Узел каталога с файлами `.rs` (рекурсивно, каталоги вперёд).
@@ -296,7 +352,8 @@ impl View for ProjectWindow {
 
     fn handle_event(&mut self, ev: &mut Event, ctx: &mut Ctx) {
         // Операции с файлами: Ins — создать, Ctrl+R — переименовать, Del
-        // (приходит и командой «Удалить выделенное») — удалить.
+        // (приходит и командой «Удалить выделенное») — удалить. Правая
+        // кнопка — меню с этими же командами и поиском по файлам.
         let op = match ev {
             Event::KeyDown(k) if k.key == Key::Ins && k.mods == Mods::NONE => Some(CM_TREE_NEW),
             Event::KeyDown(k) if *k == kb::ctrl('R') => Some(CM_TREE_RENAME),
@@ -304,6 +361,12 @@ impl View for ProjectWindow {
             Event::Command(m) if m.command == cm::CLEAR => Some(CM_TREE_DELETE),
             _ => None,
         };
+        if let Event::MouseDown(m) = ev {
+            if m.buttons & MB_RIGHT != 0 && self.right_click(*m, ctx) {
+                ev.clear();
+                return;
+            }
+        }
         if let Some(c) = op {
             ctx.post_command(c, Info::None);
             ev.clear();
@@ -516,10 +579,10 @@ impl MessagesWindow {
     /// Добавить строку (и показать её — список прокручивается вниз).
     pub fn push(&mut self, e: MsgEntry) {
         let shown = match e.kind {
-            MsgKind::Error => format!("{EMOJI_CROSS}  {}", e.text),
+            MsgKind::Error => format!("{EMOJI_ERROR}  {}", e.text),
             MsgKind::Warning => format!("{EMOJI_WARNING}  {}", e.text),
             MsgKind::Note => format!("  {}", e.text),
-            MsgKind::Found => format!("›  {}", e.text),
+            MsgKind::Found => format!("🔍  {}", e.text),
             MsgKind::Info => format!("{EMOJI_INFO}  {}", e.text),
         };
         self.entries.push(e);

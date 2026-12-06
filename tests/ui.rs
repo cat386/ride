@@ -1082,3 +1082,138 @@ edition = \"2021\"
     assert_eq!(p.name, "app");
     assert_eq!(p.dir, app_dir);
 }
+
+/// Терминал теста, который отвечает модальным окнам: клавиши из `answers`
+/// приходят, только когда очередь программы пуста — то есть уже внутри
+/// диалога, открытого командой из этой очереди.
+struct Answering {
+    inner: HeadlessBackend,
+    answers: std::rc::Rc<std::cell::RefCell<std::collections::VecDeque<KeyEvent>>>,
+}
+
+impl tvision::platform::Backend for Answering {
+    fn size(&self) -> Point {
+        self.inner.size()
+    }
+    fn read(&mut self, timeout: std::time::Duration) -> Option<tvision::platform::RawEvent> {
+        match self.answers.borrow_mut().pop_front() {
+            Some(k) => Some(tvision::platform::RawEvent::Key(k)),
+            None => self.inner.read(timeout),
+        }
+    }
+    fn flush(&mut self, screen: &tvision::ScreenBuffer, cursor: Option<Point>, insert: bool) {
+        self.inner.flush(screen, cursor, insert)
+    }
+    fn last_frame(&self) -> Option<&tvision::ScreenBuffer> {
+        self.inner.last_frame()
+    }
+}
+
+/// Правый щелчок в дереве проекта: узел под мышью выделяется, у мыши —
+/// меню. Для каталога и пустого места «Переименовать» и «Удалить» серые;
+/// пункт меню запускает ту же команду, что клавиша, для выделенного узла.
+#[test]
+fn project_tree_context_menu() {
+    let base = std::env::temp_dir().join(format!("ride_ui_treemenu_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let mut p = Project::create(&base, "demo").unwrap();
+    p.open_files.clear();
+    p.save().unwrap();
+    let mut inner = HeadlessBackend::new(120, 40);
+    inner.esc_budget = 0;
+    let answers = std::rc::Rc::new(std::cell::RefCell::new(std::collections::VecDeque::new()));
+    let backend = Answering { inner, answers: answers.clone() };
+    let mut app = Program::new(Box::new(backend), Some(menu_bar()), Some(status_line()));
+    let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+    ide.startup(&mut app, vec![p.file().display().to_string()]);
+    app.pump(&mut ide);
+    let mut t = T { app, ide, dir: p.dir };
+    let src = t.dir.join("src");
+
+    let pw = t.ide.project_win.unwrap();
+    {
+        let w = t.app.find_mut::<ProjectWindow>(pw).unwrap();
+        let tid = w.tree_id;
+        w.win.group.find_mut::<TreeView>(tid).unwrap().expand_all();
+    }
+    t.pump();
+    let pb = t.app.group.view(pw).unwrap().vs().bounds();
+    // Строка дерева с текстом `what` (в пределах окна «Проект»).
+    let row = |t: &T, what: &str| -> Point {
+        let screen = t.screen();
+        let y = screen.lines().enumerate().skip(pb.a.y as usize + 1).find(|(_, l)| l.contains(what)).map(|(y, _)| y);
+        Point::new(
+            pb.a.x + 4,
+            y.unwrap_or_else(|| {
+                panic!(
+                    "{what} нет на экране
+{screen}"
+                )
+            }) as i32,
+        )
+    };
+    let right_click = |t: &mut T, p: Point| {
+        let m = MouseEvent { pos: p, buttons: tvision::event::MB_RIGHT, double: false, mods: Mods::NONE, wheel: 0 };
+        t.app.put_event(Event::MouseDown(m));
+        t.app.put_event(Event::MouseUp(m));
+        t.pump();
+    };
+    let selected = |t: &T| t.app.find::<ProjectWindow>(pw).unwrap().current_data().unwrap_or_default();
+    let menu_shown = |t: &T| {
+        let s = t.screen();
+        ["Новый файл", "Переименовать", "Удалить", "Найти в файлах", "Заменить в файлах"].iter().all(|i| s.contains(i))
+    };
+    // Пункт меню горячей буквой; `reply` — ответ открытому им диалогу.
+    let choose = |t: &mut T, hot: char, reply: &[KeyEvent]| {
+        answers.borrow_mut().extend(reply.iter().copied());
+        t.app.put_event(Event::KeyDown(KeyEvent::new(Key::Char(hot), Mods::NONE)));
+        t.pump();
+        assert!(answers.borrow().is_empty(), "диалог не открылся: {}", t.screen());
+    };
+    let typed = |s: &str| s.chars().map(|c| KeyEvent::new(Key::Char(c), Mods::NONE)).collect::<Vec<_>>();
+
+    // Файл: выделяется, все пункты доступны.
+    let main = src.join("main.rs");
+    let p = row(&t, "main.rs");
+    right_click(&mut t, p);
+    assert_eq!(selected(&t), format!("file:{}", main.display()));
+    assert!(menu_shown(&t), "{}", t.screen());
+    assert!(t.app.command_enabled(CM_TREE_NEW) && t.app.command_enabled(CM_TREE_RENAME) && t.app.command_enabled(CM_TREE_DELETE));
+    // «~У~далить» — вопрос об удалении main.rs; Esc — файл на месте.
+    choose(&mut t, 'у', &[kb::key(Key::Esc)]);
+    assert!(!menu_shown(&t));
+    assert!(main.is_file());
+
+    // «~П~ереименовать» — окно ввода с именем выделенного файла.
+    let p = row(&t, "main.rs");
+    right_click(&mut t, p);
+    let mut reply = vec![kb::key(Key::End)];
+    reply.extend(std::iter::repeat_n(kb::key(Key::Backspace), "main.rs".len()));
+    reply.extend(typed("app.rs"));
+    reply.push(kb::ENTER);
+    choose(&mut t, 'п', &reply);
+    assert!(src.join("app.rs").is_file() && !main.exists(), "{:?}", messages(&t));
+
+    // Каталог: переименование и удаление серые, создать можно.
+    let p = row(&t, "src");
+    right_click(&mut t, p);
+    assert_eq!(selected(&t), format!("dir:{}", src.display()));
+    assert!(menu_shown(&t));
+    assert!(t.app.command_enabled(CM_TREE_NEW));
+    assert!(!t.app.command_enabled(CM_TREE_RENAME) && !t.app.command_enabled(CM_TREE_DELETE));
+    t.key(kb::key(Key::Esc));
+    assert!(!menu_shown(&t));
+
+    // Пустое место под деревом: выбран корень проекта.
+    right_click(&mut t, Point::new(pb.a.x + 4, pb.b.y - 3));
+    assert_eq!(selected(&t), "project");
+    assert!(menu_shown(&t));
+    assert!(!t.app.command_enabled(CM_TREE_RENAME) && !t.app.command_enabled(CM_TREE_DELETE));
+    // «Найти в ~ф~айлах» — обычный поиск по всему проекту.
+    let mut reply = typed("fn main");
+    reply.push(kb::ENTER);
+    choose(&mut t, 'ф', &reply);
+    assert!(!menu_shown(&t));
+    assert!(messages(&t).iter().any(|m| m.contains("— Найдено: 1 в файлах: 1")), "{:?}", messages(&t));
+}

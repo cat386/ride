@@ -54,16 +54,7 @@ impl Ide {
         for c in [self.lsp.take(), self.lsp_toml.take()].into_iter().flatten() {
             c.stop();
         }
-        if let Some(p) = &mut self.project {
-            let files: Vec<String> = Self::windows::<CodeWindow>(app)
-                .into_iter()
-                .filter_map(|id| app.find::<CodeWindow>(id).map(|w| w.path()))
-                .filter(|f| !f.as_os_str().is_empty())
-                .map(|f| p.rel(&f))
-                .collect();
-            p.open_files = files;
-            let _ = p.save();
-        }
+        self.save_open_files(app);
         if !self.headless {
             self.cfg.save();
         }

@@ -8,6 +8,19 @@ impl Ide {
         Self::windows::<CodeWindow>(app).into_iter().any(|id| app.find::<CodeWindow>(id).map(|w| w.editor().fe.editor.modified).unwrap_or(false))
     }
 
+    pub(in crate::ide) fn save_open_files(&mut self, app: &Program) {
+        if let Some(p) = &mut self.project {
+            let files: Vec<String> = Self::windows::<CodeWindow>(app)
+                .into_iter()
+                .filter_map(|id| app.find::<CodeWindow>(id).map(|w| w.path()))
+                .filter(|f| !f.as_os_str().is_empty())
+                .map(|f| p.rel(&f))
+                .collect();
+            p.open_files = files;
+            let _ = p.save();
+        }
+    }
+
     /// Сохранить все изменённые окна кода (с форматированием, если оно включено)
     /// и состояние проекта. Результат — тексты ошибок записи.
     pub fn save_all(&mut self, app: &mut Program) -> Vec<String> {

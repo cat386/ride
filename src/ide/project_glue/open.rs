@@ -20,16 +20,7 @@ impl Ide {
                 _ => return false,
             }
         }
-        if let Some(p) = &mut self.project {
-            let files: Vec<String> = Self::windows::<CodeWindow>(app)
-                .into_iter()
-                .filter_map(|id| app.find::<CodeWindow>(id).map(|w| w.path()))
-                .filter(|f| !f.as_os_str().is_empty())
-                .map(|f| p.rel(&f))
-                .collect();
-            p.open_files = files;
-            let _ = p.save();
-        }
+        self.save_open_files(app);
         for id in Self::windows::<CodeWindow>(app) {
             app.desktop_mut().group.remove(id);
         }

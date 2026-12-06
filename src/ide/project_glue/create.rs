@@ -29,13 +29,40 @@ impl Ide {
         }
     }
 
-    /// «Открыть проект»: выбрать `Cargo.toml` проекта.
+    /// «Открыть проект»: выбрать `Cargo.toml` проекта. Окно открывается
+    /// рядом с последним проектом.
+    ///
+    /// Шаблон `Cargo.toml` без `*` и `?`, поэтому сам диалог по выбранной
+    /// папке не переходит: он закрывается с именем `папка/Cargo.toml`. Если
+    /// такого файла нет, это переход в папку — окно открывается снова, уже в
+    /// ней, со списком в фокусе.
     pub(in crate::ide) fn choose_project_file(&mut self, app: &mut Program) {
-        let d = FileDialog::new("Cargo.toml", "Открыть проект — Cargo.toml", "~И~мя", fd::OPEN_BUTTON, 110);
-        let (cmd, d) = dialogs::exec(app, d);
-        if cmd != cm::CANCEL {
+        let mut dir = self.cfg.default_parent();
+        let mut focus_list = false;
+        loop {
+            let mut d = FileDialog::new("Cargo.toml", "Открыть проект — Cargo.toml", "~И~мя", fd::OPEN_BUTTON | fd::NO_LOAD_DIR, 110);
+            d.directory = dir.clone();
+            if focus_list {
+                if let Some(id) = d.dlg.win.group.children.iter().find(|c| c.as_any().is::<FileList>()).map(|c| c.vs().id) {
+                    d.dlg.select(id);
+                }
+            }
+            // После выбора фокуса: строка «Имя» берёт первую запись списка,
+            // только когда она сама не в фокусе.
+            d.read_directory();
+            let (cmd, d) = dialogs::exec(app, d);
+            if cmd == cm::CANCEL {
+                return;
+            }
             let f = d.file_name();
-            self.open_project(app, &f);
+            let is_cargo = f.file_name().is_some_and(|n| n.eq_ignore_ascii_case("Cargo.toml"));
+            match f.parent().filter(|p| is_cargo && !f.exists() && p.is_dir()) {
+                Some(p) => {
+                    dir = p.to_path_buf();
+                    focus_list = true;
+                }
+                None => return self.open_project(app, &f),
+            }
         }
     }
 

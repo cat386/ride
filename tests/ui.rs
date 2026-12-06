@@ -1024,3 +1024,61 @@ fn command_palette_runs_a_command() {
     let goto = all.iter().find(|c| c.command == CM_GOTO_FILE).expect("Перейти к файлу");
     assert_eq!(goto.key, "Ctrl+P");
 }
+
+/// «Открыть проект»: Enter на папке без Cargo.toml переходит в неё (окно
+/// выбора остаётся, ошибки нет), Enter на вложенной папке с Cargo.toml
+/// открывает проект. Раньше окно закрывалось с «нет Cargo.toml».
+#[test]
+fn open_project_dialog_enters_folders() {
+    let base = std::env::temp_dir().join(format!("ride_ui_chooser_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let demo = Project::create(&base, "demo").unwrap();
+    let app_dir = base.join("ws").join("app");
+    std::fs::create_dir_all(app_dir.join("src")).unwrap();
+    std::fs::write(
+        app_dir.join("Cargo.toml"),
+        "[package]
+name = \"app\"
+version = \"0.1.0\"
+edition = \"2021\"
+",
+    )
+    .unwrap();
+    std::fs::write(
+        app_dir.join("src/main.rs"),
+        "fn main() {}
+",
+    )
+    .unwrap();
+
+    // Окно открывается рядом с последним проектом (base): Tab — к списку,
+    // «w» — к папке ws\, Enter — внутрь; там список уже в фокусе: «a» — app\.
+    // Если окно не останется открытым, ввод кончится раньше — модальные
+    // окна закроет запас Esc, и проверки ниже не пройдут (а не зависнут).
+    let mut b = HeadlessBackend::new(120, 40);
+    b.esc_budget = 5;
+    let mut app = Program::new(Box::new(b), Some(menu_bar()), Some(status_line()));
+    let cfg = Config { lsp_enabled: false, recent: vec![demo.dir.display().to_string()], ..Config::default() };
+    let mut ide = Ide::new(cfg, true);
+    ide.startup(&mut app, vec![]);
+    app.pump(&mut ide);
+    app.put_event(Event::command_event(CM_OPEN_PROJECT));
+    let key = |c: char| KeyEvent::new(Key::Char(c), Mods::NONE);
+    for k in [KeyEvent::new(Key::Tab, Mods::NONE), key('w'), kb::ENTER, key('a'), kb::ENTER] {
+        app.put_event(Event::KeyDown(k));
+    }
+    app.pump(&mut ide);
+    app.pump(&mut ide);
+
+    let s = app.screen_text();
+    assert!(!s.contains("Нет Cargo.toml"), "{}", s);
+    let p = ide.project.clone().unwrap_or_else(|| {
+        panic!(
+            "проект не открыт:
+{}",
+            s
+        )
+    });
+    assert_eq!(p.name, "app");
+    assert_eq!(p.dir, app_dir);
+}

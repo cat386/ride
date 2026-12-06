@@ -46,11 +46,12 @@ impl Project {
     }
 
     /// Каталог проекта по пути, который указал пользователь: файл проекта,
-    /// `Cargo.toml` или сам каталог.
+    /// `Cargo.toml` (даже несуществующий) или сам каталог.
     pub fn dir_of(p: &Path) -> PathBuf {
+        let cargo = p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("Cargo.toml"));
         if Self::is_project_file(p) {
             p.parent().and_then(Path::parent).map(Path::to_path_buf).unwrap_or_default()
-        } else if p.is_file() {
+        } else if cargo || p.is_file() {
             p.parent().map(Path::to_path_buf).unwrap_or_default()
         } else {
             p.to_path_buf()
@@ -163,7 +164,7 @@ impl Project {
     pub fn adopt(dir: &Path) -> Result<Self, String> {
         let dir = tvision::widgets::editor::absolute(dir);
         let cargo = dir.join("Cargo.toml");
-        let text = std::fs::read_to_string(&cargo).map_err(|_| format!("в каталоге {} нет Cargo.toml — это не исходники Rust", dir.display()))?;
+        let text = std::fs::read_to_string(&cargo).map_err(|_| format!("Нет Cargo.toml в каталоге:\n{}", dir.display()))?;
         let name = cargo_package_name(&text)
             .or_else(|| dir.file_name().map(|n| n.to_string_lossy().to_string()))
             .filter(|n| !n.is_empty())

@@ -154,7 +154,14 @@ fn adopt_cargo_dir() {
     let _ = std::fs::remove_dir_all(&base);
     let dir = base.join("tool dir");
     std::fs::create_dir_all(dir.join("src")).unwrap();
-    assert!(Project::adopt(&dir).unwrap_err().contains("нет Cargo.toml"));
+    assert!(Project::adopt(&dir).unwrap_err().starts_with(
+        "Нет Cargo.toml в каталоге:
+"
+    ));
+    // Несуществующий Cargo.toml — всё равно его каталог, а не сам путь.
+    assert_eq!(Project::dir_of(&dir.join("Cargo.toml")), dir);
+    assert_eq!(Project::dir_of(&dir.join("cargo.TOML")), dir);
+    assert_eq!(Project::dir_of(&dir), dir);
     std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"my-tool\"\nversion = \"0.1.0\"\n").unwrap();
     std::fs::write(dir.join("src/lib.rs"), "pub fn f() {}\n").unwrap();
     let p = Project::adopt(&dir).unwrap();

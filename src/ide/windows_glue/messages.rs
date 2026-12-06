@@ -20,8 +20,17 @@ impl Ide {
         self.msgs(app).info(text);
     }
 
+    /// Окно ошибки по размеру текста: длинный путь не обрезается.
     pub(in crate::ide) fn error(app: &mut Program, text: &str) {
-        message_box(app, &format!("\x03{}", text.replace('\n', "\n\x03")), mf::ERROR | mf::OK_BUTTON);
+        // Текст окна сообщения — с 3-го столбца до w-2, со 2-й строки до h-3.
+        let max_w = (app.desktop().group.vs.size.x - 2).clamp(40, 76);
+        let widest = text.lines().map(tvision::text::str_width).max().unwrap_or(0) as i32;
+        let w = (widest + 7).clamp(40, max_w);
+        let inner = (w - 5).max(1);
+        let rows: i32 = text.lines().map(|l| (tvision::text::str_width(l) as i32 + inner - 1).max(inner) / inner).sum();
+        let h = (rows + 5).clamp(9, 20);
+        let msg = format!("\x03{}", text.replace('\n', "\n\x03"));
+        dialogs::message_box_rect(app, tvision::Rect::new(0, 0, w, h), &msg, mf::ERROR | mf::OK_BUTTON, true);
     }
 
     pub(in crate::ide) fn info_box(app: &mut Program, text: &str) {

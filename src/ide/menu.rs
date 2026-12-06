@@ -31,7 +31,9 @@ pub fn menu_bar() -> Menu {
                 .command(cm::SAVE_ALL)
                 .separator()
                 .item("~Т~ерминал", cm::DOS_SHELL)
+                .separator()
                 .item("~П~араметры среды...", CM_OPTIONS)
+                .separator()
                 .item_key("В~ы~ход", cm::QUIT, kb::ALT_X, "Alt+X"),
         )
         .submenu(

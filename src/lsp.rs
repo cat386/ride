@@ -21,8 +21,8 @@ mod parse;
 mod types;
 mod uri;
 
-pub use client::{LspClient, ReqKind};
-pub use parse::{parse_hover, parse_workspace_edit, strip_snippet};
+pub use client::LspClient;
+pub use parse::{parse_hover, strip_snippet};
 pub use types::*;
 pub use uri::*;
 

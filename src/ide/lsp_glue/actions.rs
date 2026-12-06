@@ -1,5 +1,3 @@
-#![allow(unused_imports)]
-
 use super::imports::*;
 impl Ide {
     // Быстрые исправления
@@ -20,7 +18,7 @@ impl Ide {
             .map(|v| v.iter().filter(|d| d.range.start.line <= r.end.line && d.range.end.line >= r.start.line).cloned().collect())
             .unwrap_or_default();
         let Some(rid) = self.client_mut(srv).map(|c| c.code_actions(&path, r, &diags)) else { return };
-        self.lsp_state.wait.insert((srv, rid), Wait::Actions { win: id });
+        self.lsp_state.wait.insert((srv, rid), Wait::Actions);
     }
 
     /// Показать список исправлений и применить выбранное.

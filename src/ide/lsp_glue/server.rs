@@ -1,5 +1,3 @@
-#![allow(unused_imports)]
-
 use super::imports::*;
 impl Ide {
     // Запуск и остановка

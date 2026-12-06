@@ -1,7 +1,5 @@
-#![allow(unused_imports)]
-
 use super::imports::*;
-use super::{git_url, status, Outcome, PullMode, State};
+use super::{git_url, status, Outcome, PullMode};
 
 impl Ide {
     pub(in crate::ide) fn git_command(&mut self, app: &mut Program, command: u16) -> bool {

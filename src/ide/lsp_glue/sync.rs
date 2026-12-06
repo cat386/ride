@@ -1,5 +1,3 @@
-#![allow(unused_imports)]
-
 use super::imports::*;
 impl Ide {
     /// Окна кода, текст которых показывается серверам (файлы `.rs` и `.toml`).

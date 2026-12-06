@@ -8,8 +8,8 @@ license = "MIT"
 [dependencies]
 pulldown-cmark = { version = "0.13.6", default-features = false }
 emojis-rs = "0.1.3"
-# Ревизия совпадает с checkout tvision-rs в .github/workflows/ci.yml:
-# при обновлении меняйте обе (и `cargo update -p tvision-rs`).
+# Ревизия закреплена; для обновления смените rev и выполните
+# `cargo update -p tvision-rs`.
 tvision-rs = { git = "https://github.com/cat386/tvision-rs", rev = "658e536ec0f45ebabf8cdf89f6f2ec6f5132a2b2" }
 
 [lib]

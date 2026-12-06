@@ -1,9 +1,9 @@
 use super::*;
 
-/// Сервер для Cargo.toml: по умолчанию crates-lsp; taplo (прежний
-/// сервер) заменяется на crates-lsp, своё значение и «выключен» — остаются.
+/// Сервер для Cargo.toml: по умолчанию crates-lsp; своё значение и
+/// «выключен» — остаются.
 #[test]
-fn toml_server_setting_migrates() {
+fn toml_server_setting_loads() {
     let load = |v: Option<&str>| {
         let mut pairs = vec![("theme", Json::Num(1.0))];
         if let Some(v) = v {
@@ -12,8 +12,6 @@ fn toml_server_setting_migrates() {
         Config::from_json(&Json::obj(pairs)).toml_lsp_command
     };
     assert_eq!(load(None), "crates-lsp");
-    assert_eq!(load(Some("taplo lsp stdio")), "crates-lsp", "taplo заменён");
-    assert_eq!(load(Some("taplo lsp stdio --colors never")), "crates-lsp", "taplo заменён");
     assert_eq!(load(Some("/opt/bin/crates-lsp")), "/opt/bin/crates-lsp", "своё — как есть");
     assert_eq!(load(Some("")), "", "выключен");
 }

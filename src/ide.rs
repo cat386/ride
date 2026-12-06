@@ -23,7 +23,6 @@ mod ui_glue;
 mod windows_glue;
 
 pub use help::HELP_SOURCE;
-pub use lsp_glue::{LspState, Srv};
 pub use menu::{menu_bar, status_line};
 pub use paths::same_file;
 pub(crate) use prelude::*;

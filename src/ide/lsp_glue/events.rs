@@ -1,5 +1,3 @@
-#![allow(unused_imports)]
-
 use super::imports::*;
 impl Ide {
     pub(in crate::ide::lsp_glue) fn lsp_event(&mut self, app: &mut Program, srv: Srv, e: LspEvent) {
@@ -75,7 +73,7 @@ impl Ide {
                 }
             }
             LspEvent::CodeActions { id, items } => {
-                if let Some(Wait::Actions { .. }) = self.lsp_state.wait.remove(&(srv, id)) {
+                if let Some(Wait::Actions) = self.lsp_state.wait.remove(&(srv, id)) {
                     self.show_code_actions(app, srv, items);
                 }
             }

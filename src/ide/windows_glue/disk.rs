@@ -45,7 +45,7 @@ impl Ide {
             let Ok(bytes) = std::fs::read(&path) else { continue };
             let text = String::from_utf8_lossy(&bytes).into_owned();
             let (same, modified) = (w.editor().same_text(&text), w.editor().fe.editor.modified);
-            // Своё же сохранение (F2, rustfmt, генерация кода) даёт тот же текст.
+            // Своё же сохранение (F2, rustfmt) даёт тот же текст.
             let reload = !same
                 && (!modified
                     || {

@@ -1,5 +1,3 @@
-#![allow(unused_imports)]
-
 use super::imports::*;
 use super::{status, Outcome};
 impl Ide {

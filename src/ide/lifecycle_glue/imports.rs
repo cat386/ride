@@ -1,5 +1,3 @@
-#![allow(unused_imports)]
-
 pub(crate) use crate::cmds::*;
 pub(crate) use crate::codeedit::CodeWindow;
 pub(crate) use crate::ide::{find_project_file, Ide};

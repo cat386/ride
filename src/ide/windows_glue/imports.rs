@@ -1,5 +1,3 @@
-#![allow(unused_imports)]
-
 pub(crate) use crate::codeedit::CodeWindow;
 pub(crate) use crate::dialogs::{self, message_box};
 pub(crate) use crate::ide::{resolve, same_file, Ide};

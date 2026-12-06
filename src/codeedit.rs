@@ -19,7 +19,7 @@ mod window;
 
 pub use crate::names::is_ident_char;
 pub use completion::{Completion, AUTO_COMPLETE, COMPLETION_ROWS};
-pub use editor::{disk_stamp, CodeEditor, DiskStamp, Underline};
+pub use editor::{disk_stamp, CodeEditor, Underline};
 pub use gutter::Gutter;
 pub use window::CodeWindow;
 

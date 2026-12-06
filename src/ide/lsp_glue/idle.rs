@@ -1,5 +1,3 @@
-#![allow(unused_imports)]
-
 use super::imports::*;
 impl Ide {
     pub fn lsp_idle(&mut self, app: &mut Program) {

@@ -50,7 +50,6 @@ pub struct LspClient {
     docs: HashMap<PathBuf, i64>,
     pub encoding: Encoding,
     pub ready: bool,
-    pub root: PathBuf,
     /// Язык документов (`languageId` в `didOpen`): `rust`, `toml`.
     pub language: String,
     /// Сообщения, отправленные до ответа на initialize (сервер их ждёт после).
@@ -199,7 +198,6 @@ impl LspClient {
             docs: HashMap::new(),
             encoding: Encoding::Utf16,
             ready: false,
-            root: root.to_path_buf(),
             language: language.to_string(),
             queued: Vec::new(),
             progress: HashMap::new(),
@@ -598,10 +596,5 @@ impl LspClient {
         }
         let _ = self.child.kill();
         let _ = self.child.wait();
-    }
-
-    /// Жив ли процесс сервера.
-    pub fn alive(&mut self) -> bool {
-        matches!(self.child.try_wait(), Ok(None))
     }
 }

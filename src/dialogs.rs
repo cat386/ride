@@ -170,11 +170,6 @@ fn field_with(d: &mut Dialog, x: i32, y: i32, label: &str, text: &str, w: i32, c
     id
 }
 
-/// Кнопки OK и «Отмена» по центру строки `y`.
-pub fn ok_cancel(d: &mut Dialog, y: i32) {
-    action_cancel(d, y, "O~K~");
-}
-
 pub fn action_cancel(d: &mut Dialog, y: i32, action: &str) {
     let w = d.win.group.vs.size.x;
     d.add(Button::new(Rect::new(w / 2 - 14, y, w / 2, y + 2), action, cm::OK, bf::DEFAULT));
@@ -457,10 +452,8 @@ impl Config {
         }
         c.lsp_command = Some(j.str("lsp_command")).filter(|s| !s.trim().is_empty()).unwrap_or(c.lsp_command);
         // Пустая строка — сервер Cargo.toml выключен; нет ключа — по умолчанию.
-        // taplo (прежний сервер) больше не поддерживается — заменяется на crates-lsp.
         if let Some(Json::Str(t)) = j.get("toml_lsp_command") {
-            let t = t.trim();
-            c.toml_lsp_command = if t.starts_with("taplo") { TOML_LSP_DEFAULT.into() } else { t.to_string() };
+            c.toml_lsp_command = t.trim().to_string();
         }
         c
     }

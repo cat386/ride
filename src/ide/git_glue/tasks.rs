@@ -1,7 +1,5 @@
-#![allow(unused_imports)]
-
 use super::imports::*;
-use super::{status, Outcome, PullMode};
+use super::{Outcome, PullMode};
 
 impl Ide {
     pub(in crate::ide::git_glue) fn git_dir(&self, app: &Program) -> git::Result<PathBuf> {

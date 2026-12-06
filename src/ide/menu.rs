@@ -198,16 +198,6 @@ pub fn status_line() -> Vec<StatusDef> {
             ]),
         ),
         StatusDef::range(
-            HC_BUILD,
-            HC_BUILD,
-            vec![
-                hint_item("~Enter~ Подтвердить"),
-                hint_item("~Esc~ Отмена"),
-                hint_item("~Tab~ Поле"),
-                StatusItem::new("~F1~ Справка", kb::F1, cm::HELP),
-            ],
-        ),
-        StatusDef::range(
             HC_DIALOG,
             HC_PAGED_DIALOG,
             vec![

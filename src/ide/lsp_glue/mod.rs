@@ -110,10 +110,8 @@ pub enum Wait {
     Hints {
         path: PathBuf,
     },
-    /// Быстрые исправления, запрошенные в окне `win`.
-    Actions {
-        win: ViewId,
-    },
+    /// Быстрые исправления.
+    Actions,
     /// Символы файла или (`project`) проекта.
     Symbols {
         project: bool,

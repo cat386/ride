@@ -5,7 +5,7 @@
 //! * [`BuildOptions`] — параметры cargo;
 //! * `cargo` — сведения из `Cargo.toml` (имя пакета, участники workspace).
 
-pub use crate::names::{is_crate_name, is_ident, is_keyword};
+pub use crate::names::{is_crate_name, is_ident};
 
 mod build_options;
 mod cargo;

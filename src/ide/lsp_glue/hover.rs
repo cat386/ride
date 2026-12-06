@@ -1,5 +1,3 @@
-#![allow(unused_imports)]
-
 use super::imports::*;
 impl Ide {
     pub(in crate::ide::lsp_glue) fn hover_idle(&mut self, app: &mut Program) {

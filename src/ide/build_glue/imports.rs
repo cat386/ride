@@ -1,5 +1,3 @@
-#![allow(unused_imports)]
-
 pub(crate) use std::collections::HashMap;
 pub(crate) use std::path::PathBuf;
 

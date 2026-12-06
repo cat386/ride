@@ -33,10 +33,6 @@ impl PagedDialog {
         self.selected
     }
 
-    pub fn page_count(&self) -> usize {
-        self.pages.len()
-    }
-
     pub fn show(&mut self, page: usize) {
         if page >= self.pages.len() {
             return;

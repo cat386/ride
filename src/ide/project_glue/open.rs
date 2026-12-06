@@ -3,6 +3,8 @@
 use super::imports::*;
 
 impl Ide {
+    /// Закрыть проект, спросив о несохранённых файлах. `false` — пользователь
+    /// отказался или сохранение не удалось: проект остаётся открытым.
     pub fn close_project(&mut self, app: &mut Program) -> bool {
         if Self::dirty_windows(app) {
             let r = message_box(app, "\x03Есть несохранённые изменения.\n\x03Сохранить их?", mf::CONFIRMATION | mf::YES_NO_CANCEL);

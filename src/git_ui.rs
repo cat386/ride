@@ -10,15 +10,21 @@ use tvision::*;
 /// Какие записи `git status` показывать в списке.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum StatusFilter {
+    /// Все изменения.
     #[default]
     All,
+    /// Только конфликты.
     Conflicts,
+    /// Новые неотслеживаемые файлы.
     Untracked,
+    /// Файлы с изменениями в индексе.
     Staged,
+    /// Файлы с изменениями на диске (не в индексе).
     Worktree,
 }
 
 impl StatusFilter {
+    /// Подпись фильтра на кнопке и в заголовке панели.
     fn title(self) -> &'static str {
         match self {
             Self::All => "все",
@@ -29,6 +35,7 @@ impl StatusFilter {
         }
     }
 
+    /// Следующий фильтр по кругу (кнопка «Фильтр»).
     fn next(self) -> Self {
         match self {
             Self::All => Self::Conflicts,
@@ -40,6 +47,7 @@ impl StatusFilter {
     }
 }
 
+/// Показывать ли изменение `change` при фильтре `filter`.
 pub fn filter_matches(filter: StatusFilter, change: &Change) -> bool {
     match filter {
         StatusFilter::All => true,
@@ -50,17 +58,25 @@ pub fn filter_matches(filter: StatusFilter, change: &Change) -> bool {
     }
 }
 
+/// Панель Git: окно со списком изменений, кнопками и фильтром.
 pub struct Panel {
+    /// Окно панели.
     pub window: ViewId,
+    /// Список изменений.
     pub list: ViewId,
+    /// Последний снимок репозитория (`None` — ещё читается или ошибка).
     pub snapshot: Option<Snapshot>,
+    /// Текущий фильтр списка.
     filter: StatusFilter,
+    /// Кнопка фильтра (её подпись меняется).
     filter_btn: ViewId,
     /// Индексы в `snapshot.changes`, соответствующие строкам списка.
     visible: Vec<usize>,
 }
 
 impl Panel {
+    /// Открыть панель Git над окном сообщений: список изменений, кнопки
+    /// действий и фильтра; до первого снимка в списке «Загрузка…».
     pub fn open(app: &mut Program) -> Self {
         let extent = app.desktop().group.vs.extent();
         let bottom = crate::toolwins::stack_above_messages(app);
@@ -107,6 +123,7 @@ impl Panel {
         Self { window, list: list_view, snapshot: None, filter: StatusFilter::default(), filter_btn, visible: Vec::new() }
     }
 
+    /// Переключить фильтр и перестроить список по последнему снимку.
     pub fn cycle_filter(&mut self, app: &mut Program) {
         self.filter = self.filter.next();
         self.sync_filter_button(app);
@@ -115,6 +132,7 @@ impl Panel {
         }
     }
 
+    /// Обновить подпись кнопки фильтра.
     fn sync_filter_button(&self, app: &mut Program) {
         let title = format!("Фильтр: {}", self.filter.title());
         if let Some(button) = app.find_mut::<Button>(self.filter_btn) {
@@ -122,6 +140,7 @@ impl Panel {
         }
     }
 
+    /// Изменение под курсором списка (с учётом фильтра).
     pub fn selected(&self, app: &Program) -> Option<&Change> {
         let focused = app.find::<ListBox>(self.list)?.focused;
         let snapshot = self.snapshot.as_ref()?;
@@ -154,6 +173,8 @@ impl Panel {
         self.sync_filter_button(app);
     }
 
+    /// Заголовок панели по снимку: ветка и upstream, незавершённая операция,
+    /// число конфликтов, файлов в индексе и действующий фильтр.
     pub fn ready_title(&self, app: &mut Program) {
         if let Some(snapshot) = &self.snapshot {
             let upstream = if snapshot.upstream.is_empty() { String::new() } else { format!(" → {}", snapshot.upstream) };
@@ -184,6 +205,7 @@ impl Panel {
         }
     }
 
+    /// Показать, что статус прочитать не удалось (текст ошибки — в сообщениях).
     pub fn error(&self, app: &mut Program) {
         if self.snapshot.is_none() {
             if let Some(list) = app.find_mut::<ListBox>(self.list) {
@@ -193,6 +215,7 @@ impl Panel {
         self.title(app, "Git — ошибка, см. сообщения".into());
     }
 
+    /// Задать заголовок окна панели.
     pub fn title(&self, app: &mut Program, title: String) {
         if let Some(window) = app.find_mut::<Window>(self.window) {
             window.title = title;
@@ -211,6 +234,7 @@ pub fn change_code(change: &Change) -> String {
     }
 }
 
+/// Строка списка: код состояния, подпись и путь (перевод строки в имени — «↵»).
 fn format_change_row(change: &Change) -> String {
     let path = crate::git::display(change.path.to_string_lossy().as_bytes()).replace('\n', "↵");
     format!("{}  {}  {}", change_code(change), change_label(change), path)
@@ -222,6 +246,7 @@ pub fn conflict_marker_line(path: &std::path::Path) -> Option<usize> {
     text.lines().position(|line| line.starts_with("<<<<<<<")).map(|line| line + 1)
 }
 
+/// Понятная подпись состояния файла для списка.
 fn change_label(change: &Change) -> &'static str {
     if change.unmerged {
         "Конфликт"
@@ -238,6 +263,7 @@ fn change_label(change: &Change) -> &'static str {
     }
 }
 
+/// Кнопка панели с командой `command` (место задаёт раскладка панели).
 fn button(window: &mut Window, title: &str, command: u16) -> ViewId {
     window.add(Button::new(Rect::default(), title, command, bf::NORMAL))
 }
@@ -295,10 +321,14 @@ pub fn show_compare(app: &mut Program, title: &str, old: &str, new: &str) {
     crate::dialogs::exec(app, compare_dialog(area, title, old, new));
 }
 
+/// Что выбрал пользователь в окне блоков diff.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HunkPick {
+    /// Закрыть окно.
     Close,
+    /// Посмотреть блок с номером.
     View(usize),
+    /// Добавить блок в индекс (или убрать из него).
     Apply(usize),
 }
 
@@ -344,17 +374,26 @@ pub fn pick_hunk(app: &mut Program, path: &std::path::Path, hunks: &[Hunk], unst
 /// запрос списка может потребовать отдельной авторизации на сервере.
 #[derive(Debug, PartialEq, Eq)]
 pub enum CloneBranch {
+    /// Клонировать сразу: указанную ветку или ветку по умолчанию (`None`).
     Direct(Option<String>),
+    /// Сначала получить список веток с сервера и выбрать из него.
     List,
 }
 
+/// Что клонировать: ответ диалога «Клонирование репозитория».
 #[derive(Debug, PartialEq, Eq)]
 pub struct CloneRequest {
+    /// Адрес репозитория или путь к нему.
     pub url: String,
+    /// Каталог, в котором создаётся каталог клона.
     pub parent: PathBuf,
+    /// Какую ветку взять.
     pub branch: CloneBranch,
 }
 
+/// Диалог «Клонирование репозитория»: адрес, каталог назначения и ветка.
+/// Выбор каталога открывает отдельный диалог, после которого этот диалог
+/// создаётся заново с уже введёнными значениями. `None` — отмена.
 pub fn clone_dialog(app: &mut Program, start: &std::path::Path) -> Option<CloneRequest> {
     let mut url = String::new();
     let mut parent = start.to_string_lossy().into_owned();

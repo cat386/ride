@@ -3,6 +3,7 @@
 use super::imports::*;
 
 impl Ide {
+    /// Окно «Сообщения» (создаётся, если закрыто; фокус остаётся на прежнем окне).
     pub(in crate::ide) fn msgs<'a>(&mut self, app: &'a mut Program) -> &'a mut MessagesWindow {
         if !Self::alive(app, self.messages) {
             let current = Self::current_window(app);
@@ -16,6 +17,7 @@ impl Ide {
         app.find_mut::<MessagesWindow>(self.messages.unwrap()).unwrap()
     }
 
+    /// Вывести сведения в окно «Сообщения» (создаётся при необходимости).
     pub fn say(&mut self, app: &mut Program, text: &str) {
         self.msgs(app).info(text);
     }
@@ -33,10 +35,12 @@ impl Ide {
         dialogs::message_box_rect(app, tvision::Rect::new(0, 0, w, h), &msg, mf::ERROR | mf::OK_BUTTON, true);
     }
 
+    /// Окно-сообщение со сведениями и кнопкой OK.
     pub(in crate::ide) fn info_box(app: &mut Program, text: &str) {
         message_box(app, text, mf::INFORMATION | mf::OK_BUTTON);
     }
 
+    /// Перейти к месту из строки сообщений `index`: открыть файл и поставить курсор.
     pub(in crate::ide) fn goto_message(&mut self, app: &mut Program, index: usize) {
         let Some(id) = self.messages else { return };
         let Some(e) = app.find::<MessagesWindow>(id).and_then(|m| m.entries.get(index).cloned()) else { return };
@@ -49,6 +53,7 @@ impl Ide {
         self.open_file(app, &path, Some((l, c)));
     }
 
+    /// Следующее (`forward`) или предыдущее место в сообщениях (F8 / Shift+F8).
     pub(in crate::ide) fn next_error(&mut self, app: &mut Program, forward: bool) {
         let Some(id) = self.messages else { return };
         let Some(i) = app.find::<MessagesWindow>(id).and_then(|m| m.next_location(forward)) else { return };

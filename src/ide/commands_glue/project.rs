@@ -3,6 +3,9 @@
 use super::imports::*;
 
 impl Ide {
+    /// Команды проекта: новый, открыть, недавние, закрыть, зависимости и
+    /// действия в дереве проекта (создать, переименовать, удалить, открыть).
+    /// `false` — команда не из этой группы.
     pub(in crate::ide::commands_glue) fn command_project(&mut self, app: &mut Program, c: u16, info: &Info) -> bool {
         match c {
             crate::start_page::OPEN_RECENT => {
@@ -54,6 +57,7 @@ impl Ide {
         }
     }
 
+    /// Открыть узел дерева проекта (`file:путь`); узлы каталогов не открываются.
     pub(in crate::ide::commands_glue) fn open_tree_item(&mut self, app: &mut Program, data: &str) {
         if let Some(f) = data.strip_prefix("file:") {
             self.open_file(app, Path::new(f), None);

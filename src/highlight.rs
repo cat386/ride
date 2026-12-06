@@ -20,10 +20,15 @@ const RUST_PRIMITIVES: &[&str] =
 /// Язык файла.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lang {
+    /// Исходники Rust (`.rs`).
     Rust,
+    /// TOML (`Cargo.toml`, `rustfmt.toml`…).
     Toml,
+    /// YAML (`.yaml`, `.yml`).
     Yaml,
+    /// JSON.
     Json,
+    /// Без подсветки.
     Plain,
 }
 
@@ -43,21 +48,32 @@ impl Lang {
 /// Класс символа.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Class {
+    /// Обычный текст: имена, пробелы.
     Normal,
+    /// Ключевое слово (`fn`, `let`, `match`…).
     Keyword,
+    /// Встроенный тип (`u8`, `str`…) или имя с заглавной буквы.
     Type,
+    /// Число.
     Number,
+    /// Строка или символ.
     Str,
+    /// Комментарий.
     Comment,
+    /// Вызов макроса (`println!`).
     Macro,
+    /// Атрибут (`#[derive(…)]`) или ключ TOML/YAML/JSON.
     Attr,
+    /// Время жизни (`'a`).
     Lifetime,
+    /// Знаки препинания и операторы.
     Punct,
 }
 
 /// Состояние на границе строк.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum State {
+    /// Вне строк и комментариев.
     #[default]
     Normal,
     /// Внутри `/* … */` (глубина вложенности).
@@ -72,6 +88,7 @@ pub enum State {
     YamlBlock(u16),
 }
 
+/// Может ли символ начинать имя.
 fn is_ident_start(c: char) -> bool {
     c.is_alphabetic() || c == '_'
 }
@@ -88,6 +105,8 @@ pub fn highlight_line(line: &[char], state: &mut State, lang: Lang) -> Vec<Class
     }
 }
 
+/// Раскрасить строку Rust. `state` переносит между строками незакрытый
+/// блочный комментарий (с вложенностью), обычную или сырую строку.
 fn rust_line(l: &[char], state: &mut State) -> Vec<Class> {
     let n = l.len();
     let mut out = vec![Class::Normal; n];
@@ -296,6 +315,8 @@ fn rust_line(l: &[char], state: &mut State) -> Vec<Class> {
     out
 }
 
+/// Раскрасить строку TOML: заголовки таблиц, ключи, строки (в том числе
+/// многострочные `"""`), числа и комментарии.
 fn toml_line(l: &[char], state: &mut State) -> Vec<Class> {
     let n = l.len();
     let mut out = vec![Class::Normal; n];
@@ -400,6 +421,8 @@ fn toml_line(l: &[char], state: &mut State) -> Vec<Class> {
     out
 }
 
+/// Раскрасить строку YAML: ключи, значения, комментарии и продолжение
+/// блочного скаляра (`|`, `>`) на следующих строках.
 fn yaml_line(l: &[char], state: &mut State) -> Vec<Class> {
     let n = l.len();
     let mut out = vec![Class::Normal; n];
@@ -535,6 +558,7 @@ fn yaml_value(l: &[char], mut i: usize, out: &mut [Class]) {
     }
 }
 
+/// Раскрасить строку JSON: ключи (строка перед `:`), строки, числа и литералы.
 fn json_line(l: &[char]) -> Vec<Class> {
     let n = l.len();
     let mut out = vec![Class::Normal; n];

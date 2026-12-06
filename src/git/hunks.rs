@@ -1,14 +1,19 @@
 //! Разбор unified diff на блоки для выборочной подготовки.
 
+/// Блок изменений `@@ … @@` с заголовками файла — готовый патч для `git apply`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hunk {
+    /// Строка `@@ -a,b +c,d @@` — подпись блока в списке.
     pub header: String,
+    /// Заголовки файла (`diff --git`, `---`, `+++`…) и сам блок.
     pub patch: String,
 }
 
 /// Разбить вывод `git diff` на блоки `@@ … @@`.
 pub fn parse_patch_hunks(text: &str) -> Vec<Hunk> {
     let lines: Vec<&str> = text.lines().collect();
+    // Заголовки файла до первого `@@`: без них `git apply` не поймёт, к какому
+    // файлу относится блок, поэтому они копируются в патч каждого блока.
     let mut prefix = String::new();
     let mut i = 0;
     while i < lines.len() {
@@ -36,6 +41,7 @@ pub fn parse_patch_hunks(text: &str) -> Vec<Hunk> {
             break;
         }
     }
+    // Блок — от строки `@@` до следующей `@@` или конца вывода.
     let mut hunks = Vec::new();
     while i < lines.len() {
         if !lines[i].starts_with("@@") {

@@ -118,6 +118,7 @@ pub struct Diagnostic {
     pub spans: Vec<Underline>,
     /// Полный текст с уровнем, источником и кодом; всегда plaintext.
     pub text: String,
+    /// Важность (от неё зависит цвет).
     pub severity: Severity,
 }
 impl Diagnostic {
@@ -168,9 +169,13 @@ pub fn activate(pointer: &SharedPointer, ed: &CodeEditor, at: Pos, local: Point)
     let mut p = pointer.borrow_mut();
     let Some(screen) = p.pos else { return };
     let previous = p.active.take().filter(|a| a.generation == p.generation);
+    // Начало редактора на экране: из прежней подсказки (мышь уже могла уйти
+    // в её рамку) или по позиции мыши минус координаты внутри редактора.
     let origin = previous.as_ref().map(|a| a.origin).unwrap_or(screen - local);
     let e = &ed.fe.editor;
     let mut source = Vec::new();
+    // Участок текста в экранных координатах — область, уход мыши из которой
+    // (и из рамки подсказки) закрывает подсказку. Невидимые части отбрасываются.
     let mut add_span = |line: usize, c0: usize, c1: usize| {
         let y = line as i32 - e.delta.y;
         if y < 0 || y >= e.vs.size.y {
@@ -182,6 +187,7 @@ pub fn activate(pointer: &SharedPointer, ed: &CodeEditor, at: Pos, local: Point)
             source.push(Rect::new(origin.x + x0.max(0), origin.y + y, origin.x + x1.min(e.vs.size.x), origin.y + y + 1));
         }
     };
+    // Под мышью диагностика — её участки; иначе слово под мышью (или один символ).
     let found = diagnostics_at(ed, at);
     if found.is_empty() {
         let chars: Vec<char> = e.line(at.line).chars().collect();

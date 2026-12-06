@@ -3,6 +3,9 @@
 use super::imports::*;
 
 impl Ide {
+    /// Команды файлов и окон: новый, открыть, сохранить все, закрыть, оболочка,
+    /// переход к строке.
+    /// `false` — команда не из этой группы.
     pub(in crate::ide::commands_glue) fn command_files(&mut self, app: &mut Program, c: u16, _info: &Info) -> bool {
         match c {
             cm::NEW => {

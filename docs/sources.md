@@ -17,9 +17,9 @@
   - `with_bg_of` — Атрибут `a` с фоном, взятым из `src` (цвет текста остаётся).
   - `class_attr` — Цвет класса лексемы на фоне обычного текста `normal`.
 - **[`debug.rs`](../src/debug.rs)** — Запуск отладчика (rust-lldb, rust-gdb, lldb, gdb) после сборки.
-  - `DebuggerKind` — Вид отладчика: обёртка rust-lldb / rust-gdb, lldb или gdb.
+  - `DebuggerKind` — Семейство отладчика: от него зависят аргументы запуска.
   - `Debugger` — Какой отладчик выбран и как он запускается.
-  - `classify` — Вид отладчика по имени программы.
+  - `classify` — Семейство отладчика по имени программы: `rust-*` — обёртка, `*gdb*` — GDB, остальное — LLDB.
   - `resolve` — Подобрать отладчик: `override_cmd` из настроек или первый из PATH.
   - `target_exe_dir` — Каталог `target/…/profile` с учётом `--target`.
   - `binary_path` — Путь к исполняемому файлу после `cargo build` (эвристика по имени пакета).
@@ -39,7 +39,7 @@
   - `path_completions` — Подсказки путей при наборе: имена в каталоге набранного пути, которые начинаются с его последней части (без учёта регистра); каталоги — первыми и с разделителем на конце.
   - `field` — Строка «метка + поле ввода» (+ кнопка списка).
   - `path_field` — Поле пути: `field` с подсказками по файловой системе.
-  - `action_cancel` — Кнопки «действие» и «Отмена» внизу диалога.
+  - `action_cancel` — Кнопки «действие» (по умолчанию, `cm::OK`) и «Отмена» по центру строки `y`.
   - `NewProject` — Параметры нового проекта.
   - `new_project_dialog` — Диалог «Новый проект».
   - `read_new_project` — Прочитать диалог «Новый проект».
@@ -48,39 +48,39 @@
   - `search_files_dialog` — Диалог «Найти в файлах» (`replace` — «Заменить в файлах»: ещё поле замены).
   - `read_search_options` — Прочитать диалог «Найти / Заменить в файлах».
   - `Config` — Настройки среды (файл `ride.json` в каталоге настроек пользователя).
-  - `options_dialog` — Диалог «Параметры среды» со страницами.
-  - `read_options` — Поля диалога «Параметры среды» — в настройки.
-  - `recent_dialog` — Диалог «Недавние проекты» и его список.
+  - `options_dialog` — Диалог «Параметры среды» со страницами «Общие», «Инструменты», «Серверы» и «Редактор», заполненный из `cfg`.
+  - `read_options` — Перенести значения из диалога `options_dialog` в настройки: пустые поля программ (cargo, сервер LSP) оставляют прежнее значение.
+  - `recent_dialog` — Диалог «Недавние проекты»: список каталогов и его номер для чтения выбора.
 - **[`fileio.rs`](../src/fileio.rs)** — Работа с файлами.
-  - `write_atomic` — Записать файл через временный в том же каталоге.
+  - `write_atomic` — Записать файл атомарно: во временный файл рядом, затем переименование поверх старого.
   - `FileWalk` — Обход каталога: какие файлы собирать и что пропускать.
 - **[`git.rs`](../src/git.rs)** — Работа с системным Git. Машинный вывод остаётся байтами до разбора; текст для экрана обрабатывается отдельно, чтобы сохранить пути файлов.
-  - `Result` — Результат операции Git (ошибка — текстом).
-  - `Change` — Изменённый файл: путь, состояние в индексе и рабочем дереве, конфликт.
-  - `RepoState` — Состояние репозитория: обычное, слияние, rebase…
-  - `Snapshot` — Снимок репозитория: корень, ветка, upstream, изменения.
+  - `Result` — Результат операции Git: при ошибке — текст для пользователя (обычно stderr git).
+  - `Change` — Изменённый файл из `git status --porcelain=v2`: путь и состояние.
+  - `RepoState` — Незавершённая операция в репозитории: от неё зависят «Продолжить» и «Отменить».
+  - `Snapshot` — Снимок репозитория для панели Git: корень, ветка, upstream, изменения.
   - `Git` — Вызов программы git в каталоге.
   - `display` — Преобразование только для интерфейса.
-  - `background` — Выполнить задачу в фоновом потоке; результат — через канал.
-  - `Branch` — Ветка: имя, удалённая ли, текущая ли.
-  - `Commit` — Коммит: идентификатор и подпись для списка.
-  - `Switch` — Как переключить ветку: локальная, отслеживать удалённую, создать новую.
-  - `WorktreeUpdate` — Итог операции, менявшей рабочее дерево: новый снимок и изменённые файлы.
+  - `background` — Выполнить задачу в фоновом потоке; результат придёт через канал.
+  - `Branch` — Ветка для окна «Выбрать ветку».
+  - `Commit` — Коммит в списке истории.
+  - `Switch` — Как переключить ветку.
+  - `WorktreeUpdate` — Итог операции, которая меняла рабочее дерево: новый снимок и изменённые файлы.
   - `clone_destination` — Каталог клонирования по имени последнего компонента URL.
 - **[`git_ui.rs`](../src/git_ui.rs)** — Окно статуса Git и диалоги выбора файла, каталога и ветки.
   - `StatusFilter` — Какие записи `git status` показывать в списке.
-  - `filter_matches` — Подходит ли изменение под фильтр панели.
-  - `Panel` — Панель Git: окно, список изменений, снимок, фильтр.
+  - `filter_matches` — Показывать ли изменение `change` при фильтре `filter`.
+  - `Panel` — Панель Git: окно со списком изменений, кнопками и фильтром.
   - `change_code` — Две колонки porcelain, как в `git status -sb` (для `??` — отдельная запись).
   - `conflict_marker_line` — Первая строка с конфликтным маркером (1-based), если файл текстовый.
   - `show_diff` — Показать текст `git diff` в окне только для чтения.
   - `compare_dialog` — Диалог сравнения версий файла: было слева, стало справа (`DiffView`), в заголовке — сколько строк добавлено, удалено и изменено.
   - `show_compare` — Показать сравнение версий файла (см. `compare_dialog`).
-  - `HunkPick` — Выбор в списке блоков patch: закрыть, посмотреть, применить.
+  - `HunkPick` — Что выбрал пользователь в окне блоков diff.
   - `pick_hunk` — Выбор блока diff: просмотр, подготовка или снятие с индекса, закрытие.
   - `CloneBranch` — Ветка для клонирования: указана сразу (`Direct`, `None` — ветка по умолчанию) или выбирается из списка, запрошенного у сервера (`List`).
-  - `CloneRequest` — Что клонировать: адрес, каталог, ветка.
-  - `clone_dialog` — Диалог «Клонировать репозиторий».
+  - `CloneRequest` — Что клонировать: ответ диалога «Клонирование репозитория».
+  - `clone_dialog` — Диалог «Клонирование репозитория»: адрес, каталог назначения и ветка.
 - **[`highlight.rs`](../src/highlight.rs)** — Подсветка синтаксиса: Rust, TOML, YAML и JSON.
   - `Lang` — Язык файла.
   - `Class` — Класс символа.
@@ -104,7 +104,7 @@
   - `Json` — Значение JSON.
   - `parse` — Разбор текста JSON.
 - **[`keyboard_layout.rs`](../src/keyboard_layout.rs)** — Индикатор текущего источника ввода. Данные читаются только у локальной ОС.
-  - `KeyboardLayout` — Индикатор раскладки: подпись текущего языка ввода, опрос системы с паузой.
+  - `KeyboardLayout` — Индикатор раскладки в строке меню: подпись текущего языка ввода.
 - **[`lib.rs`](../src/lib.rs)** — RIDE — консольная IDE для Rust на tvision-rs: редактор кода с подсветкой и LSP, сборка, запуск, тесты и отладка через cargo, Git, поиск по проекту.
 - **[`lsp.rs`](../src/lsp.rs)** — Клиент Language Server Protocol (rust-analyzer для `.rs`, crates-lsp для `Cargo.toml`).
 - **[`main.rs`](../src/main.rs)** — RIDE — запуск среды.
@@ -128,7 +128,7 @@
   - `edition_for` — Редакция Rust из ближайшего (вверх по каталогам) `Cargo.toml`.
   - `format` — Отформатировать текст `src` файла `file` командой `cmd` (обычно `rustfmt`).
 - **[`start_page.rs`](../src/start_page.rs)** — Первый экран с явными действиями вместо пустых окон инструментов.
-  - `StartPage` — Окно стартовой страницы: новый, открыть, клонировать, недавние проекты.
+  - `StartPage` — Окно стартовой страницы: создать, открыть или клонировать проект, недавние проекты.
   - `recent_label` — Имя остаётся видимым, даже если каталоги занимают всю строку.
 - **[`testpick.rs`](../src/testpick.rs)** — Какие тесты запускать «под курсором»: по пути файла внутри пакета и тексту находим цель cargo (`--test`, `--bin`, `--example`) и фильтр — путь функции-теста (`parser::tests::parses_empty` с `--exact`) или модуля (все его тесты).
   - `TestTarget` — Аргументы `cargo test` и подпись для сообщений.
@@ -157,12 +157,12 @@
   - `Problem` — Замечание компилятора или сервера LSP с местом в файле.
   - `ProblemsWindow` — Окно «Ошибки и предупреждения»: только замечания с местом — из последней сборки и от сервера LSP (для файла, о котором сервер уже прислал диагностику, она свежее сборки и заменяет её).
 - **[`ui_commands.rs`](../src/ui_commands.rs)** — Общие подписи и сочетания клавиш меню, контекста и справки.
-  - `CommandSpec` — Команда: номер, подпись, клавиша и её запись.
-  - `commands` — Все команды с подписями и клавишами.
-  - `spec` — Описание команды по номеру.
-  - `MenuCommands` — `Menu::command(id)` — пункт меню с подписью и клавишей из таблицы.
-  - `help_keys` — Список клавиш для справки.
-  - `status` — Пункт строки состояния для команды.
+  - `CommandSpec` — Команда с подписью и клавишей — одна запись для меню, строки состояния, контекстного меню и справки «Клавиши».
+  - `commands` — Все команды, у которых есть клавиша, — в порядке справки «Клавиши».
+  - `spec` — Описание команды по номеру; команда обязана быть в `commands`.
+  - `MenuCommands` — Пункт меню по номеру команды: подпись и клавиша — из `commands`.
+  - `help_keys` — Список клавиш для темы справки «Клавиши» (`{{COMMAND_KEYS}}` в help.txt).
+  - `status` — Пункт строки состояния для команды: «~клавиша~ подпись».
 - **[`words.rs`](../src/words.rs)** — Подсказки без сервера LSP: слова из файлов проекта.
   - `idents` — Имена (от трёх букв, не ключевые слова) в тексте.
   - `project_words` — Словарь проекта: крейты, модули и имена из его файлов `.rs`.
@@ -215,7 +215,7 @@
 Части модуля [`dialogs.rs`](../src/dialogs.rs).
 
 - **[`pages.rs`](../src/dialogs/pages.rs)** — Страницы диалога сохраняют данные скрытых полей и общие кнопки действий.
-  - `PagedDialog` — Диалог со страницами (вкладками).
+  - `PagedDialog` — Диалог со страницами: кнопки-вкладки сверху переключают видимые поля.
 - **[`pick.rs`](../src/dialogs/pick.rs)** — Выбор из списка и каталога без смены cwd процесса.
   - `choose_indexed` — Список с прокруткой: Enter, двойной щелчок или «Выбрать» — `Some(индекс)`.
   - `list_actions` — Список с кнопками действий (`actions` — надпись и команда: `cm::YES`, `cm::NO`, `cm::OK`; первая — кнопка по умолчанию) и «Закрыть».
@@ -240,7 +240,7 @@
 
 - **[`clone_tests.rs`](../src/git/clone_tests.rs)** — Тесты модуля `git` (clone).
 - **[`hunks.rs`](../src/git/hunks.rs)** — Разбор unified diff на блоки для выборочной подготовки.
-  - `Hunk` — Блок patch: заголовок и текст.
+  - `Hunk` — Блок изменений `@@ … @@` с заголовками файла — готовый патч для `git apply`.
   - `parse_patch_hunks` — Разбить вывод `git diff` на блоки `@@ … @@`.
 - **[`timeout_tests.rs`](../src/git/timeout_tests.rs)** — Тесты модуля `git` (timeout).
 
@@ -269,7 +269,7 @@
 Среда: состояние `Ide`, обработчик событий программы, меню и строка состояния. Работа по командам меню разнесена по каталогам `*_glue` (их подмодули — блоки `impl Ide`).
 
 - **[`handler.rs`](../src/ide/handler.rs)** — Связка `Ide` с обработчиком приложения tvision.
-- **[`help.rs`](../src/ide/help.rs)** — Текст справки среды (формат tvhc), встроенный в программу.
+- **[`help.rs`](../src/ide/help.rs)** — Текст справки (`help.txt`, формат tvhc), встроенный в программу при сборке.
 - **[`menu.rs`](../src/ide/menu.rs)** — Строка меню и контекстные подсказки строки состояния RIDE.
   - `menu_bar` — Строка меню среды.
   - `status_line` — Строка состояния: свои подсказки у редактора кода и окон-инструментов.
@@ -287,7 +287,7 @@
 Сборка, запуск, тесты и отладка через cargo: задания, пометки ошибок, окно «Ошибки и предупреждения», точки останова.
 
 - **[`breakpoints.rs`](../src/ide/build_glue/breakpoints.rs)** — Точки останова: Ctrl+B на строке, «♦» на полосе номеров, хранение в файле проекта, сдвиг при вставке и удалении строк, передача отладчику.
-- **[`imports.rs`](../src/ide/build_glue/imports.rs)** — Общие `use` для модулей `build_glue`.
+- **[`imports.rs`](../src/ide/build_glue/imports.rs)** — Общие импорты для `impl Ide` в подмодулях сборки и запуска.
 - **[`job.rs`](../src/ide/build_glue/job.rs)** — Запуск cargo и опрос фоновой задачи.
 - **[`marks.rs`](../src/ide/build_glue/marks.rs)** — Пометки ошибок сборки в редакторе.
 - **[`mod.rs`](../src/ide/build_glue/mod.rs)** — Сборка cargo, вывод в сообщения, пометки в редакторе и окно проблем.
@@ -306,7 +306,7 @@
   Команды: `CM_FIND_FILES` (Найти в файлах), `CM_REPLACE_FILES` (Заменить в файлах), `CM_GOTO_FILE` (Перейти к файлу), `CM_SYMBOL_FILE` (Символ в файле), `CM_SYMBOL_PROJECT` (Символ в проекте), `CM_RENAME` (Переименовать), `CM_SIGNATURE`, `CM_COMPLETE` (Дополнить), `CM_GOTO_DEF` (К определению), `CM_FIND_REFS` (Найти ссылки), `CM_NAV_BACK` (Назад), `CM_DIAGNOSTICS` (Диагностика), `CM_CODE_ACTIONS` (Быстрые исправления), `CM_LSP_RESTART` (Перезапустить серверы), `CM_NEXT_ERR` (Следующая ошибка), `CM_PREV_ERR` (Предыдущая ошибка), `CM_MSG_GOTO`.
 - **[`files.rs`](../src/ide/commands_glue/files.rs)** — Файлы и стандартные команды редактора.
   Команды: `cm::NEW` (Новый файл), `cm::OPEN` (Открыть файл), `cm::SAVE_ALL` (Сохранить всё), `cm::DOS_SHELL` (Терминал), `cm::CLOSE_ALL` (Закрыть все окна), `CM_GOTO` (Перейти к строке).
-- **[`imports.rs`](../src/ide/commands_glue/imports.rs)** — Общие `use` для модулей `commands_glue`.
+- **[`imports.rs`](../src/ide/commands_glue/imports.rs)** — Общие импорты для `impl Ide` в подмодулях обработки команд.
 - **[`mod.rs`](../src/ide/commands_glue/mod.rs)** — Диспетчер команд меню и горячих клавиш.
 - **[`project.rs`](../src/ide/commands_glue/project.rs)** — Проект и дерево проекта.
   Команды: `CM_NEW_PROJECT` (Новый проект), `CM_OPEN_PROJECT` (Открыть проект), `CM_RECENT` (Недавние проекты), `CM_CLOSE_PROJECT` (Закрыть проект), `CM_DEPENDENCIES` (Зависимости), `CM_TREE_NEW`, `CM_TREE_RENAME`, `CM_TREE_DELETE`, `CM_PROJ_OPEN`.
@@ -319,16 +319,16 @@
 
 Git в среде: меню Git, панель изменений, клонирование, фоновые задачи, рабочее дерево.
 
-- **[`clone.rs`](../src/ide/git_glue/clone.rs)** — Клонирование: параметры, запуск в фоне, открытие склонированного проекта (каталог с Cargo.toml), выбор ветки.
-- **[`clone_ui_tests.rs`](../src/ide/git_glue/clone_ui_tests.rs)** — Тесты клонирования через интерфейс.
-- **[`dispatch.rs`](../src/ide/git_glue/dispatch.rs)** — Обработчик команд меню Git и панели Git (`git_command`).
+- **[`clone.rs`](../src/ide/git_glue/clone.rs)** — Клонирование репозитория: параметры, фоновый `git clone`, выбор ветки и открытие клона как проекта.
+- **[`clone_ui_tests.rs`](../src/ide/git_glue/clone_ui_tests.rs)** — UI-тест клонирования: настоящий `git clone` локального репозитория через диалоги среды и открытие проекта в редакторе.
+- **[`dispatch.rs`](../src/ide/git_glue/dispatch.rs)** — Разбор команд Git (`CM_GIT_*`): какая команда, в каком каталоге и какой фоновой задачей выполняется.
   Команды: `CM_GIT_SHOW` (Изменения), `CM_GIT_REFRESH`, `CM_GIT_CONFIG` (Путь к Git), `CM_GIT_INIT` (Создать репозиторий), `CM_GIT_CLONE` (Клонировать репозиторий), `CM_GIT_BRANCH` (Выбрать ветку), `CM_GIT_NEW_BRANCH` (Новая ветка), `CM_GIT_PULL` (Обновить ветку (pull)), `CM_GIT_PULL_MERGE` (Pull со слиянием), `CM_GIT_MERGE_UPSTREAM` (Слить с upstream), `CM_GIT_REBASE_UPSTREAM` (Rebase на upstream), `CM_GIT_CONTINUE` (Продолжить merge/rebase), `CM_GIT_ABORT` (Отменить merge/rebase), `CM_GIT_HISTORY` (История коммитов), `CM_GIT_FILTER`, `CM_GIT_OPEN`, `CM_GIT_HUNKS`, `CM_GIT_HUNKS_STAGED`, `CM_GIT_DIFF`, `CM_GIT_DIFF_STAGED`, `CM_GIT_STAGE`, `CM_GIT_UNSTAGE`, `CM_GIT_DISCARD`, `CM_GIT_COMMIT`, `CM_GIT_IDENTITY_LOCAL` (Автор: этот репозиторий), `CM_GIT_IDENTITY_GLOBAL` (Автор: глобально), `CM_GIT_ORIGIN` (Добавить origin), `CM_GIT_FETCH` (Получить ссылки (fetch)), `CM_GIT_PUSH` (Отправить ветку (push)).
-- **[`imports.rs`](../src/ide/git_glue/imports.rs)** — Общие `use` для модулей `git_glue`.
+- **[`imports.rs`](../src/ide/git_glue/imports.rs)** — Общие импорты для `impl Ide` в подмодулях Git.
 - **[`mod.rs`](../src/ide/git_glue/mod.rs)** — Связь Git с проектом RIDE, окнами и очередью событий IDE.
-- **[`panel.rs`](../src/ide/git_glue/panel.rs)** — Панель Git: блоки patch (просмотр и выбор), действия над выбранным файлом — открыть, добавить в индекс, убрать из индекса, вернуть.
-- **[`tasks.rs`](../src/ide/git_glue/tasks.rs)** — Фоновые задачи Git: каталог репозитория, запуск в потоке, опрос результата в простое, вывод ошибок.
+- **[`panel.rs`](../src/ide/git_glue/panel.rs)** — Действия панели Git над выбранным файлом: блоки diff, открытие в редакторе, добавление в индекс и откат изменений.
+- **[`tasks.rs`](../src/ide/git_glue/tasks.rs)** — Фоновые задачи Git: запуск в потоке, опрос результатов в простое и показ ошибок.
 - **[`tests.rs`](../src/ide/git_glue/tests.rs)** — Тесты модуля `ide/git_glue`.
-- **[`worktree.rs`](../src/ide/git_glue/worktree.rs)** — Рабочее дерево и Git: перед операцией — нет ли несохранённых правок, после — перечитать затронутые окна, закрыть окна удалённых файлов.
+- **[`worktree.rs`](../src/ide/git_glue/worktree.rs)** — Операции, меняющие рабочее дерево (switch, pull, merge, rebase, откат): проверка несохранённых окон до, после — перечитывание изменённых файлов и закрытие окон удалённых.
 
 ## `src/ide/lifecycle_glue/`
 
@@ -336,7 +336,7 @@ Git в среде: меню Git, панель изменений, клониро
 
 - **[`commands.rs`](../src/ide/lifecycle_glue/commands.rs)** — Доступность пунктов меню в зависимости от состояния.
 - **[`idle.rs`](../src/ide/lifecycle_glue/idle.rs)** — Цикл простоя: сборка, Git, LSP, синхронизация UI.
-- **[`imports.rs`](../src/ide/lifecycle_glue/imports.rs)** — Общие `use` для модулей `lifecycle_glue`.
+- **[`imports.rs`](../src/ide/lifecycle_glue/imports.rs)** — Общие импорты для `impl Ide` в подмодулях запуска и завершения среды.
 - **[`mod.rs`](../src/ide/lifecycle_glue/mod.rs)** — Запуск, завершение, idle-синхронизация и доступность команд.
 - **[`startup.rs`](../src/ide/lifecycle_glue/startup.rs)** — Запуск и завершение среды.
 - **[`sync.rs`](../src/ide/lifecycle_glue/sync.rs)** — Синхронизация дерева проекта.
@@ -345,34 +345,34 @@ Git в среде: меню Git, панель изменений, клониро
 
 Серверы LSP в среде: запуск, синхронизация документов, диагностика, дополнение, подсказки, переходы и правки.
 
-- **[`actions.rs`](../src/ide/lsp_glue/actions.rs)** — Быстрые исправления: запрос для места под курсором; применение правок `WorkspaceEdit` к файлам.
-- **[`completion.rs`](../src/ide/lsp_glue/completion.rs)** — Дополнение: у сервера LSP или из словаря проекта; показ списка, дополнительные правки выбранного варианта (`use` …), догрузка `completionItem/resolve`.
-- **[`diagnostics.rs`](../src/ide/lsp_glue/diagnostics.rs)** — Диагностика: пометки и подчёркивания в редакторах (вместо пометок сборки), подсказка в строке состояния, список в окне сообщений, данные для окна «Ошибки и предупреждения».
-- **[`events.rs`](../src/ide/lsp_glue/events.rs)** — Обработка событий серверов (`LspEvent`), пришедших в простое.
-- **[`hints.rs`](../src/ide/lsp_glue/hints.rs)** — Подсказки в тексте (inlay hints) от сервера Cargo.toml: запрос по файлам и показ в конце строк.
-- **[`hover.rs`](../src/ide/lsp_glue/hover.rs)** — Всплывающие подсказки при наведении: ожидание в простое, запрос, диагностика и ответ сервера в одном окне.
-- **[`idle.rs`](../src/ide/lsp_glue/idle.rs)** — LSP в простое (`lsp_idle`) и перезапуск серверов при переходе к другому пакету рабочего пространства.
+- **[`actions.rs`](../src/ide/lsp_glue/actions.rs)** — Быстрые исправления (`textDocument/codeAction`) и применение правок сервера по файлам.
+- **[`completion.rs`](../src/ide/lsp_glue/completion.rs)** — Дополнение кода: запрос к серверу, словарь проекта без сервера, показ списка, догрузка варианта (`completionItem/resolve`) и дополнительные правки (`use`) после выбора.
+- **[`diagnostics.rs`](../src/ide/lsp_glue/diagnostics.rs)** — Диагностики LSP: подчёркивания и пометки в окнах кода, подсказка в строке состояния, список замечаний и окно «Ошибки и предупреждения».
+- **[`events.rs`](../src/ide/lsp_glue/events.rs)** — Обработка сообщений сервера LSP: ответы на запросы, диагностики, прогресс и ошибки.
+- **[`hints.rs`](../src/ide/lsp_glue/hints.rs)** — Подсказки в тексте (`textDocument/inlayHint`) от сервера `.toml` (crates-lsp): запрос для открытых файлов и вывод серым в конце строк.
+- **[`hover.rs`](../src/ide/lsp_glue/hover.rs)** — Всплывающие подсказки под указателем мыши: запрос `textDocument/hover`, отмена при изменении текста или прокрутке и обновление по ответу.
+- **[`idle.rs`](../src/ide/lsp_glue/idle.rs)** — Работа LSP в простое среды: опрос серверов, синхронизация документов и перезапуск серверов при переходе к другому пакету workspace.
 - **[`imports.rs`](../src/ide/lsp_glue/imports.rs)** — Общие импорты для `impl Ide` в подмодулях LSP.
 - **[`mod.rs`](../src/ide/lsp_glue/mod.rs)** — Связь среды с серверами LSP: rust-analyzer для файлов `.rs` и crates-lsp (cargo LSP) для `.toml` — версии и features зависимостей в Cargo.toml.
   - `DocSync` — Состояние синхронизации одного документа.
   - `Srv` — Какой сервер отвечает за файл.
   - `Wait` — Чего ждём от сервера по номеру запроса.
   - `SignatureShown` — Показанная подсказка сигнатуры: пока курсор в тех же скобках.
-  - `HoverKey` — Чем определяется всплывающая подсказка: поколение, окно, позиция, файл.
+  - `HoverKey` — Чем определяется всплывающая подсказка; изменение любого поля делает её (и ожидаемый ответ сервера) устаревшей.
   - `LspState` — Всё, что среда держит для LSP.
   - `apply_text_edits` — Применить правки к тексту редактора.
-- **[`navigation.rs`](../src/ide/lsp_glue/navigation.rs)** — Переход к определению и назад, поиск ссылок, список мест в окне сообщений.
+- **[`navigation.rs`](../src/ide/lsp_glue/navigation.rs)** — Переходы: к определению, назад и список ссылок на символ.
 - **[`refactor.rs`](../src/ide/lsp_glue/refactor.rs)** — Символы файла и проекта, переименование и подсказка сигнатуры.
-- **[`server.rs`](../src/ide/lsp_glue/server.rs)** — Клиенты серверов: запуск для открытого проекта, остановка, перезапуск.
-- **[`sync.rs`](../src/ide/lsp_glue/sync.rs)** — Документы на серверах: открыть, обновить, закрыть вслед за окнами кода.
-- **[`target.rs`](../src/ide/lsp_glue/target.rs)** — Окно кода, к которому относится запрос (путь, курсор, сервер), и позиция в единицах сервера.
+- **[`server.rs`](../src/ide/lsp_glue/server.rs)** — Запуск, остановка и перезапуск серверов LSP (rust-analyzer и сервер для `.toml`); строка состояния сервера.
+- **[`sync.rs`](../src/ide/lsp_glue/sync.rs)** — Синхронизация открытых окон кода с сервером: `didOpen`, `didChange` с задержкой после набора, `didClose`.
+- **[`target.rs`](../src/ide/lsp_glue/target.rs)** — Цель запроса LSP: текущее окно кода, файл, позиция курсора и сервер; перевод позиции в единицы сервера.
 
 ## `src/ide/project_glue/`
 
 Проект: создание, открытие, сохранение, недавние проекты.
 
 - **[`create.rs`](../src/ide/project_glue/create.rs)** — Новый проект, открытие, недавние.
-- **[`imports.rs`](../src/ide/project_glue/imports.rs)** — Общие `use` для модулей `project_glue`.
+- **[`imports.rs`](../src/ide/project_glue/imports.rs)** — Общие импорты для `impl Ide` в подмодулях проекта.
 - **[`mod.rs`](../src/ide/project_glue/mod.rs)** — Создание, открытие, сохранение и закрытие проекта.
 - **[`open.rs`](../src/ide/project_glue/open.rs)** — Открытие и закрытие проекта.
 - **[`save.rs`](../src/ide/project_glue/save.rs)** — Сохранение открытых окон и проекта.
@@ -383,7 +383,7 @@ Git в среде: меню Git, панель изменений, клониро
 
 - **[`disk.rs`](../src/ide/windows_glue/disk.rs)** — Файлы, изменённые на диске вне редактора (`cargo fmt`, `git` из консоли, другой редактор): среда замечает это в простое и не даёт молча затереть чужие правки следующим сохранением.
 - **[`editor.rs`](../src/ide/windows_glue/editor.rs)** — Открытие редактора кода и rustfmt.
-- **[`imports.rs`](../src/ide/windows_glue/imports.rs)** — Общие `use` для модулей `windows_glue`.
+- **[`imports.rs`](../src/ide/windows_glue/imports.rs)** — Общие импорты для `impl Ide` в подмодулях окон.
 - **[`layout.rs`](../src/ide/windows_glue/layout.rs)** — Раскладка панелей и поиск окон на рабочем столе.
 - **[`messages.rs`](../src/ide/windows_glue/messages.rs)** — Окно сообщений и переход к месту ошибки.
 - **[`mod.rs`](../src/ide/windows_glue/mod.rs)** — Раскладка панелей, стартовая страница, сообщения, редактор кода и переключатель открытых файлов.
@@ -523,7 +523,7 @@ Git в среде: меню Git, панель изменений, клониро
 
 Интеграционные тесты: интерфейс на `HeadlessBackend`, Git, LSP, снимки экрана для руководства.
 
-- **[`git.rs`](../tests/git.rs)** — Git с настоящим `git`: первая фиксация, разница, отправка и клонирование; панель Git в среде (добавить, отменить изменения) и версии файла для сравнения.
+- **[`git.rs`](../tests/git.rs)** — Интеграционные тесты Git с настоящей программой `git`: первый коммит, diff, push и clone, панель Git в среде, откат файла и версии файла для сравнения.
 - **[`interface.rs`](../tests/interface.rs)** — Регрессии доступности диалогов, клавиш и первого экрана.
 - **[`lsp.rs`](../tests/lsp.rs)** — Сервер LSP в редакторе кода: клиент разговаривает с учебным сервером `ride-fake-lsp` (тот же протокол, что у rust-analyzer), среда работает на «невидимом» терминале. Проверяются диагностика в реальном времени, дополнение (по Ctrl+Space и само после «.»), переход к определению и назад, поиск ссылок, список диагностик, перезапуск сервера.
 - **[`screenshots.rs`](../tests/screenshots.rs)** — Снимки экрана для руководства пользователя (`docs/guide.md`).
@@ -533,64 +533,8 @@ Git в среде: меню Git, панель изменений, клониро
 
 Файлы без комментария `//!`:
 
-- [`help.rs`](../src/ide/help.rs)
-- [`imports.rs`](../src/ide/build_glue/imports.rs)
-- [`imports.rs`](../src/ide/commands_glue/imports.rs)
-- [`clone.rs`](../src/ide/git_glue/clone.rs)
-- [`clone_ui_tests.rs`](../src/ide/git_glue/clone_ui_tests.rs)
-- [`dispatch.rs`](../src/ide/git_glue/dispatch.rs)
-- [`imports.rs`](../src/ide/git_glue/imports.rs)
-- [`panel.rs`](../src/ide/git_glue/panel.rs)
-- [`tasks.rs`](../src/ide/git_glue/tasks.rs)
-- [`worktree.rs`](../src/ide/git_glue/worktree.rs)
-- [`imports.rs`](../src/ide/lifecycle_glue/imports.rs)
-- [`actions.rs`](../src/ide/lsp_glue/actions.rs)
-- [`completion.rs`](../src/ide/lsp_glue/completion.rs)
-- [`diagnostics.rs`](../src/ide/lsp_glue/diagnostics.rs)
-- [`events.rs`](../src/ide/lsp_glue/events.rs)
-- [`hints.rs`](../src/ide/lsp_glue/hints.rs)
-- [`hover.rs`](../src/ide/lsp_glue/hover.rs)
-- [`idle.rs`](../src/ide/lsp_glue/idle.rs)
-- [`navigation.rs`](../src/ide/lsp_glue/navigation.rs)
-- [`server.rs`](../src/ide/lsp_glue/server.rs)
-- [`sync.rs`](../src/ide/lsp_glue/sync.rs)
-- [`target.rs`](../src/ide/lsp_glue/target.rs)
-- [`imports.rs`](../src/ide/project_glue/imports.rs)
-- [`imports.rs`](../src/ide/windows_glue/imports.rs)
-- [`git.rs`](../tests/git.rs)
+- нет
 
 Типы и функции без комментария `///`:
 
-- [`debug.rs`](../src/debug.rs): `DebuggerKind`
-- [`debug.rs`](../src/debug.rs): `classify`
-- [`dialogs.rs`](../src/dialogs.rs): `action_cancel`
-- [`dialogs.rs`](../src/dialogs.rs): `options_dialog`
-- [`dialogs.rs`](../src/dialogs.rs): `read_options`
-- [`dialogs.rs`](../src/dialogs.rs): `recent_dialog`
-- [`fileio.rs`](../src/fileio.rs): `write_atomic`
-- [`git.rs`](../src/git.rs): `Result`
-- [`git.rs`](../src/git.rs): `Change`
-- [`git.rs`](../src/git.rs): `RepoState`
-- [`git.rs`](../src/git.rs): `Snapshot`
-- [`git.rs`](../src/git.rs): `Git`
-- [`git.rs`](../src/git.rs): `background`
-- [`git.rs`](../src/git.rs): `Branch`
-- [`git.rs`](../src/git.rs): `Commit`
-- [`git.rs`](../src/git.rs): `Switch`
-- [`git.rs`](../src/git.rs): `WorktreeUpdate`
-- [`git_ui.rs`](../src/git_ui.rs): `filter_matches`
-- [`git_ui.rs`](../src/git_ui.rs): `Panel`
-- [`git_ui.rs`](../src/git_ui.rs): `HunkPick`
-- [`git_ui.rs`](../src/git_ui.rs): `CloneRequest`
-- [`git_ui.rs`](../src/git_ui.rs): `clone_dialog`
-- [`keyboard_layout.rs`](../src/keyboard_layout.rs): `KeyboardLayout`
-- [`start_page.rs`](../src/start_page.rs): `StartPage`
-- [`ui_commands.rs`](../src/ui_commands.rs): `CommandSpec`
-- [`ui_commands.rs`](../src/ui_commands.rs): `commands`
-- [`ui_commands.rs`](../src/ui_commands.rs): `spec`
-- [`ui_commands.rs`](../src/ui_commands.rs): `MenuCommands`
-- [`ui_commands.rs`](../src/ui_commands.rs): `help_keys`
-- [`ui_commands.rs`](../src/ui_commands.rs): `status`
-- [`pages.rs`](../src/dialogs/pages.rs): `PagedDialog`
-- [`hunks.rs`](../src/git/hunks.rs): `Hunk`
-- [`mod.rs`](../src/ide/lsp_glue/mod.rs): `HoverKey`
+- нет

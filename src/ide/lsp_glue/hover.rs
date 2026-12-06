@@ -1,5 +1,10 @@
+//! Всплывающие подсказки под указателем мыши: запрос `textDocument/hover`,
+//! отмена при изменении текста или прокрутке и обновление по ответу.
+
 use super::imports::*;
 impl Ide {
+    /// Подсказки под мышью в простое: отменить устаревшую и запросить новую,
+    /// когда указатель задержался над текстом.
     pub(in crate::ide::lsp_glue) fn hover_idle(&mut self, app: &mut Program) {
         self.lsp_state.pointer.borrow_mut().expire();
         // Изменение документа и закрытие окна отменяют и видимую подсказку,
@@ -22,12 +27,17 @@ impl Ide {
             p.generation = p.generation.wrapping_add(1);
         }
         let pointer = self.lsp_state.pointer.borrow().clone();
+        // Подсказка уже на экране: только обновить её содержимое (диагностики
+        // могли смениться), новый запрос не нужен.
         if pointer.active.is_some() {
             if let Some(key) = self.lsp_state.hover_key.clone() {
                 self.refresh_hover(app, &key, None);
             }
             return;
         }
+        // Что под мышью: окно кода, позиция в тексте и координаты в редакторе.
+        // Ключ подсказки включает текст и прокрутку — любое их изменение даёт
+        // другой ключ.
         let target = if app.modal_top().is_none() { pointer.pos.and_then(|p| crate::hover::hit(&app.group, p)) } else { None };
         let key = target.and_then(|(editor_id, pos, local)| {
             Self::windows::<CodeWindow>(app).into_iter().find_map(|id| {
@@ -47,6 +57,7 @@ impl Ide {
                 })
             })
         });
+        // Мышь ушла на другое место: старые подсказки и ожидающие ответы не нужны.
         if key != self.lsp_state.hover_key {
             for id in Self::windows::<CodeWindow>(app) {
                 if let Some(w) = app.find_mut::<CodeWindow>(id) {
@@ -58,9 +69,11 @@ impl Ide {
             self.lsp_state.wait.retain(|_, w| !matches!(w, Wait::Hover { .. }));
         }
         let Some(key) = key else { return };
+        // Подсказка появляется, когда мышь задержалась на месте 400 мс.
         if pointer.since.elapsed() < Duration::from_millis(400) {
             return;
         }
+        // Диагностика под мышью показывается сразу, ответ сервера дополнит её.
         self.refresh_hover(app, &key, None);
         if self.lsp_state.hover_requested {
             return;
@@ -73,6 +86,7 @@ impl Ide {
         }
         let line = w.editor().fe.editor.line(key.pos.line);
         let pos = LPos { line: key.pos.line, col: col_to_lsp(&line, key.pos.col, self.encoding(srv)) };
+        // Сервер должен знать текущий текст, иначе позиция укажет не туда.
         self.sync_docs(app, true);
         let Some(c) = self.client_mut(srv) else { return };
         if !c.is_open(&path) {

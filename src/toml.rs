@@ -73,6 +73,7 @@ pub fn parse(src: &str) -> Result<Json, String> {
     Ok(root)
 }
 
+/// Значение по ключу `k` в таблице (для изменения).
 fn find_mut<'a>(tbl: &'a mut [(String, Json)], k: &str) -> Option<&'a mut Json> {
     tbl.iter_mut().find(|(n, _)| n == k).map(|(_, v)| v)
 }
@@ -124,23 +125,28 @@ struct Parser {
 }
 
 impl Parser {
+    /// Текст ошибки разбора с номером строки.
     fn err(&self, msg: &str) -> String {
         let line = self.s[..self.i.min(self.s.len())].iter().filter(|&&c| c == '\n').count() + 1;
         format!("TOML, строка {}: {}", line, msg)
     }
 
+    /// Текущий символ.
     fn peek(&self) -> Option<char> {
         self.s.get(self.i).copied()
     }
 
+    /// Символ через `k` позиций от текущего.
     fn peek_at(&self, k: usize) -> Option<char> {
         self.s.get(self.i + k).copied()
     }
 
+    /// Начинается ли текст с текущей позиции с `t`.
     fn starts(&self, t: &str) -> bool {
         t.chars().enumerate().all(|(k, c)| self.peek_at(k) == Some(c))
     }
 
+    /// Пропустить символ `c` или вернуть ошибку.
     fn expect(&mut self, c: char) -> Result<(), String> {
         if self.peek() == Some(c) {
             self.i += 1;
@@ -157,6 +163,7 @@ impl Parser {
         }
     }
 
+    /// Пропустить комментарий `# …` до конца строки (сам перевод строки остаётся).
     fn comment(&mut self) {
         if self.peek() == Some('#') {
             while !matches!(self.peek(), None | Some('\n')) {
@@ -247,6 +254,8 @@ impl Parser {
         }
     }
 
+    /// Разобрать значение: строки четырёх видов, массив, встроенная таблица,
+    /// логическое значение или число.
     fn value(&mut self) -> Result<Json, String> {
         match self.peek() {
             Some('"') if self.starts("\"\"\"") => self.multi_basic().map(Json::Str),
@@ -294,6 +303,7 @@ impl Parser {
         Ok(())
     }
 
+    /// Обычная строка `"…"` с escape-последовательностями, в одну строку.
     fn basic_string(&mut self) -> Result<String, String> {
         self.expect('"')?;
         let mut out = String::new();
@@ -316,6 +326,7 @@ impl Parser {
         }
     }
 
+    /// Буквальная строка `'…'`: без escape, в одну строку.
     fn literal_string(&mut self) -> Result<String, String> {
         self.expect('\'')?;
         let st = self.i;
@@ -341,6 +352,8 @@ impl Parser {
         }
     }
 
+    /// Многострочная строка `"""…"""`: первый перевод строки отбрасывается,
+    /// `\` в конце строки склеивает её со следующей.
     fn multi_basic(&mut self) -> Result<String, String> {
         self.i += 3;
         self.skip_first_newline();
@@ -388,6 +401,7 @@ impl Parser {
         }
     }
 
+    /// Многострочная буквальная строка `'''…'''` без escape.
     fn multi_literal(&mut self) -> Result<String, String> {
         self.i += 3;
         self.skip_first_newline();
@@ -418,6 +432,8 @@ impl Parser {
         }
     }
 
+    /// Число: целое (в том числе `0x`, `0o`, `0b`, с `_`), дробное, `inf` или `nan`.
+    /// Даты и время не поддерживаются.
     fn number(&mut self) -> Result<Json, String> {
         let st = self.i;
         while matches!(self.peek(), Some(c) if c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.' | '_')) {
@@ -476,6 +492,8 @@ impl Parser {
         }
     }
 
+    /// Массив `[…]`: элементы могут идти на разных строках, допустима
+    /// запятая после последнего.
     fn array(&mut self) -> Result<Json, String> {
         self.expect('[')?;
         let mut v = Vec::new();
@@ -498,6 +516,7 @@ impl Parser {
         }
     }
 
+    /// Встроенная таблица `{ ключ = значение, … }` — в одну строку.
     fn inline_table(&mut self) -> Result<Json, String> {
         self.expect('{')?;
         let mut t: Vec<(String, Json)> = Vec::new();

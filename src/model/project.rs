@@ -63,6 +63,7 @@ impl Project {
         p.strip_prefix(&self.dir).unwrap_or(p).display().to_string().replace('\\', "/")
     }
 
+    /// Состояние среды для записи в `.ride/project.yaml`.
     pub fn to_json(&self) -> Json {
         let mut j = Json::obj(vec![
             ("format", Json::s(FORMAT)),

@@ -3,6 +3,9 @@
 use super::imports::*;
 
 impl Ide {
+    /// Команды поиска и LSP: найти и заменить в файлах, перейти к файлу или
+    /// символу, переименовать, сигнатура, дополнение.
+    /// `false` — команда не из этой группы.
     pub(in crate::ide::commands_glue) fn command_editor(&mut self, app: &mut Program, c: u16, info: &Info) -> bool {
         match c {
             CM_FIND_FILES => {

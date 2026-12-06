@@ -3,6 +3,8 @@
 use super::imports::*;
 
 impl Ide {
+    /// Команды интерфейса: палитра команд, окна, справка, параметры.
+    /// `false` — команда не из этой группы.
     pub(in crate::ide::commands_glue) fn command_ui(&mut self, app: &mut Program, c: u16) -> bool {
         match c {
             cm::COMMAND_PALETTE => {

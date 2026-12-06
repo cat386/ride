@@ -1,3 +1,5 @@
+//! Общие импорты для `impl Ide` в подмодулях обработки команд.
+
 pub(crate) use std::path::{Path, PathBuf};
 
 pub(crate) use crate::cmds::*;

@@ -3,6 +3,8 @@
 use super::imports::*;
 
 impl Ide {
+    /// Диалог «Новый проект»: создать каталог с `Cargo.toml` и `src/main.rs`
+    /// и открыть его.
     pub(in crate::ide) fn new_project(&mut self, app: &mut Program) {
         let (cmd, d) = dialogs::exec(app, dialogs::new_project_dialog(&self.cfg, "my_app"));
         if cmd != cm::OK {
@@ -66,6 +68,7 @@ impl Ide {
         }
     }
 
+    /// Диалог «Недавние проекты»: открыть выбранный.
     pub(in crate::ide) fn recent(&mut self, app: &mut Program) {
         if self.cfg.recent.is_empty() {
             return Self::info_box(app, "\x03Недавних проектов пока нет.");

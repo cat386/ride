@@ -18,7 +18,9 @@ pub fn cargo_path(p: &str) -> String {
 /// Пакет (крейт) Cargo: имя и каталог.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CrateDir {
+    /// Имя пакета (`[package] name`).
     pub name: String,
+    /// Каталог пакета (с `Cargo.toml`).
     pub dir: PathBuf,
 }
 
@@ -26,15 +28,13 @@ pub struct CrateDir {
 /// workspace (`[workspace] members`, без `exclude`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CargoLayout {
+    /// В корневом `Cargo.toml` есть `[package]`.
     pub package: bool,
+    /// Участники workspace.
     pub members: Vec<CrateDir>,
 }
 
 impl CargoLayout {
-    /// Пакет для `cargo run -p` (Ctrl+F9) в workspace: участник, где лежит
-    /// файл `file` (если у него есть программа — `src/main.rs` или
-    /// `src/bin/`); иначе корневой пакет (`None` — cargo выберет сам); без
-    /// своего пакета — первый участник с программой. Не workspace — `None`.
     /// Каталог участника workspace, которому принадлежит `file`; иначе корень.
     pub fn member_dir_for_file(&self, workspace: &Path, file: &Path) -> PathBuf {
         let f = normalize(file);
@@ -46,6 +46,10 @@ impl CargoLayout {
             .unwrap_or_else(|| normalize(workspace))
     }
 
+    /// Пакет для `cargo run -p` (Ctrl+F9) в workspace: участник, где лежит
+    /// файл `file` (если у него есть программа — `src/main.rs` или
+    /// `src/bin/`); иначе корневой пакет (`None` — cargo выберет сам); без
+    /// своего пакета — первый участник с программой. Не workspace — `None`.
     pub fn run_package(&self, file: Option<&Path>) -> Option<String> {
         let has_bin = |d: &Path| d.join("src/main.rs").is_file() || d.join("src/bin").is_dir();
         let owner = file.and_then(|f| {
@@ -142,8 +146,11 @@ pub(super) fn wildcard(pat: &str, name: &str) -> bool {
 /// features) и раздел (`dev` — `[dev-dependencies]`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CargoDep {
+    /// Имя зависимости (ключ в разделе).
     pub name: String,
+    /// Что указано: версия, путь, git, features.
     pub detail: String,
+    /// Из `[dev-dependencies]`.
     pub dev: bool,
 }
 

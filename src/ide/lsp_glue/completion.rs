@@ -1,3 +1,7 @@
+//! Дополнение кода: запрос к серверу, словарь проекта без сервера, показ
+//! списка, догрузка варианта (`completionItem/resolve`) и дополнительные
+//! правки (`use`) после выбора.
+
 use super::imports::*;
 impl Ide {
     /// Запросить дополнение в позиции курсора.
@@ -83,6 +87,8 @@ impl Ide {
         self.sync_docs(app, true);
     }
 
+    /// Показать список дополнения в окне `win` от позиции `at`. `quiet` — при
+    /// пустом списке ничего не сообщать (автодополнение при наборе).
     #[allow(clippy::too_many_arguments)]
     pub(in crate::ide::lsp_glue) fn show_completion(
         &mut self,

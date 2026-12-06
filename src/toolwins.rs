@@ -26,6 +26,7 @@ impl MenuClock {
     const LAYOUT_WIDTH: i32 = 5; // До трёх букв и два пробела.
     const WIDTH: i32 = Self::CLOCK_WIDTH + Self::LAYOUT_WIDTH;
 
+    /// Добавить часы в правый край строки меню.
     pub(crate) fn install(app: &mut Program) {
         let Some(bar) = app.menu_bar_id.and_then(|id| app.find::<MenuBar>(id)) else { return };
         let menu_end = bar.menu.bar_positions().last().map_or(0, |(x, width)| x + width);
@@ -81,12 +82,16 @@ impl View for MenuClock {
 /// программе; ретранслятор, вставленный в то же окно, пересылает выбор
 /// дальше — до обработчика среды.
 pub struct Relay {
+    /// Состояние представления (невидимое, нулевого размера).
     pub vs: ViewState,
+    /// Список или дерево, чей выбор пересылается.
     pub watch: ViewId,
+    /// Команда, которую получит среда (с `Info::Id` списка).
     pub command: u16,
 }
 
 impl Relay {
+    /// Ретранслятор выбора в `watch` → команда `command`.
     pub fn new(watch: ViewId, command: u16) -> Self {
         let mut vs = ViewState::new(Rect::new(0, 0, 0, 0));
         vs.state &= !sf::VISIBLE;
@@ -156,11 +161,14 @@ pub fn enter_to_command(win: &Window, id: ViewId, ev: &mut Event, ctx: &mut Ctx,
 /// Дерево проекта: исходники пакета и участников workspace, Cargo.toml.
 /// Данные узла (`TreeNode::data`): `dir:<путь>`, `file:<путь>`.
 pub struct ProjectWindow {
+    /// Окно со стандартной рамкой и полосой прокрутки.
     pub win: Window,
+    /// Дерево (`TreeView`) внутри окна.
     pub tree_id: ViewId,
 }
 
 impl ProjectWindow {
+    /// Пустое дерево «(нет проекта)»; узлы задаёт среда при открытии проекта.
     pub fn new(bounds: Rect) -> Self {
         let mut win = Window::new(bounds, "Проект", 0);
         win.palette = tool_palette();
@@ -254,6 +262,8 @@ fn crate_children(dir: &Path) -> Vec<TreeNode> {
     v
 }
 
+/// Узел каталога в дереве проекта: подкаталоги, затем файлы `.rs`, каждый
+/// список — по алфавиту.
 fn dir_node(name: &str, dir: &Path) -> TreeNode {
     let mut node = TreeNode::new(&format!("{EMOJI_FOLDER} {name}")).data(&format!("dir:{}", dir.display()));
     let mut dirs: Vec<PathBuf> = Vec::new();
@@ -310,9 +320,13 @@ impl View for ProjectWindow {
 /// Вид сообщения.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MsgKind {
+    /// Событие среды или обычный вывод команды.
     Info,
+    /// Ошибка компилятора, паника или сбой команды.
     Error,
+    /// Предупреждение компилятора.
     Warning,
+    /// Пояснение к предыдущей ошибке (`note:`, `help:`) — без значка.
     Note,
     /// Найденное место (поиск по файлам, ссылки): F8 ходит по нему, но
     /// это не замечание компилятора и в счёт ошибок не входит.
@@ -322,7 +336,9 @@ pub enum MsgKind {
 /// Строка в окне сообщений.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MsgEntry {
+    /// Текст строки (без значка).
     pub text: String,
+    /// Вид: от него зависят значок и переход по F8.
     pub kind: MsgKind,
     /// Место: файл (как напечатал cargo — относительно проекта), строка, столбец (с 1).
     pub loc: Option<(String, usize, usize)>,
@@ -332,14 +348,18 @@ pub struct MsgEntry {
 /// каждого тестового бинарника (и doc-тестов) — их складываем.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TestCounts {
+    /// Пройдено тестов.
     pub passed: u32,
+    /// Упало тестов.
     pub failed: u32,
+    /// Пропущено (`#[ignore]`).
     pub ignored: u32,
     /// Была хотя бы одна строка итогов (иначе тесты не дошли до запуска).
     pub seen: bool,
 }
 
 impl TestCounts {
+    /// Прибавить итоги ещё одного тестового бинарника.
     pub fn add(&mut self, o: TestCounts) {
         self.passed += o.passed;
         self.failed += o.failed;
@@ -456,12 +476,16 @@ pub fn stack_above_messages(app: &Program) -> i32 {
 /// Окно сообщений: вывод cargo, найденное «поиском в файлах», события среды.
 /// Enter или двойной щелчок по строке с местом — открыть файл на этой строке.
 pub struct MessagesWindow {
+    /// Окно со списком и полосой прокрутки.
     pub win: Window,
+    /// Список строк (`ListBox`).
     pub list_id: ViewId,
+    /// Строки с местом и видом — параллельно показанным в списке.
     pub entries: Vec<MsgEntry>,
 }
 
 impl MessagesWindow {
+    /// Пустое окно сообщений; выбор строки посылает `CM_MSG_GOTO`.
     pub fn new(bounds: Rect) -> Self {
         let mut win = Window::new(bounds, "Сообщения", 0);
         win.palette = tool_palette();
@@ -475,11 +499,13 @@ impl MessagesWindow {
         MessagesWindow { win, list_id, entries: Vec::new() }
     }
 
+    /// Список строк окна.
     fn list_mut(&mut self) -> Option<&mut ListBox> {
         let id = self.list_id;
         self.win.group.find_mut::<ListBox>(id)
     }
 
+    /// Очистить окно (перед новой сборкой или поиском).
     pub fn clear(&mut self) {
         self.entries.clear();
         if let Some(l) = self.list_mut() {
@@ -510,6 +536,7 @@ impl MessagesWindow {
         }
     }
 
+    /// Добавить сведения: каждая строка `text` — отдельной записью.
     pub fn info(&mut self, text: &str) {
         for line in text.lines() {
             self.push(MsgEntry { text: line.to_string(), kind: MsgKind::Info, loc: None });
@@ -567,6 +594,7 @@ impl View for MessagesWindow {
 /// Замечание компилятора или сервера LSP с местом в файле.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Problem {
+    /// Ошибка или предупреждение.
     pub kind: MsgKind,
     /// Полный путь к файлу.
     pub path: PathBuf,
@@ -574,7 +602,9 @@ pub struct Problem {
     pub shown: String,
     /// Строка и столбец (с 1).
     pub line: usize,
+    /// Столбец (с 1).
     pub col: usize,
+    /// Текст замечания.
     pub text: String,
     /// Откуда: «cargo» или «LSP».
     pub source: &'static str,
@@ -590,7 +620,9 @@ const PF_WARNINGS: u32 = 2;
 /// ошибки, потом предупреждения; флажки сверху — что показывать.
 /// Enter или двойной щелчок — открыть файл на месте замечания.
 pub struct ProblemsWindow {
+    /// Окно с флажками фильтра и списком.
     pub win: Window,
+    /// Список замечаний (`ListBox`).
     pub list_id: ViewId,
     filter_id: ViewId,
     filter: u32,
@@ -601,6 +633,7 @@ pub struct ProblemsWindow {
 }
 
 impl ProblemsWindow {
+    /// Пустое окно: фильтр «ошибки и предупреждения», список в фокусе.
     pub fn new(bounds: Rect) -> Self {
         let mut win = Window::new(bounds, "Ошибки и предупреждения", 0);
         win.palette = tool_palette();

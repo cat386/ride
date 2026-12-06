@@ -3,6 +3,7 @@
 use super::imports::*;
 
 impl Ide {
+    /// Команды сборки, запуска, тестов и отладки. `false` — команда не из этой группы.
     pub(in crate::ide::commands_glue) fn command_build(&mut self, app: &mut Program, c: u16) -> bool {
         match c {
             CM_CHECK => {

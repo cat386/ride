@@ -8,26 +8,38 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 use std::{fs, io, thread};
 
+/// Результат операции Git: при ошибке — текст для пользователя (обычно stderr git).
 pub type Result<T> = std::result::Result<T, String>;
 
+/// Изменённый файл из `git status --porcelain=v2`: путь и состояние.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Change {
+    /// Путь относительно корня репозитория.
     pub path: PathBuf,
+    /// Состояние в индексе: первая буква поля XY (`M`, `A`, `D`, `.` — без изменений; `?` — новый файл).
     pub index: char,
+    /// Состояние в рабочем дереве: вторая буква поля XY.
     pub worktree: char,
+    /// Файл в конфликте слияния (строка `u` в porcelain v2).
     pub unmerged: bool,
 }
 
+/// Незавершённая операция в репозитории: от неё зависят «Продолжить» и «Отменить».
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RepoState {
+    /// Обычное состояние: нет незавершённых операций.
     #[default]
     Normal,
+    /// Идёт слияние (есть `MERGE_HEAD`).
     Merge,
+    /// Идёт rebase (есть `REBASE_HEAD`).
     Rebase,
+    /// Идёт cherry-pick (есть `CHERRY_PICK_HEAD`).
     CherryPick,
 }
 
 impl RepoState {
+    /// Подпись для заголовка панели Git (пусто — обычное состояние).
     pub fn label(self) -> &'static str {
         match self {
             Self::Normal => "",
@@ -38,18 +50,29 @@ impl RepoState {
     }
 }
 
+/// Снимок репозитория для панели Git: корень, ветка, upstream, изменения.
 #[derive(Debug)]
 pub struct Snapshot {
+    /// Корень рабочего дерева (`git rev-parse --show-toplevel`).
     pub root: PathBuf,
+    /// Текущая ветка (`(detached)` — HEAD не на ветке).
     pub branch: String,
+    /// Отслеживаемая ветка (`origin/main`; пусто — upstream не задан).
     pub upstream: String,
+    /// Изменённые, новые и конфликтные файлы.
     pub changes: Vec<Change>,
+    /// Репозиторий без коммитов: HEAD ещё нет.
     pub initial: bool,
+    /// Незавершённая операция (merge, rebase, cherry-pick).
     pub repo_state: RepoState,
 }
 
+/// Вызов программы git в каталоге. Аргументы передаются процессу напрямую,
+/// без оболочки; вывод читается байтами и показывается через [`display`].
 pub struct Git<'a> {
+    /// Команда git: `git` из PATH или полный путь из настроек.
     pub executable: &'a str,
+    /// Рабочий каталог команды.
     pub cwd: &'a Path,
 }
 
@@ -77,6 +100,7 @@ impl Git<'_> {
         command
     }
 
+    /// Выполнить git и вернуть stdout; при ненулевом коде — текст stderr.
     fn run<I, S>(&self, args: I) -> Result<Vec<u8>>
     where
         I: IntoIterator<Item = S>,
@@ -86,6 +110,7 @@ impl Git<'_> {
         git_output(output.status, output.stdout, output.stderr)
     }
 
+    /// Выполнить git, передав `stdin` на вход (например, патч для `git apply`).
     fn run_stdin<I, S>(&self, args: I, stdin: &[u8]) -> Result<Vec<u8>>
     where
         I: IntoIterator<Item = S>,
@@ -120,10 +145,12 @@ impl Git<'_> {
         run_with_idle_timeout(command, Duration::from_secs(idle_seconds))
     }
 
+    /// Версия Git (`git --version`): проверка, что программа найдена и запускается.
     pub fn version(&self) -> Result<String> {
         self.run(["--version"]).map(|bytes| display(&bytes).trim().into())
     }
 
+    /// Корень рабочего дерева: `git rev-parse --show-toplevel` без перевода строки.
     fn root(&self) -> Result<PathBuf> {
         let mut bytes = self.run(["rev-parse", "--show-toplevel"])?;
         // Git завершает вывод переводом строки. Пробелы в самом пути значимы.
@@ -163,6 +190,8 @@ impl Git<'_> {
         RepoState::Normal
     }
 
+    /// Создать репозиторий в каталоге с начальной веткой `branch` (`git init`).
+    /// Ошибка, если в каталоге уже есть `.git`.
     pub fn init(&self, branch: &str) -> Result<Snapshot> {
         if self.cwd.join(".git").exists() {
             return Err(format!("Каталог {} уже содержит репозиторий Git", self.cwd.display()));
@@ -183,6 +212,8 @@ impl Git<'_> {
         Git { cwd: destination, ..*self }.snapshot()
     }
 
+    /// Текст изменений файла: рабочая копия против индекса или (`staged`) индекс
+    /// против HEAD. Для нового неотслеживаемого файла — его начало целиком.
     pub fn diff(&self, change: &Change, staged: bool) -> Result<String> {
         // Обычный diff Git пропускает новые файлы. Предпросмотр читает
         // ограниченный объём и не следует за символьной ссылкой.
@@ -238,6 +269,7 @@ impl Git<'_> {
         Ok(Some((text(&old), text(&new))))
     }
 
+    /// Добавить файл в индекс (`git add`).
     pub fn stage(&self, path: &Path) -> Result<()> {
         self.run([OsStr::new("add"), OsStr::new("--"), path.as_os_str()]).map(drop)
     }
@@ -248,6 +280,8 @@ impl Git<'_> {
         self.run([OsStr::new("restore"), OsStr::new("--worktree"), OsStr::new("--"), path.as_os_str()]).map(drop)
     }
 
+    /// Убрать файл из индекса, не трогая рабочую копию. До первого коммита —
+    /// `git rm --cached`, потом — `git restore --staged`.
     pub fn unstage(&self, path: &Path, initial: bool) -> Result<()> {
         // До первого коммита у restore нет исходного дерева HEAD.
         // В этом случае удаляем запись только из индекса.
@@ -258,10 +292,13 @@ impl Git<'_> {
         }
     }
 
+    /// Зафиксировать индекс с сообщением `message`; результат — вывод git.
     pub fn commit(&self, message: &str) -> Result<String> {
         self.run(["commit", "-m", message]).map(|bytes| display(&bytes))
     }
 
+    /// Записать имя и почту автора: в настройки репозитория (`local`) или
+    /// глобально.
     pub fn identity(&self, local: bool, name: &str, email: &str) -> Result<String> {
         let scope = if local { "--local" } else { "--global" };
         self.run(["config", scope, "user.name", name])?;
@@ -269,21 +306,26 @@ impl Git<'_> {
         Ok("Имя и email сохранены в настройках Git.".into())
     }
 
+    /// Добавить удалённый репозиторий `origin` с адресом `url`.
     pub fn add_origin(&self, url: &str) -> Result<String> {
         self.run(["remote", "add", "--", "origin", url])?;
         Ok("Добавлен remote origin.".into())
     }
 
+    /// Отправить текущую ветку в `origin` и сделать её upstream (`push --set-upstream`).
     pub fn push(&self) -> Result<String> {
         self.run(["push", "--porcelain", "--set-upstream", "origin", "HEAD"]).map(|bytes| display(&bytes))
     }
 
+    /// Получить новые ссылки с `origin` (`git fetch origin`).
     pub fn fetch(&self) -> Result<String> {
         self.run(["fetch", "origin"])?;
         Ok("Обновлены ссылки origin.".into())
     }
 }
 
+/// Итог процесса git: stdout при успехе, иначе stderr (или код завершения,
+/// если stderr пуст).
 fn git_output(status: ExitStatus, stdout: Vec<u8>, stderr: Vec<u8>) -> Result<Vec<u8>> {
     if status.success() {
         return Ok(stdout);
@@ -303,6 +345,8 @@ enum ProcessOutput {
     Closed(io::Result<()>),
 }
 
+/// Поток чтения stdout или stderr (`stream` — 0 или 1): куски вывода — в канал,
+/// в конце — `Closed`.
 fn read_process_output(mut pipe: impl io::Read, stream: usize, send: &mpsc::Sender<ProcessOutput>) {
     let mut buffer = [0; 8192];
     loop {
@@ -325,6 +369,9 @@ fn read_process_output(mut pipe: impl io::Read, stream: usize, send: &mpsc::Send
     }
 }
 
+/// Выполнить сетевую команду git (clone, fetch, push), прерывая её, если
+/// вывода нет дольше `idle`. Срок продлевается любым выводом, в том числе
+/// строками прогресса.
 fn run_with_idle_timeout(mut command: Command, idle: Duration) -> Result<Vec<u8>> {
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     // Отдельная группа даёт завершить и Git, и дочерний процесс
@@ -385,6 +432,8 @@ fn run_with_idle_timeout(mut command: Command, idle: Duration) -> Result<Vec<u8>
     }
 }
 
+/// Завершить git вместе с дочерними процессами (транспорт ssh/https): в
+/// Windows — `taskkill /T`, в Unix — сигнал группе процессов.
 fn terminate_git(child: &mut Child) {
     #[cfg(windows)]
     {
@@ -447,6 +496,7 @@ fn relative_path(bytes: &[u8]) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// Путь из байтов вывода git: в Unix — как есть, в Windows — из UTF-8.
 fn native_path(bytes: &[u8]) -> Result<PathBuf> {
     #[cfg(unix)]
     {
@@ -474,6 +524,8 @@ pub fn display(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// Выполнить задачу в фоновом потоке; результат придёт через канал.
+/// Так долгие команды Git (clone, fetch, push) не останавливают интерфейс.
 pub fn background<T: Send + 'static>(task: impl FnOnce() -> T + Send + 'static) -> std::io::Result<Receiver<T>> {
     let (send, receive) = mpsc::channel();
     thread::Builder::new().name("ride-git".into()).spawn(move || {
@@ -482,24 +534,37 @@ pub fn background<T: Send + 'static>(task: impl FnOnce() -> T + Send + 'static) 
     Ok(receive)
 }
 
+/// Ветка для окна «Выбрать ветку».
 pub struct Branch {
+    /// Имя: `main` для локальной, `origin/main` для удалённой.
     pub name: String,
+    /// Удалённая ветка (`refs/remotes/…`).
     pub remote: bool,
+    /// Текущая ветка (HEAD).
     pub current: bool,
 }
 
+/// Коммит в списке истории.
 pub struct Commit {
+    /// Полный идентификатор (SHA-1 или SHA-256).
     pub oid: String,
+    /// Подпись в списке: короткий хеш, дата и заголовок.
     pub label: String,
 }
 
+/// Как переключить ветку.
 pub enum Switch<'a> {
+    /// Перейти на существующую локальную ветку.
     Local(&'a str),
+    /// Создать локальную ветку, отслеживающую удалённую (`origin/x`).
     Track(&'a str),
+    /// Создать новую ветку от HEAD и перейти на неё.
     Create(&'a str),
 }
 
+/// Итог операции, которая меняла рабочее дерево: новый снимок и изменённые файлы.
 pub struct WorktreeUpdate {
+    /// Снимок после операции.
     pub snapshot: Snapshot,
     /// Пути относительно корня, изменённые между старым и новым HEAD.
     pub changed: Option<Vec<PathBuf>>,
@@ -552,6 +617,8 @@ impl Git<'_> {
         Ok((default, branches))
     }
 
+    /// Переключить ветку (`git switch`). Результат — снимок и файлы, изменённые
+    /// между прежним и новым HEAD, чтобы перечитать их окна.
     pub fn switch_branch(&self, branch: Switch<'_>) -> Result<WorktreeUpdate> {
         let root = self.root()?;
         let git = Git { cwd: &root, ..*self };
@@ -567,12 +634,15 @@ impl Git<'_> {
         git.worktree_update(old.as_deref())
     }
 
+    /// Получить изменения upstream (`git fetch`). Ошибка, если upstream не задан.
     pub fn fetch_upstream(&self) -> Result<()> {
         self.run(["rev-parse", "--verify", "@{upstream}"])?;
         self.run(["fetch"])?;
         Ok(())
     }
 
+    /// Перемотать ветку на upstream (`merge --ff-only`). При расхождении историй —
+    /// ошибка, рабочее дерево не меняется.
     pub fn fast_forward(&self) -> Result<WorktreeUpdate> {
         let root = self.root()?;
         let git = Git { cwd: &root, ..*self };
@@ -581,6 +651,8 @@ impl Git<'_> {
         git.worktree_update(old.as_deref())
     }
 
+    /// Слить upstream в текущую ветку (`git merge`); при конфликте операция
+    /// остаётся незавершённой — см. [`Git::operation_continue`].
     pub fn merge_upstream(&self) -> Result<WorktreeUpdate> {
         self.run(["rev-parse", "--verify", "@{upstream}"])?;
         let root = self.root()?;
@@ -590,6 +662,7 @@ impl Git<'_> {
         git.worktree_update(old.as_deref())
     }
 
+    /// Перенести коммиты текущей ветки на upstream (`git rebase`).
     pub fn rebase_upstream(&self) -> Result<WorktreeUpdate> {
         self.run(["rev-parse", "--verify", "@{upstream}"])?;
         let root = self.root()?;
@@ -599,6 +672,8 @@ impl Git<'_> {
         git.worktree_update(old.as_deref())
     }
 
+    /// Продолжить merge, rebase или cherry-pick после разрешения конфликтов.
+    /// Редактор сообщения подавлен (`core.editor=true`): берётся сообщение по умолчанию.
     pub fn operation_continue(&self) -> Result<WorktreeUpdate> {
         let root = self.root()?;
         let git = Git { cwd: &root, ..*self };
@@ -622,6 +697,7 @@ impl Git<'_> {
         git.worktree_update(old.as_deref())
     }
 
+    /// Отменить незавершённый merge, rebase или cherry-pick (`--abort`).
     pub fn operation_abort(&self) -> Result<WorktreeUpdate> {
         let root = self.root()?;
         let git = Git { cwd: &root, ..*self };
@@ -645,6 +721,7 @@ impl Git<'_> {
         git.worktree_update(old.as_deref())
     }
 
+    /// Полный идентификатор HEAD (`None` — коммитов ещё нет).
     fn head(&self) -> Option<String> {
         self.run(["rev-parse", "--verify", "HEAD"]).ok().map(|raw| display(&raw).trim().to_owned())
     }
@@ -660,6 +737,7 @@ impl Git<'_> {
         Ok(WorktreeUpdate { snapshot, changed })
     }
 
+    /// Последние 100 коммитов текущей ветки (пусто — коммитов ещё нет).
     pub fn history(&self) -> Result<Vec<Commit>> {
         if self.snapshot()?.initial {
             return Ok(Vec::new());
@@ -674,6 +752,8 @@ impl Git<'_> {
             .collect())
     }
 
+    /// Текст коммита `oid` (`git show`): заголовок, автор, даты и diff.
+    /// Принимает только полный шестнадцатеричный идентификатор.
     pub fn show_commit(&self, oid: &str) -> Result<String> {
         if !matches!(oid.len(), 40 | 64) || !oid.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err("Некорректный идентификатор коммита".into());
@@ -682,6 +762,7 @@ impl Git<'_> {
     }
 }
 
+/// Имя ветки из байтов вывода; не UTF-8 — ошибка.
 fn ref_name(raw: &[u8]) -> Result<String> {
     String::from_utf8(raw.to_vec()).map_err(|_| "Имя ветки Git не в UTF-8".into())
 }

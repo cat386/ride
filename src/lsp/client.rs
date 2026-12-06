@@ -48,7 +48,9 @@ pub struct LspClient {
     symbol_files: HashMap<i64, PathBuf>,
     /// Открытые документы: версия.
     docs: HashMap<PathBuf, i64>,
+    /// Кодировка столбцов (`positionEncoding`) из ответа на initialize.
     pub encoding: Encoding,
+    /// Сервер ответил на initialize: можно слать запросы.
     pub ready: bool,
     /// Язык документов (`languageId` в `didOpen`): `rust`, `toml`.
     pub language: String,
@@ -62,6 +64,7 @@ pub struct LspClient {
     pub has_inlay_hints: bool,
     /// Сервер умеет быстрые исправления (`codeActionProvider`).
     pub has_code_actions: bool,
+    /// Сервер умеет всплывающие подсказки (`hoverProvider`).
     pub has_hover: bool,
 }
 
@@ -123,6 +126,8 @@ pub(super) fn command_parts(command: &str) -> Result<Vec<String>, String> {
     Ok(parts)
 }
 
+/// Прочитать одно сообщение LSP: заголовки до пустой строки, затем
+/// `Content-Length` байт JSON. `None` — поток закрыт или заголовок неверен.
 fn read_message<R: BufRead>(r: &mut R) -> Option<Json> {
     let mut len = None;
     loop {
@@ -149,6 +154,7 @@ impl LspClient {
     /// `crates-lsp`) для проекта `root`; `language` — `languageId`
     /// документов, которые ему показываются.
     pub fn start(command: &str, root: &Path, language: &str) -> Result<LspClient, String> {
+        // Команда из настроек может содержать аргументы (`rust-analyzer --log-file x`).
         let parts = command_parts(command)?;
         let mut child = Command::new(&parts[0])
             .args(&parts[1..])
@@ -159,9 +165,13 @@ impl LspClient {
             .spawn()
             .map_err(|e| format!("не удалось запустить «{}»: {}", command, e))?;
         let stdin = child.stdin.take().ok_or("нет stdin")?;
+        // Запись идёт отдельным потоком через ограниченную очередь: зависший сервер
+        // не останавливает интерфейс, а переполнение очереди становится ошибкой.
         let (writer, write_errors) = start_writer(stdin);
         let stdout = child.stdout.take().ok_or("нет stdout")?;
         let stderr = child.stderr.take();
+        // Поток чтения stdout: каждое сообщение — в канал, `None` — сервер закрыл поток.
+        // Интерфейс забирает сообщения в простое через `poll`.
         let (tx, rx) = channel();
         std::thread::spawn(move || {
             let mut r = BufReader::new(stdout);
@@ -172,6 +182,8 @@ impl LspClient {
             }
             let _ = tx.send(None);
         });
+        // stderr читается всегда (иначе сервер может встать на заполненном канале),
+        // но хранятся только последние 20 строк — для текста ошибки при падении.
         let tail = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         if let Some(e) = stderr {
             let tail2 = tail.clone();
@@ -208,6 +220,8 @@ impl LspClient {
         };
         let root_uri = path_to_uri(root);
         let name = root.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        // Возможности клиента: что RIDE умеет показывать. Кодировка столбцов —
+        // сначала UTF-32 (столбец = символ), если сервер её не знает — UTF-16.
         let caps = json::parse(
             r#"{
             "general": {"positionEncodings": ["utf-32", "utf-16"]},
@@ -240,10 +254,14 @@ impl LspClient {
             ("workspaceFolders", Json::Arr(vec![Json::obj(vec![("uri", Json::s(&root_uri)), ("name", Json::s(&name))])])),
             ("capabilities", caps),
         ]);
+        // initialize уходит сразу; остальные сообщения ждут в `queued` до ответа,
+        // после которого отправляется `initialized` и очередь.
         c.request_now("initialize", params, ReqKind::Initialize);
         Ok(c)
     }
 
+    /// Передать сообщение потоку записи; при переполнении очереди или закрытом
+    /// канале запомнить ошибку транспорта и больше ничего не слать.
     fn send(&mut self, msg: &Json) {
         if self.transport_failed || self.transport_error.is_some() {
             return;
@@ -265,6 +283,7 @@ impl LspClient {
         }
     }
 
+    /// Отправить запрос сразу, не дожидаясь initialize (нужно для самого initialize).
     fn request_now(&mut self, method: &str, params: Json, kind: ReqKind) -> i64 {
         let id = self.next_id;
         self.next_id += 1;
@@ -274,6 +293,8 @@ impl LspClient {
         id
     }
 
+    /// Отправить запрос (до готовности сервера — в очередь); результат — номер
+    /// запроса, по нему придёт ответ.
     fn request(&mut self, method: &str, params: Json, kind: ReqKind) -> i64 {
         let id = self.next_id;
         self.next_id += 1;
@@ -283,11 +304,13 @@ impl LspClient {
         id
     }
 
+    /// Отправить уведомление (без ответа).
     fn notify(&mut self, method: &str, params: Json) {
         let m = Json::obj(vec![("jsonrpc", Json::s("2.0")), ("method", Json::s(method)), ("params", params)]);
         self.send_or_queue(m);
     }
 
+    /// `TextDocumentIdentifier` для файла.
     fn doc_id(p: &Path) -> Json {
         Json::obj(vec![("uri", Json::s(&path_to_uri(p)))])
     }
@@ -302,6 +325,7 @@ impl LspClient {
         self.docs.keys().cloned().collect()
     }
 
+    /// Сообщить серверу об открытии документа с текстом `text` (версия 1).
     pub fn did_open(&mut self, p: &Path, text: &str) {
         self.docs.insert(p.to_path_buf(), 1);
         let item = Json::obj(vec![
@@ -324,23 +348,29 @@ impl LspClient {
         );
     }
 
+    /// Сообщить о сохранении документа (`didSave`): rust-analyzer запускает проверку.
     pub fn did_save(&mut self, p: &Path) {
         self.notify("textDocument/didSave", Json::obj(vec![("textDocument", Self::doc_id(p))]));
     }
 
+    /// Сообщить о закрытии документа (`didClose`).
     pub fn did_close(&mut self, p: &Path) {
         self.docs.remove(p);
         self.notify("textDocument/didClose", Json::obj(vec![("textDocument", Self::doc_id(p))]));
     }
 
+    /// Параметры «документ + позиция» для запросов по месту курсора.
     fn pos_params(p: &Path, pos: LPos) -> Vec<(&'static str, Json)> {
         vec![("textDocument", Self::doc_id(p)), ("position", pos_json(pos))]
     }
 
+    /// Запросить подсказку для позиции (`textDocument/hover`); результат — номер запроса.
     pub fn hover(&mut self, p: &Path, pos: LPos) -> i64 {
         self.request("textDocument/hover", Json::obj(Self::pos_params(p, pos)), ReqKind::Hover)
     }
 
+    /// Запросить варианты дополнения; `trigger` — набранный символ (`.`, `:`),
+    /// `None` — вызов вручную (Ctrl+Space). Результат — номер запроса.
     pub fn completion(&mut self, p: &Path, pos: LPos, trigger: Option<char>) -> i64 {
         let mut v = Self::pos_params(p, pos);
         v.push((
@@ -359,10 +389,13 @@ impl LspClient {
         self.request("completionItem/resolve", item.clone(), ReqKind::CompletionResolve)
     }
 
+    /// Перейти к определению (`textDocument/definition`); результат — номер запроса.
     pub fn definition(&mut self, p: &Path, pos: LPos) -> i64 {
         self.request("textDocument/definition", Json::obj(Self::pos_params(p, pos)), ReqKind::Definition)
     }
 
+    /// Найти ссылки вместе с объявлением (`textDocument/references`); результат —
+    /// номер запроса.
     pub fn references(&mut self, p: &Path, pos: LPos) -> i64 {
         let mut v = Self::pos_params(p, pos);
         v.push(("context", Json::obj(vec![("includeDeclaration", Json::Bool(true))])));
@@ -454,6 +487,8 @@ impl LspClient {
         out
     }
 
+    /// Разобрать сообщение сервера: ответить на его запросы к клиенту, принять
+    /// уведомления (диагностика, прогресс, сообщения) и ответы на наши запросы.
     fn handle(&mut self, m: Json, out: &mut Vec<LspEvent>) {
         let method = m.str("method");
         let id = m.get("id").cloned();

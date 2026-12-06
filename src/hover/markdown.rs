@@ -46,18 +46,23 @@ struct Rows {
     used: usize,
 }
 impl Rows {
+    /// Пустой текст шириной `width`.
     fn new(width: usize) -> Self {
         Self { rows: vec![vec![]], width: width.max(1), used: 0 }
     }
+    /// Начать новую строку.
     fn newline(&mut self) {
         self.rows.push(vec![]);
         self.used = 0;
     }
+    /// Закончить строку, если в ней что-то есть.
     fn finish_line(&mut self) {
         if self.used > 0 {
             self.newline();
         }
     }
+    /// Добавить текст стилем `style` с переносом по ширине; табуляция — до
+    /// кратного 4 столбца.
     fn push(&mut self, text: &str, style: Style) {
         for ch in text.chars() {
             if ch == '\n' {
@@ -90,6 +95,9 @@ pub(super) fn render(text: &str, markdown: bool, width: usize) -> Vec<Row> {
         out.push(text, Style::default());
     } else {
         let mut style = Style::default();
+        // `stack` — стили внешних элементов (вернуть по закрытию тега), `lists` —
+        // открытые списки (`Some(n)` — нумерованный со следующим номером `n`),
+        // `links` — адреса ссылок до их закрытия.
         let mut stack = Vec::new();
         let mut lists: Vec<Option<u64>> = Vec::new();
         let mut links = Vec::new();
@@ -112,6 +120,7 @@ pub(super) fn render(text: &str, markdown: bool, width: usize) -> Vec<Row> {
                             out.finish_line();
                             lists.push(start);
                         }
+                        // Пункт списка: отступ по глубине вложенности и маркер «•» или номер.
                         Tag::Item => {
                             out.finish_line();
                             let indent = "  ".repeat(lists.len().saturating_sub(1));
@@ -138,6 +147,7 @@ pub(super) fn render(text: &str, markdown: bool, width: usize) -> Vec<Row> {
                 }
                 Event::End(tag) => {
                     match tag {
+                        // В терминале по ссылке не перейти, поэтому адрес пишется после текста.
                         TagEnd::Link | TagEnd::Image => {
                             if let Some(url) = links.pop() {
                                 out.push(&format!(" ({url})"), style);
@@ -147,6 +157,7 @@ pub(super) fn render(text: &str, markdown: bool, width: usize) -> Vec<Row> {
                             lists.pop();
                             out.finish_line();
                         }
+                        // Между абзацами — пустая строка, но не внутри списка: пункты идут подряд.
                         TagEnd::Paragraph | TagEnd::Heading(_) => {
                             out.finish_line();
                             if lists.is_empty() {
@@ -171,6 +182,7 @@ pub(super) fn render(text: &str, markdown: bool, width: usize) -> Vec<Row> {
             }
         }
     }
+    // Пустые строки в конце не нужны: высота окна подсказки — по содержимому.
     while out.rows.last().is_some_and(Vec::is_empty) {
         out.rows.pop();
     }

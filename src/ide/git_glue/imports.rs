@@ -1,3 +1,5 @@
+//! Общие импорты для `impl Ide` в подмодулях Git.
+
 pub(crate) use crate::cmds::*;
 pub(crate) use crate::codeedit::CodeWindow;
 pub(crate) use crate::dialogs::{self, input_box, message_box};

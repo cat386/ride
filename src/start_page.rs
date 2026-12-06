@@ -6,13 +6,20 @@ use tvision::*;
 pub(crate) const OPEN_RECENT: u16 = 1361;
 const SELECT_RECENT: u16 = 1360;
 
+/// Окно стартовой страницы: создать, открыть или клонировать проект,
+/// недавние проекты.
 pub(crate) struct StartPage {
+    /// Окно с кнопками и списком.
     win: Window,
+    /// Недавние проекты (каталоги) — в порядке списка.
     recent: Vec<String>,
+    /// Список недавних проектов.
     list: ViewId,
 }
 
 impl StartPage {
+    /// Стартовая страница: кнопки «Новый проект», «Открыть проект»,
+    /// «Клонировать» и список недавних проектов.
     pub fn new(recent: &[String]) -> Self {
         let mut win = Window::new(Rect::new(0, 0, 76, 21), "RIDE", 0);
         win.group.vs.options |= of::CENTERED;
@@ -88,10 +95,12 @@ pub(crate) fn recent_label(path: &str, width: usize) -> String {
     format!("{name} — {}", middle(path, remaining))
 }
 
+/// Путь для показа: управляющие символы — escape-последовательностями.
 fn display_path(path: &str) -> String {
     path.chars().flat_map(|ch| if ch.is_control() { ch.escape_default().collect::<Vec<_>>() } else { vec![ch] }).collect()
 }
 
+/// Сократить текст до ширины `width`, заменив середину на «…».
 fn middle(text: &str, width: usize) -> String {
     if tvision::text::str_width(text) <= width {
         return text.into();

@@ -9,6 +9,9 @@ use ride::dialogs::Config;
 use ride::ide::{menu_bar, status_line, Ide};
 use tvision::*;
 
+/// Точка входа: настройки, программа tvision с меню и строкой состояния,
+/// тема из переменной окружения, файлы и проект из командной строки, цикл
+/// событий.
 fn main() -> std::io::Result<()> {
     locale::set_language(locale::Language::Ru);
     let mut ide = Ide::new(Config::load(), false);

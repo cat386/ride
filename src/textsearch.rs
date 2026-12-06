@@ -4,16 +4,20 @@
 /// Параметры «Найти / Заменить в файлах» (последние запоминаются средой).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SearchOptions {
+    /// Что искать.
     pub text: String,
     /// Чем заменить (для «Заменить в файлах»).
     pub replace: String,
     /// Маска имён файлов: `*.rs *.toml` (через пробел, запятую или `;`);
     /// пусто — все текстовые файлы проекта.
     pub mask: String,
+    /// Учитывать регистр.
     pub case: bool,
+    /// Только целые слова.
     pub whole: bool,
 }
 
+/// Символ слова (для поиска целых слов).
 fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
@@ -76,6 +80,7 @@ pub fn replace_in_text(text: &str, o: &SearchOptions) -> (String, usize) {
     (out.join("\n"), total)
 }
 
+/// Совпадает ли имя с маской: `*` — любые символы, `?` — один символ.
 fn wildcard(pat: &str, name: &str) -> bool {
     let (p, n): (Vec<char>, Vec<char>) = (pat.chars().collect(), name.chars().collect());
     let (mut pi, mut ni, mut star, mut mark) = (0, 0, None, 0);

@@ -5,6 +5,7 @@ use crate::git::{self, Branch, Change, Commit, Snapshot, WorktreeUpdate};
 use crate::git_ui::Panel;
 use std::sync::mpsc::Receiver;
 
+/// Меню «Git».
 pub(super) fn menu() -> Menu {
     Menu::new()
         .item("~И~зменения", CM_GIT_SHOW)
@@ -66,6 +67,8 @@ pub(in crate::ide::git_glue) enum Outcome {
 }
 
 impl State {
+    /// Закрыть панель Git; ответы ещё идущих задач для старой панели отбрасываются
+    /// (новое поколение).
     pub(super) fn reset_panel(&mut self, app: &mut Program) {
         self.generation = self.generation.wrapping_add(1);
         if let Some(panel) = self.panel.take() {
@@ -73,6 +76,7 @@ impl State {
         }
     }
 
+    /// Панель Git (открывается, если закрыта).
     pub(in crate::ide::git_glue) fn panel(&mut self, app: &mut Program) -> &mut Panel {
         if self.panel.as_ref().is_none_or(|p| app.find::<Window>(p.window).is_none()) {
             self.panel = Some(Panel::open(app));
@@ -88,10 +92,13 @@ mod panel;
 mod tasks;
 mod worktree;
 
+/// Итог задачи «новый снимок + сообщение».
 pub(in crate::ide::git_glue) fn status(snapshot: Snapshot, message: &str) -> Outcome {
     Outcome::Status(Box::new(snapshot), message.into())
 }
 
+/// Спросить адрес удалённого репозитория. Адреса с логином или паролем
+/// в URL отклоняются: учётные данные хранит credential helper Git.
 pub(in crate::ide::git_glue) fn git_url(app: &mut Program, title: &str) -> Option<String> {
     let url = crate::dialogs::input_box(app, title, "~U~RL или путь", "", 1024, "~Д~обавить")?;
     let url = url.trim();

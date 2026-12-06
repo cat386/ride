@@ -1,15 +1,23 @@
+//! Разбор команд Git (`CM_GIT_*`): какая команда, в каком каталоге и какой
+//! фоновой задачей выполняется.
+
 use super::imports::*;
 use super::{git_url, status, Outcome, PullMode};
 
 impl Ide {
+    /// Выполнить команду Git (`CM_GIT_*`). `false` — команда не из диапазона Git.
+    /// Пока идёт фоновая операция, новые не запускаются.
     pub(in crate::ide) fn git_command(&mut self, app: &mut Program, command: u16) -> bool {
         if !(CM_GIT_SHOW..=CM_GIT_LAST).contains(&command) {
             return false;
         }
+        // Одновременно идёт одна задача Git: две параллельные столкнулись бы
+        // на блокировке индекса (`index.lock`).
         if self.git.pending.is_some() {
             self.say(app, "Git: дождитесь текущей операции.");
             return true;
         }
+        // Каталог — корень репозитория из панели или каталог проекта.
         let dir = match self.git_dir(app) {
             Ok(dir) => dir,
             Err(e) => {
@@ -18,6 +26,7 @@ impl Ide {
             }
         };
         match command {
+            // Панель открывается сразу (с «Загрузка…»), статус читается в фоне.
             CM_GIT_SHOW | CM_GIT_REFRESH => {
                 self.dismiss_start(app);
                 self.msgs(app);
@@ -81,6 +90,8 @@ impl Ide {
                 let selected_dir = dir.clone();
                 self.start_git(app, dir, "Чтение веток", move |git| Ok(Outcome::Branches(selected_dir, git.branches()?)));
             }
+            // Команды, которые меняют файлы на диске, требуют сохранённых окон
+            // (`git_worktree_ready`), иначе редактор потом перезапишет новую версию.
             CM_GIT_NEW_BRANCH => {
                 if self.git_worktree_ready(app) {
                     if let Some(name) = input_box(app, "Git — новая ветка", "~И~мя ветки", "", 200, "~С~оздать").filter(|s| !s.trim().is_empty())
@@ -151,6 +162,8 @@ impl Ide {
             CM_GIT_HUNKS_STAGED => self.git_hunks_load(app, dir, true),
             CM_GIT_DIFF | CM_GIT_DIFF_STAGED | CM_GIT_STAGE | CM_GIT_UNSTAGE | CM_GIT_DISCARD => self.git_selected_command(app, dir, command),
             CM_GIT_COMMIT => {
+                // Коммит — только из индекса: в нём должно что-то быть и не должно
+                // остаться конфликтов.
                 let index_ready = self
                     .git
                     .panel

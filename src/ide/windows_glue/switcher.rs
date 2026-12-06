@@ -16,6 +16,7 @@ pub struct OpenFile {
 }
 
 impl OpenFile {
+    /// Строка списка окон: имя, путь от корня проекта и отметка изменений.
     fn new(id: ViewId, path: &Path, base: Option<&Path>, modified: bool) -> Self {
         let (name, shown) = if path.as_os_str().is_empty() {
             ("Без имени".to_string(), String::new())

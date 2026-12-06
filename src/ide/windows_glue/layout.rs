@@ -12,14 +12,17 @@ impl Ide {
         [Rect::new(s.x - lw, 0, s.x, h), Rect::new(0, h, s.x, s.y), Rect::new(0, 0, s.x - lw, h)]
     }
 
+    /// Окно `id` есть на рабочем столе (не закрыто).
     pub(in crate::ide) fn alive(app: &Program, id: Option<ViewId>) -> bool {
         id.map(|i| app.desktop().group.index_of(i).is_some()).unwrap_or(false)
     }
 
+    /// Окна рабочего стола типа `T` — в порядке слоёв.
     pub fn windows<T: View>(app: &Program) -> Vec<ViewId> {
         app.desktop().group.children.iter().filter(|c| c.as_any().is::<T>()).map(|c| c.vs().id).collect()
     }
 
+    /// Текущее (активное) окно рабочего стола.
     pub fn current_window(app: &Program) -> Option<ViewId> {
         app.desktop().group.current_view().map(|v| v.vs().id)
     }

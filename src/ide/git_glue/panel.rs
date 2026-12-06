@@ -1,6 +1,10 @@
+//! Действия панели Git над выбранным файлом: блоки diff, открытие в
+//! редакторе, добавление в индекс и откат изменений.
+
 use super::imports::*;
 use super::{status, Outcome};
 impl Ide {
+    /// Прочитать блоки diff выбранного файла (рабочей копии или индекса) в фоне.
     pub(in crate::ide::git_glue) fn git_hunks_load(&mut self, app: &mut Program, dir: PathBuf, from_index: bool) {
         let Some(panel) = &self.git.panel else { return };
         let Some(change) = panel.selected(app).cloned() else {
@@ -44,6 +48,8 @@ impl Ide {
         });
     }
 
+    /// Окно выбора блоков: просмотр и добавление в индекс (или удаление из него)
+    /// по одному блоку, пока окно не закрыто; затем обновить панель.
     pub(in crate::ide::git_glue) fn git_hunks_interactive(
         &mut self,
         app: &mut Program,
@@ -91,6 +97,7 @@ impl Ide {
         }
     }
 
+    /// Открыть выбранный файл в редакторе; у конфликта — на первом маркере `<<<<<<<`.
     pub(in crate::ide::git_glue) fn git_open_selected(&mut self, app: &mut Program, dir: PathBuf) {
         let Some(panel) = &self.git.panel else { return };
         let Some(change) = panel.selected(app).cloned() else {
@@ -110,6 +117,8 @@ impl Ide {
         }
     }
 
+    /// Команда над выбранным файлом: diff, добавить в индекс, убрать из индекса
+    /// или откатить.
     pub(in crate::ide::git_glue) fn git_selected_command(&mut self, app: &mut Program, dir: PathBuf, command: u16) {
         let Some(panel) = &self.git.panel else { return };
         let Some(change) = panel.selected(app).cloned() else { return };

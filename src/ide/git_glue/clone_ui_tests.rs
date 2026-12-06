@@ -1,3 +1,6 @@
+//! UI-тест клонирования: настоящий `git clone` локального репозитория через
+//! диалоги среды и открытие проекта в редакторе.
+
 use super::*;
 use crate::codeedit::CodeWindow;
 use crate::dialogs::Config;

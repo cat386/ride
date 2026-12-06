@@ -6,18 +6,22 @@ use crate::json::Json;
 
 use super::{symbol_kind, uri_to_path, CodeAction, CompletionItem, Diagnostic, InlayHint, LPos, LRange, Location, Severity, Symbol, TextEdit};
 
+/// Позиция LSP из `{line, character}` (отрицательные — 0).
 fn parse_pos(j: &Json) -> LPos {
     LPos { line: j.int("line", 0).max(0) as usize, col: j.int("character", 0).max(0) as usize }
 }
 
+/// Диапазон LSP из `{start, end}`.
 fn parse_range(j: &Json) -> LRange {
     LRange { start: parse_pos(j.get("start").unwrap_or(&Json::Null)), end: parse_pos(j.get("end").unwrap_or(&Json::Null)) }
 }
 
+/// Позиция в JSON для запроса.
 pub(super) fn pos_json(p: LPos) -> Json {
     Json::obj(vec![("line", Json::i(p.line as i64)), ("character", Json::i(p.col as i64))])
 }
 
+/// Диапазон в JSON для запроса.
 pub(super) fn range_json(r: LRange) -> Json {
     Json::obj(vec![("start", pos_json(r.start)), ("end", pos_json(r.end))])
 }
@@ -29,10 +33,12 @@ pub fn strip_snippet(s: &str) -> String {
     let mut i = 0;
     while i < c.len() {
         match c[i] {
+            // `\$`, `\}`, `\\` — экранированный символ попадает в текст как есть.
             '\\' if i + 1 < c.len() => {
                 out.push(c[i + 1]);
                 i += 2;
             }
+            // `$1`, `$0` — пустые места для курсора: в тексте их нет.
             '$' if i + 1 < c.len() && c[i + 1].is_ascii_digit() => {
                 i += 1;
                 while i < c.len() && c[i].is_ascii_digit() {
@@ -45,6 +51,7 @@ pub fn strip_snippet(s: &str) -> String {
                 while j < c.len() && c[j].is_ascii_digit() {
                     j += 1;
                 }
+                // Конец `${…}` ищется с учётом вложенных `${…}` внутри заполнителя.
                 let mut depth = 1;
                 let start = j;
                 let mut k = j;
@@ -57,6 +64,8 @@ pub fn strip_snippet(s: &str) -> String {
                     k += 1;
                 }
                 let inner: String = c[start..k.saturating_sub(1).max(start)].iter().collect();
+                // `${N:текст}` — текст по умолчанию (сам может содержать сниппеты);
+                // `${N|a,b|}` — выбор, берётся первый вариант.
                 if let Some(t) = inner.strip_prefix(':') {
                     out.push_str(&strip_snippet(t));
                 } else if let Some(t) = inner.strip_prefix('|') {
@@ -73,6 +82,7 @@ pub fn strip_snippet(s: &str) -> String {
     out
 }
 
+/// Варианты дополнения из ответа: массив или `CompletionList` с `items`.
 pub(super) fn parse_completion(result: &Json) -> Vec<CompletionItem> {
     let items: &[Json] = match result {
         Json::Arr(a) => a,
@@ -114,6 +124,8 @@ pub(super) fn parse_completion(result: &Json) -> Vec<CompletionItem> {
     v
 }
 
+/// Места из ответа на definition/references: `Location`, `LocationLink` или
+/// их массив.
 pub(super) fn parse_locations(result: &Json) -> Vec<Location> {
     let one = |j: &Json| -> Option<Location> {
         // Location {uri, range} или LocationLink {targetUri, targetSelectionRange}.
@@ -176,6 +188,7 @@ pub fn parse_workspace_edit(e: &Json) -> Vec<(PathBuf, Vec<TextEdit>)> {
 /// `container`) или плоский `SymbolInformation` (с `location`). Для иерархии
 /// путь файла берётся из запроса — в ответе его нет.
 pub(super) fn parse_symbols(result: &Json, file: Option<&Path>) -> Vec<Symbol> {
+    /// Обойти иерархию символов документа, собирая полные имена `внешний::внутренний`.
     fn walk(list: &[Json], file: &Path, container: &str, out: &mut Vec<Symbol>) {
         for s in list {
             let name = s.str("name");
@@ -250,6 +263,7 @@ pub(super) fn parse_code_actions(result: &Json) -> Vec<CodeAction> {
     v
 }
 
+/// Диагностика файла из уведомления `publishDiagnostics`.
 pub(super) fn parse_diagnostics(params: &Json) -> (PathBuf, Vec<Diagnostic>) {
     let path = uri_to_path(&params.str("uri"));
     let items = params

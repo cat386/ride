@@ -138,29 +138,44 @@ pub struct SignatureShown {
     text: String,
 }
 
+/// Чем определяется всплывающая подсказка; изменение любого поля делает
+/// её (и ожидаемый ответ сервера) устаревшей.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HoverKey {
+    /// Поколение указателя мыши: растёт при каждой отмене подсказки.
     generation: u64,
+    /// Окно кода.
     win: ViewId,
+    /// Позиция в тексте под мышью.
     pos: Pos,
+    /// Файл окна.
     path: PathBuf,
+    /// Текст файла в момент запроса.
     text: String,
+    /// Прокрутка редактора.
     scroll: Point,
+    /// Координаты мыши внутри редактора.
     local: Point,
 }
 
 /// Всё, что среда держит для LSP.
 #[derive(Default)]
 pub struct LspState {
+    /// Состояние мыши, общее с `HoverBackend`: позиция, задержка, видимая подсказка.
     pub pointer: crate::hover::SharedPointer,
+    /// Для чего показана или запрошена подсказка (`None` — мышь не над текстом).
     hover_key: Option<HoverKey>,
+    /// Запрос `hover` для текущего ключа уже отправлен.
     hover_requested: bool,
+    /// Документы, открытые на серверах: что и когда отправлено.
     pub docs: HashMap<PathBuf, DocSync>,
     /// Последние диагностики по файлам (как прислал сервер).
     pub diags: HashMap<PathBuf, Vec<Diagnostic>>,
+    /// Диагностики изменились — пора обновить пометки в окнах.
     pub diags_dirty: bool,
     /// Подсказки в тексте по файлам (от сервера Cargo.toml — crates-lsp).
     pub inlay: HashMap<PathBuf, Vec<InlayHint>>,
+    /// Подсказки в тексте изменились — пора вывести их в окнах.
     pub inlay_dirty: bool,
     /// Файлы, для которых пора запросить подсказки заново.
     pub inlay_want: HashSet<PathBuf>,
@@ -178,6 +193,7 @@ pub struct LspState {
     pub hint: Rc<RefCell<String>>,
     /// Запуск не удался — не пытаться снова до перезапуска вручную.
     pub failed: bool,
+    /// То же для сервера TOML.
     pub toml_failed: bool,
     /// Участник workspace активного редактора (для перезапуска LSP).
     member_dir: Option<PathBuf>,

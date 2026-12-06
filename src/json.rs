@@ -10,11 +10,16 @@ use std::fmt::Write;
 /// Значение JSON.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub enum Json {
+    /// `null`.
     #[default]
     Null,
+    /// `true` или `false`.
     Bool(bool),
+    /// Число (всегда `f64`, как в JavaScript).
     Num(f64),
+    /// Строка.
     Str(String),
+    /// Массив.
     Arr(Vec<Json>),
     /// Объект: пары «ключ — значение» в порядке добавления.
     Obj(Vec<(String, Json)>),
@@ -44,6 +49,7 @@ impl Json {
         }
     }
 
+    /// Строка, если значение — строка.
     pub fn as_str(&self) -> Option<&str> {
         match self {
             Json::Str(s) => Some(s),
@@ -51,6 +57,7 @@ impl Json {
         }
     }
 
+    /// Целое: из числа (дробная часть отбрасывается) или строки с числом.
     pub fn as_i64(&self) -> Option<i64> {
         match self {
             Json::Num(n) => Some(*n as i64),
@@ -59,6 +66,7 @@ impl Json {
         }
     }
 
+    /// Логическое значение, если это `true`/`false`.
     pub fn as_bool(&self) -> Option<bool> {
         match self {
             Json::Bool(b) => Some(*b),
@@ -66,6 +74,7 @@ impl Json {
         }
     }
 
+    /// Элементы массива; не массив — пустой срез.
     pub fn as_arr(&self) -> &[Json] {
         match self {
             Json::Arr(a) => a,
@@ -118,6 +127,7 @@ impl Json {
         out
     }
 
+    /// Записать значение одной строкой, без пробелов (для сообщений LSP).
     fn write_compact(&self, out: &mut String) {
         match self {
             Json::Arr(a) => {
@@ -146,6 +156,7 @@ impl Json {
         }
     }
 
+    /// Записать значение с отступами `indent` (для файлов настроек и состояния).
     fn write(&self, out: &mut String, indent: usize) {
         match self {
             Json::Null => out.push_str("null"),
@@ -209,12 +220,14 @@ impl Json {
     }
 }
 
+/// Отступ: `n` уровней по два пробела.
 fn pad(out: &mut String, n: usize) {
     for _ in 0..n {
         out.push_str("  ");
     }
 }
 
+/// Записать строку в кавычках, экранируя кавычки, `\` и управляющие символы.
 fn write_str(out: &mut String, s: &str) {
     out.push('"');
     for c in s.chars() {
@@ -251,15 +264,18 @@ struct Parser {
 }
 
 impl Parser {
+    /// Текст ошибки разбора с номером строки, где остановился разбор.
     fn err(&self, msg: &str) -> String {
         let line = self.s[..self.i.min(self.s.len())].iter().filter(|&&c| c == '\n').count() + 1;
         format!("JSON, строка {}: {}", line, msg)
     }
 
+    /// Текущий символ (не сдвигая позицию).
     fn peek(&self) -> Option<char> {
         self.s.get(self.i).copied()
     }
 
+    /// Пропустить пробельные символы.
     fn ws(&mut self) {
         while let Some(c) = self.peek() {
             if c.is_whitespace() {
@@ -270,6 +286,7 @@ impl Parser {
         }
     }
 
+    /// Пропустить символ `c` или вернуть ошибку, если на его месте другой.
     fn expect(&mut self, c: char) -> Result<(), String> {
         if self.peek() == Some(c) {
             self.i += 1;
@@ -279,6 +296,7 @@ impl Parser {
         }
     }
 
+    /// Разобрать значение любого вида по первому символу.
     fn value(&mut self) -> Result<Json, String> {
         match self.peek() {
             Some('{') => self.object(),
@@ -292,6 +310,7 @@ impl Parser {
         }
     }
 
+    /// Разобрать слово-константу `w` (`true`, `false`, `null`) в значение `v`.
     fn word(&mut self, w: &str, v: Json) -> Result<Json, String> {
         for c in w.chars() {
             self.expect(c)?;
@@ -299,6 +318,7 @@ impl Parser {
         Ok(v)
     }
 
+    /// Разобрать число: знаки, цифры, точка и экспонента — дальше решает `f64::parse`.
     fn number(&mut self) -> Result<Json, String> {
         let start = self.i;
         while let Some(c) = self.peek() {
@@ -312,6 +332,7 @@ impl Parser {
         t.parse::<f64>().map(Json::Num).map_err(|_| self.err("неверное число"))
     }
 
+    /// Разобрать строку в кавычках с escape-последовательностями (`\n`, `\uXXXX`…).
     fn string(&mut self) -> Result<String, String> {
         self.expect('"')?;
         let mut out = String::new();
@@ -343,6 +364,7 @@ impl Parser {
         }
     }
 
+    /// Разобрать массив `[…]` через запятую.
     fn array(&mut self) -> Result<Json, String> {
         self.expect('[')?;
         let mut v = Vec::new();
@@ -366,6 +388,7 @@ impl Parser {
         }
     }
 
+    /// Разобрать объект `{"ключ": значение, …}`; порядок ключей сохраняется.
     fn object(&mut self) -> Result<Json, String> {
         self.expect('{')?;
         let mut p = Vec::new();

@@ -1,3 +1,6 @@
+//! Подсказки в тексте (`textDocument/inlayHint`) от сервера `.toml`
+//! (crates-lsp): запрос для открытых файлов и вывод серым в конце строк.
+
 use super::imports::*;
 impl Ide {
     // Подсказки в тексте

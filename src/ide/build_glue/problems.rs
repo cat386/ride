@@ -3,6 +3,7 @@
 use super::imports::*;
 
 impl Ide {
+    /// Показать окно «Ошибки и предупреждения» (создать, если закрыто).
     pub(in crate::ide) fn show_problems(&mut self, app: &mut Program) {
         if !Self::alive(app, self.problems) {
             let l = self.layout(app);
@@ -15,6 +16,7 @@ impl Ide {
         }
     }
 
+    /// Перестроить список окна ошибок, если с прошлого раза что-то изменилось.
     pub(in crate::ide) fn update_problems(&mut self, app: &mut Program) {
         if !self.problems_dirty || !Self::alive(app, self.problems) {
             return;
@@ -26,6 +28,8 @@ impl Ide {
         }
     }
 
+    /// Замечания последней сборки cargo. Файлы, для которых есть диагностика
+    /// LSP, пропускаются: она свежее.
     pub(in crate::ide) fn build_problems(&self) -> Vec<Problem> {
         let dir = self.base_dir().unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
         let mut v: Vec<Problem> = Vec::new();

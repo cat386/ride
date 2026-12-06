@@ -1,6 +1,11 @@
+//! Клонирование репозитория: параметры, фоновый `git clone`, выбор ветки
+//! и открытие клона как проекта.
+
 use super::imports::*;
 use super::Outcome;
 impl Ide {
+    /// Выбор ветки для клонирования: ветка по умолчанию на сервере или одна
+    /// из найденных на сервере.
     pub(in crate::ide::git_glue) fn git_clone_options(
         &mut self,
         app: &mut Program,
@@ -17,6 +22,7 @@ impl Ide {
         self.git_start_clone(app, dir, destination, url, branch);
     }
 
+    /// Клонировать в фоне `url` в `destination` (ветку `branch` или по умолчанию).
     pub(in crate::ide::git_glue) fn git_start_clone(
         &mut self,
         app: &mut Program,
@@ -46,6 +52,7 @@ impl Ide {
         }
     }
 
+    /// Окно «Выбрать ветку»: локальные и удалённые ветки, текущая — со «*».
     pub(in crate::ide::git_glue) fn git_choose_branch(&mut self, app: &mut Program, dir: PathBuf, branches: Vec<Branch>) {
         if branches.is_empty() {
             self.say(app, "Git: список веток пуст. Сделайте первый коммит или выполните fetch.");

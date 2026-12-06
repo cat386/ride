@@ -3,10 +3,13 @@
 use super::imports::*;
 
 impl Ide {
+    /// Есть ли окна кода с несохранёнными правками.
     pub(in crate::ide) fn dirty_windows(app: &Program) -> bool {
         Self::windows::<CodeWindow>(app).into_iter().any(|id| app.find::<CodeWindow>(id).map(|w| w.editor().fe.editor.modified).unwrap_or(false))
     }
 
+    /// Сохранить все изменённые окна кода (с форматированием, если оно включено)
+    /// и состояние проекта. Результат — тексты ошибок записи.
     pub fn save_all(&mut self, app: &mut Program) -> Vec<String> {
         let mut errs = Vec::new();
         for id in Self::windows::<CodeWindow>(app) {

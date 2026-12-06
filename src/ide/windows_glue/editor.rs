@@ -3,6 +3,8 @@
 use super::imports::*;
 
 impl Ide {
+    /// Применить настройки среды к редактору (подсветка, скобки, дополнение,
+    /// форматирование при сохранении).
     pub(in crate::ide) fn editor_cfg(&self, e: &mut crate::codeedit::CodeEditor) {
         e.hl_line = self.cfg.hl_line;
         e.hl_col = self.cfg.hl_col;
@@ -11,6 +13,7 @@ impl Ide {
         e.fmt_cmd = if self.cfg.fmt_on_save { Some(self.cfg.rustfmt.clone()) } else { None };
     }
 
+    /// Собрать ошибки rustfmt из окон и вывести их в сообщения.
     pub(in crate::ide) fn collect_fmt_errors(&mut self, app: &mut Program) {
         let mut errs = Vec::new();
         for id in Self::windows::<CodeWindow>(app) {
@@ -37,6 +40,8 @@ impl Ide {
         }
     }
 
+    /// Открыть файл в окне кода (или перейти к уже открытому) и поставить курсор
+    /// в `at` — (строка, столбец) с 0. Результат — окно.
     pub fn open_file(&mut self, app: &mut Program, path: &Path, at: Option<(usize, usize)>) -> Option<ViewId> {
         if self.start_page.is_some() {
             self.dismiss_start(app);

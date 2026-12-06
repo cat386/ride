@@ -112,6 +112,8 @@ impl Ide {
             return;
         }
         self.last_search = o.clone();
+        // Сначала показать все найденные места — пользователь видит, что именно
+        // заменится, до вопроса.
         let found = self.search_project(app, &dir, &o);
         self.show_hits(app, &dir, &found, &o, "Замена");
         if let Some(id) = self.messages {
@@ -130,6 +132,8 @@ impl Ide {
         if dialogs::message_box_rect(app, tvision::Rect::new(0, 0, 64, 12), &question, flags, true) != cm::YES {
             return self.say(app, "— Замена отменена.");
         }
+        // Открытые файлы меняются в редакторе (правку можно отменить Ctrl+Z,
+        // сохранение — за пользователем), закрытые — атомарной записью на диск.
         let (mut in_editor, mut on_disk, mut errors) = (0, 0, Vec::new());
         for f in &found {
             let (text, _) = textsearch::replace_in_text(&f.text, &o);
@@ -147,6 +151,8 @@ impl Ide {
         for e in &errors {
             self.say(app, e);
         }
+        // Текст правился не из события: CM_REFRESH обновит полосы прокрутки,
+        // индикаторы и доступность команд.
         app.put_event(Event::Broadcast(Message::new(CM_REFRESH)));
         self.say(app, &format!("— Заменено: {n}; файлов в редакторе: {in_editor} (не сохранены — Shift+F2), на диске: {on_disk}."));
     }

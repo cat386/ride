@@ -3,6 +3,8 @@
 use super::imports::*;
 
 impl Ide {
+    /// Пометки ошибок и предупреждений сборки в полосах номеров окон кода (по
+    /// одной на строку; ошибка важнее предупреждения).
     pub(in crate::ide::build_glue) fn update_marks(&mut self, app: &mut Program) {
         let Some(dir) = self.base_dir() else { return };
         let mut marks: HashMap<PathBuf, Vec<(usize, MsgKind)>> = HashMap::new();

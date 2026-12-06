@@ -10,7 +10,9 @@ pub struct BuildOptions {
     pub profile: String,
     /// Features через запятую или пробел (`--features`).
     pub features: String,
+    /// Все features (`--all-features`).
     pub all_features: bool,
+    /// Без features по умолчанию (`--no-default-features`).
     pub no_default_features: bool,
     /// Целевая платформа (`--target`), пусто — своя.
     pub target: String,
@@ -28,6 +30,7 @@ pub struct BuildOptions {
 }
 
 impl BuildOptions {
+    /// Параметры не менялись: в `project.yaml` их можно не записывать.
     pub fn is_default(&self) -> bool {
         *self == BuildOptions::default()
     }
@@ -80,6 +83,7 @@ impl BuildOptions {
         split_args(&self.run_args)
     }
 
+    /// Записать параметры для `project.yaml`: только отличающиеся от умолчаний.
     pub fn to_json(&self) -> Json {
         let mut v: Vec<(&str, Json)> = Vec::new();
         let mut s = |k: &'static str, x: &str| {
@@ -108,6 +112,7 @@ impl BuildOptions {
         Json::obj(v)
     }
 
+    /// Прочитать параметры из `project.yaml` (недостающее — по умолчанию).
     pub fn from_json(j: &Json) -> Self {
         BuildOptions {
             profile: j.str("profile"),

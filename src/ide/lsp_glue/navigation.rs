@@ -1,3 +1,5 @@
+//! Переходы: к определению, назад и список ссылок на символ.
+
 use super::imports::*;
 impl Ide {
     /// Перейти к определению символа под курсором.
@@ -22,6 +24,8 @@ impl Ide {
         }
     }
 
+    /// Перейти к определению (запомнив, откуда — для «Назад»); если мест
+    /// несколько — выбрать из списка.
     pub(in crate::ide::lsp_glue) fn show_definition(&mut self, app: &mut Program, srv: Srv, from: (PathBuf, usize, usize), items: Vec<Location>) {
         match items.len() {
             0 => self.say(app, "Определение не найдено."),
@@ -58,6 +62,7 @@ impl Ide {
         self.lsp_state.wait.insert((srv, rid), Wait::References { word });
     }
 
+    /// Вывести ссылки в окно сообщений и выделить первую.
     pub(in crate::ide::lsp_glue) fn show_references(&mut self, app: &mut Program, srv: Srv, word: &str, items: Vec<Location>) {
         if items.is_empty() {
             return self.say(app, &format!("Ссылок на «{}» не найдено.", word));

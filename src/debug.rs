@@ -6,20 +6,27 @@ use std::process::{Command, Stdio};
 
 use crate::model::{cargo_layout, cargo_package_name, BuildOptions, CargoLayout};
 
+/// Семейство отладчика: от него зависят аргументы запуска.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DebuggerKind {
+    /// Обёртка из поставки Rust (`rust-lldb`, `rust-gdb`) с выводом типов Rust.
     RustWrapper,
+    /// Обычный LLDB.
     Lldb,
+    /// Обычный GDB.
     Gdb,
 }
 
 /// Какой отладчик выбран и как он запускается.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Debugger {
+    /// Команда отладчика (имя из PATH или полный путь).
     pub program: String,
+    /// Семейство отладчика.
     pub kind: DebuggerKind,
 }
 
+/// Программа запускается и отвечает на `--version`.
 fn works(program: &str) -> bool {
     Command::new(program)
         .arg("--version")
@@ -31,10 +38,13 @@ fn works(program: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Имя программы без каталога и расширения, строчными буквами.
 fn stem(cmd: &str) -> String {
     Path::new(cmd).file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
+/// Семейство отладчика по имени программы: `rust-*` — обёртка, `*gdb*` —
+/// GDB, остальное — LLDB.
 pub fn classify(program: &str) -> DebuggerKind {
     let s = stem(program);
     if s.contains("gdb") {
@@ -61,6 +71,7 @@ pub fn resolve(override_cmd: &str) -> Option<Debugger> {
     AUTO.iter().find(|c| works(c)).map(|&p| Debugger { program: p.to_string(), kind: classify(p) })
 }
 
+/// Каталог профиля в `target`: dev — `debug`, свой профиль — по имени.
 fn profile_dir(profile: &str) -> &str {
     match profile.trim() {
         "" | "dev" | "debug" => "debug",
@@ -79,6 +90,8 @@ pub fn target_exe_dir(workspace: &Path, opts: &BuildOptions) -> PathBuf {
     t
 }
 
+/// Пакет, чью программу отлаживать: из параметров сборки, по файлу в
+/// workspace, из `Cargo.toml` или по имени каталога.
 fn package_for_run(workspace: &Path, opts: &BuildOptions, layout: &CargoLayout, file: Option<&Path>) -> String {
     if !opts.package.trim().is_empty() {
         return opts.package.trim().to_string();
@@ -92,6 +105,7 @@ fn package_for_run(workspace: &Path, opts: &BuildOptions, layout: &CargoLayout, 
         .unwrap_or_else(|| workspace.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "app".into()))
 }
 
+/// Имя исполняемого файла пакета (`.exe` в Windows).
 fn exe_name(crate_name: &str) -> String {
     #[cfg(windows)]
     {
@@ -173,6 +187,8 @@ pub fn shift_breakpoints(lines: &[usize], pivot: usize, delta: isize, count: usi
     v
 }
 
+/// Склеить аргументы в командную строку, взяв в кавычки те, где есть пробелы,
+/// кавычки или `\`.
 fn shell_join(args: &[String]) -> String {
     args.iter()
         .map(|a| {
@@ -186,6 +202,8 @@ fn shell_join(args: &[String]) -> String {
         .join(" ")
 }
 
+/// После отладчика: показать код завершения и ждать Enter, чтобы вывод
+/// отладчика не стёрся при возврате в RIDE.
 fn pause_return(code: Option<i32>) -> Option<i32> {
     println!("\n— Сеанс отладки завершён (код {}). Нажмите Enter, чтобы вернуться в RIDE…", code.map(|c| c.to_string()).unwrap_or("?".into()));
     let mut s = String::new();

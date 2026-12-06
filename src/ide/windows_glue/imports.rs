@@ -1,3 +1,5 @@
+//! Общие импорты для `impl Ide` в подмодулях окон.
+
 pub(crate) use crate::codeedit::CodeWindow;
 pub(crate) use crate::dialogs::{self, message_box};
 pub(crate) use crate::ide::{resolve, same_file, Ide};

@@ -14,16 +14,20 @@ use super::exec;
 /// (имя файла или символа — совпадение в нём важнее, чем в пути).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PickItem {
+    /// Что показывать в списке (обычно — путь).
     pub text: String,
+    /// Главное для поиска (имя файла или символа).
     pub key: String,
 }
 
 impl PickItem {
+    /// Строка списка с текстом `text` и ключом поиска `key`.
     pub fn new(text: impl Into<String>, key: impl Into<String>) -> Self {
         PickItem { text: text.into(), key: key.into() }
     }
 }
 
+/// Все буквы запроса встречаются в тексте по порядку (не обязательно подряд).
 fn subsequence(query: &str, text: &str) -> bool {
     let mut t = text.chars();
     query.chars().all(|q| t.any(|c| c == q))
@@ -61,8 +65,10 @@ pub fn other_layout(s: &str) -> String {
 
 /// Строка запроса и отфильтрованный список.
 pub struct QuickList {
+    /// Состояние представления.
     pub vs: ViewState,
     items: Vec<PickItem>,
+    /// Набранный запрос.
     pub query: String,
     /// Номера подходящих строк `items`, лучшие — первыми.
     shown: Vec<usize>,
@@ -71,6 +77,7 @@ pub struct QuickList {
 }
 
 impl QuickList {
+    /// Список из `items`, отфильтрованный по начальному запросу `query`.
     pub fn new(items: Vec<PickItem>, query: &str) -> Self {
         let mut vs = ViewState::new(Rect::default());
         vs.options |= of::SELECTABLE | of::FIRST_CLICK;
@@ -79,6 +86,8 @@ impl QuickList {
         l
     }
 
+    /// Перестроить список по запросу: лучшие совпадения первыми; если ничего
+    /// не нашлось — повторить в другой раскладке.
     fn refilter(&mut self) {
         let matches = |q: &str| -> Vec<(u32, usize)> { self.items.iter().enumerate().filter_map(|(i, it)| score(q, it).map(|s| (s, i))).collect() };
         let mut v = matches(&self.query);
@@ -105,10 +114,12 @@ impl QuickList {
         self.shown.get(self.focused).copied()
     }
 
+    /// Число видимых строк списка.
     fn rows(&self) -> usize {
         (self.vs.size.y - 2).max(1) as usize
     }
 
+    /// Выбрать строку `i` (с ограничением по краям) и прокрутить к ней.
     fn move_to(&mut self, i: isize) {
         if self.shown.is_empty() {
             return;

@@ -37,6 +37,7 @@ use std::io::{BufRead, BufReader, Write};
 
 use ride::json::{self, Json};
 
+/// Прочитать сообщение LSP из stdin (`None` — поток закрыт).
 fn read<R: BufRead>(r: &mut R) -> Option<Json> {
     let mut len = 0usize;
     loop {
@@ -57,6 +58,7 @@ fn read<R: BufRead>(r: &mut R) -> Option<Json> {
     json::parse(&String::from_utf8_lossy(&b)).ok()
 }
 
+/// Отправить сообщение в stdout с заголовком `Content-Length`.
 fn send(m: Json) {
     let body = m.to_compact();
     let mut out = std::io::stdout().lock();
@@ -64,22 +66,27 @@ fn send(m: Json) {
     let _ = out.flush();
 }
 
+/// Ответить на запрос `id`.
 fn reply(id: &Json, result: Json) {
     send(Json::obj(vec![("jsonrpc", Json::s("2.0")), ("id", id.clone()), ("result", result)]));
 }
 
+/// Отправить уведомление клиенту.
 fn notify(method: &str, params: Json) {
     send(Json::obj(vec![("jsonrpc", Json::s("2.0")), ("method", Json::s(method)), ("params", params)]));
 }
 
+/// Позиция LSP.
 fn pos(line: usize, col: usize) -> Json {
     Json::obj(vec![("line", Json::i(line as i64)), ("character", Json::i(col as i64))])
 }
 
+/// Диапазон в одной строке: столбцы `a..b`.
 fn range(line: usize, a: usize, b: usize) -> Json {
     Json::obj(vec![("start", pos(line, a)), ("end", pos(line, b))])
 }
 
+/// Символ имени.
 fn is_ident(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
@@ -120,10 +127,13 @@ fn occurrences(text: &str, word: &str) -> Vec<(usize, usize)> {
     out
 }
 
+/// Отправить диагностику документа (первая версия).
 fn publish(uri: &str, text: &str, lang: &str) {
     publish_revision(uri, text, lang, 0);
 }
 
+/// Отправить диагностику: «ОШИБКА» — ошибка, «warn_me» — предупреждение;
+/// `revision` отличает повторные публикации после сохранения.
 fn publish_revision(uri: &str, text: &str, lang: &str, revision: usize) {
     let mut diags = Vec::new();
     let tag = if lang == "rust" { String::new() } else { format!("[{}] ", lang) };
@@ -163,6 +173,9 @@ fn publish_revision(uri: &str, text: &str, lang: &str, revision: usize) {
     notify("textDocument/publishDiagnostics", Json::obj(vec![("uri", Json::s(uri)), ("diagnostics", Json::Arr(diags))]));
 }
 
+/// Поддельный сервер LSP для тестов: отвечает на запросы предсказуемо
+/// (дополнение, переходы, подсказки, исправления, переименование). С флагом
+/// `--stall-stdin` не читает вход — для проверки зависшего сервера.
 fn main() {
     if std::env::args().any(|arg| arg == "--stall-stdin") {
         std::thread::sleep(std::time::Duration::from_secs(5));

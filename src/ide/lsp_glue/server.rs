@@ -1,3 +1,6 @@
+//! Запуск, остановка и перезапуск серверов LSP (rust-analyzer и сервер для
+//! `.toml`); строка состояния сервера.
+
 use super::imports::*;
 impl Ide {
     // Запуск и остановка
@@ -11,6 +14,7 @@ impl Ide {
         }
     }
 
+    /// Клиент сервера `srv`, если тот запущен.
     pub fn client_mut(&mut self, srv: Srv) -> Option<&mut LspClient> {
         match srv {
             Srv::Rust => self.lsp.as_mut(),
@@ -18,6 +22,7 @@ impl Ide {
         }
     }
 
+    /// Поле клиента сервера `srv` (для запуска и остановки).
     pub(in crate::ide::lsp_glue) fn slot(&mut self, srv: Srv) -> &mut Option<LspClient> {
         match srv {
             Srv::Rust => &mut self.lsp,
@@ -104,6 +109,8 @@ impl Ide {
         self.show_lsp_status(app);
     }
 
+    /// Перезапустить серверы LSP (команда меню): остановить и, если LSP включён
+    /// и проект открыт, запустить заново.
     pub fn lsp_restart(&mut self, app: &mut Program) {
         self.lsp_stop(app);
         if !self.cfg.lsp_enabled {

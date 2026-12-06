@@ -50,8 +50,11 @@ pub fn uri_to_path(uri: &str) -> PathBuf {
 /// Кодировка столбцов, о которой договорились с сервером.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Encoding {
+    /// Единицы UTF-16 (по умолчанию в LSP).
     Utf16,
+    /// Символы Unicode.
     Utf32,
+    /// Байты UTF-8.
     Utf8,
 }
 

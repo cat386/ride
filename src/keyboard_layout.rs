@@ -5,15 +5,22 @@ use std::time::{Duration, Instant};
 #[cfg(target_os = "linux")]
 mod x11;
 
+/// Индикатор раскладки в строке меню: подпись текущего языка ввода.
 pub(crate) struct KeyboardLayout {
+    /// Выключен в сеансе SSH.
     enabled: bool,
+    /// Когда система опрашивалась последний раз.
     checked_at: Option<Instant>,
+    /// Последняя полученная подпись.
     label: Option<String>,
+    /// Подключение к X-серверу (Linux).
     #[cfg(target_os = "linux")]
     x11: Option<x11::Keyboard>,
 }
 
 impl KeyboardLayout {
+    /// Определитель раскладки. В сеансе SSH выключен: раскладка локальной машины
+    /// к удалённой программе отношения не имеет.
     pub(crate) fn new() -> Self {
         let enabled = ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"].iter().all(|name| std::env::var_os(name).is_none());
         Self {
@@ -25,6 +32,8 @@ impl KeyboardLayout {
         }
     }
 
+    /// Подпись текущей раскладки («ENG», «РУС»…); система опрашивается не чаще
+    /// раза в 300 мс.
     pub(crate) fn label(&mut self) -> Option<&str> {
         if !self.enabled {
             return None;
@@ -44,6 +53,7 @@ impl KeyboardLayout {
         self.label = Some(label.to_owned());
     }
 
+    /// Спросить раскладку у системы (Windows, macOS или X11 в Linux).
     fn read(&mut self) -> Option<String> {
         #[cfg(any(windows, target_os = "macos"))]
         return native::language().as_deref().and_then(language_label);
@@ -54,6 +64,8 @@ impl KeyboardLayout {
     }
 }
 
+/// Подпись по коду языка (`en-US`, `ru`…): ENG, РУС, УКР; другие
+/// двух-трёхбуквенные коды — заглавными буквами.
 #[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
 fn language_label(source: &str) -> Option<String> {
     let language = source.split(['-', '_']).next()?.to_ascii_lowercase();
@@ -67,6 +79,7 @@ fn language_label(source: &str) -> Option<String> {
     }
 }
 
+/// Подпись по имени раскладки X11 («English (US)», «Russian»…).
 #[cfg(target_os = "linux")]
 fn x11_label(name: &str) -> Option<String> {
     let language = name.split(|c: char| !c.is_ascii_alphabetic()).next()?.to_ascii_lowercase();
@@ -97,6 +110,7 @@ mod native {
         fn GetLocaleInfoW(locale: u32, kind: u32, text: *mut u16, len: i32) -> i32;
     }
 
+    /// Язык раскладки активного окна (терминала), а не своего консольного потока.
     pub(super) fn language() -> Option<String> {
         const LOCALE_SISO639LANGNAME: u32 = 0x59;
         // У консольной программы свой поток, а ввод получает активное окно терминала.
@@ -143,6 +157,7 @@ mod native {
         fn CFRelease(object: Cf);
     }
 
+    /// Язык текущего источника ввода (Text Input Source).
     pub(super) fn language() -> Option<String> {
         const UTF8: u32 = 0x08000100;
         // Источник принадлежит вызывающему коду. Массив языков и строки

@@ -10,14 +10,19 @@ use super::{disk_stamp, CodeEditor, Gutter, GUTTER_W};
 
 /// Окно редактора кода.
 pub struct CodeWindow {
+    /// Окно tvision: рамка, заголовок, номер.
     pub win: Window,
+    /// Редактор кода внутри окна.
     pub editor_id: ViewId,
+    /// Полоса номеров строк слева от редактора.
     pub gutter_id: ViewId,
     /// Каталог проекта — заголовок окна показывается относительно него.
     pub base: Option<PathBuf>,
 }
 
 impl CodeWindow {
+    /// Окно для файла `path` с номером `number` (Alt+цифра): полосы прокрутки,
+    /// индикатор позиции, полоса номеров и редактор.
     pub fn new(bounds: Rect, path: &Path, number: i16, base: Option<PathBuf>) -> Self {
         let mut win = Window::new(bounds, "", number);
         win.group.vs.options |= of::TILEABLE;
@@ -33,10 +38,12 @@ impl CodeWindow {
         w
     }
 
+    /// Редактор окна.
     pub fn editor(&self) -> &CodeEditor {
         self.win.group.find::<CodeEditor>(self.editor_id).unwrap()
     }
 
+    /// Редактор окна для изменения.
     pub fn editor_mut(&mut self) -> &mut CodeEditor {
         let id = self.editor_id;
         self.win.group.find_mut::<CodeEditor>(id).unwrap()

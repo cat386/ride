@@ -7,6 +7,7 @@ use crate::ui_commands::MenuCommands;
 
 use super::git_glue;
 
+/// Сочетание клавиш (короткая запись для таблицы меню).
 fn k(key: Key, mods: Mods) -> KeyEvent {
     KeyEvent::new(key, mods)
 }
@@ -121,6 +122,7 @@ pub fn menu_bar() -> Menu {
         .submenu("Спр~а~вка", Menu::new().item_key("~С~одержание", cm::HELP, kb::F1, "F1").item("~К~лавиши", CM_KEYS).item("~О~ RIDE", CM_ABOUT))
 }
 
+/// Пункт строки состояния без клавиши и команды — только подсказка.
 fn hint_item(text: &str) -> StatusItem {
     StatusItem { text: text.into(), key: None, command: 0 }
 }

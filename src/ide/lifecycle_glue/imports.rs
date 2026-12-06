@@ -1,3 +1,5 @@
+//! Общие импорты для `impl Ide` в подмодулях запуска и завершения среды.
+
 pub(crate) use crate::cmds::*;
 pub(crate) use crate::codeedit::CodeWindow;
 pub(crate) use crate::ide::{find_project_file, Ide};

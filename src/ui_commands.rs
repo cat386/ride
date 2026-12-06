@@ -2,15 +2,22 @@
 use crate::cmds::*;
 use tvision::*;
 
+/// Команда с подписью и клавишей — одна запись для меню, строки
+/// состояния, контекстного меню и справки «Клавиши».
 pub struct CommandSpec {
+    /// Номер команды (`cm::*` или `CM_*`).
     pub id: u16,
+    /// Подпись в меню; `~x~` — горячая буква.
     pub title: &'static str,
+    /// Сочетание клавиш.
     pub key: KeyEvent,
+    /// Запись сочетания для меню и справки («Ctrl+O»).
     pub shortcut: &'static str,
     /// Где действует клавиша, если у неё в разных окнах разный смысл.
     pub context: &'static str,
 }
 
+/// Все команды, у которых есть клавиша, — в порядке справки «Клавиши».
 pub fn commands() -> Vec<CommandSpec> {
     let ctrl = |c| kb::ctrl(c);
     let mut result = Vec::new();
@@ -54,11 +61,14 @@ pub fn commands() -> Vec<CommandSpec> {
     result
 }
 
+/// Описание команды по номеру; команда обязана быть в [`commands`].
 pub fn spec(id: u16) -> CommandSpec {
     commands().into_iter().find(|c| c.id == id).expect("команда объявлена в ui_commands")
 }
 
+/// Пункт меню по номеру команды: подпись и клавиша — из [`commands`].
 pub trait MenuCommands {
+    /// Добавить в меню пункт команды `id`.
     fn command(self, id: u16) -> Self;
 }
 
@@ -69,6 +79,7 @@ impl MenuCommands for Menu {
     }
 }
 
+/// Список клавиш для темы справки «Клавиши» (`{{COMMAND_KEYS}}` в help.txt).
 pub fn help_keys() -> String {
     commands()
         .iter()
@@ -83,6 +94,7 @@ pub fn help_keys() -> String {
         .collect()
 }
 
+/// Пункт строки состояния для команды: «~клавиша~ подпись».
 pub fn status(id: u16) -> StatusItem {
     let command = spec(id);
     StatusItem::new(&format!("~{}~ {}", command.shortcut, command.title.replace('~', "")), command.key, id)

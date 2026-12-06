@@ -1,3 +1,7 @@
+//! Операции, меняющие рабочее дерево (switch, pull, merge, rebase, откат):
+//! проверка несохранённых окон до, после — перечитывание изменённых файлов
+//! и закрытие окон удалённых.
+
 use super::imports::*;
 
 impl Ide {
@@ -15,6 +19,8 @@ impl Ide {
         true
     }
 
+    /// Итог операции над рабочим деревом: перечитать изменённые файлы,
+    /// обновить панель и вывести сообщение.
     pub(in crate::ide::git_glue) fn git_worktree_done(&mut self, app: &mut Program, result: git::Result<WorktreeUpdate>, message: &str) {
         match result {
             Ok(update) => {

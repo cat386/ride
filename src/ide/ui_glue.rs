@@ -7,6 +7,7 @@ use crate::codeedit::CodeWindow;
 use crate::dialogs;
 
 impl Ide {
+    /// Окно «О RIDE»: версия и возможности среды.
     pub(super) fn about(app: &mut Program) {
         let text = format!(
             "\x03RIDE {}\n\n\x03Консольная среда разработки на Rust\n\x03(tvision-rs)\n\n\x03Редактор • LSP • сборка cargo\n\x03тесты • отладка • Git",
@@ -18,6 +19,7 @@ impl Ide {
         dialogs::exec(app, d);
     }
 
+    /// Открыть справку на теме контекста `ctx` (нет такой темы — на содержании).
     pub(super) fn show_help(&mut self, app: &mut Program, ctx: u16) {
         let ctx = if self.help.topic_for_context(ctx).is_some() { ctx } else { 0 };
         let mut w = HelpWindow::new(self.help.clone(), ctx);
@@ -27,6 +29,8 @@ impl Ide {
         dialogs::insert(app, w);
     }
 
+    /// Диалог «Параметры среды»: применить настройки к открытым редакторам,
+    /// перезапустить LSP при смене серверов и сохранить `ride.json`.
     pub(super) fn options(&mut self, app: &mut Program) {
         let (cmd, d) = dialogs::exec(app, dialogs::options_dialog(&self.cfg));
         if cmd != cm::OK {

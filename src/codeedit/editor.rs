@@ -14,8 +14,11 @@ use super::{is_ident_char, Completion, AUTO_COMPLETE};
 /// Подчёркнутый диагностикой участок строки (столбцы — в символах).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Underline {
+    /// Строка (с 0).
     pub line: usize,
+    /// Начальный столбец (включительно).
     pub c0: usize,
+    /// Конечный столбец (не включительно).
     pub c1: usize,
     /// Ошибка (иначе — предупреждение).
     pub error: bool,
@@ -24,7 +27,9 @@ pub struct Underline {
 /// `FileEditor` с подсветкой синтаксиса, подчёркиванием диагностик
 /// и списком дополнения.
 pub struct CodeEditor {
+    /// Редактор файла из tvision: текст, курсор, загрузка и сохранение.
     pub fe: FileEditor,
+    /// Язык подсветки — по расширению файла.
     pub lang: Lang,
     /// Диагностики сервера LSP для этого файла.
     pub diags: Vec<Underline>,
@@ -35,6 +40,7 @@ pub struct CodeEditor {
     pub hints: Vec<(usize, String)>,
     /// Список дополнения (если открыт).
     pub completion: Option<Completion>,
+    /// Всплывающая подсказка (hover или текст диагностики), если открыта.
     pub hover: Option<crate::hover::Popup>,
     /// Подсвечивать строку курсора.
     pub hl_line: bool,
@@ -98,6 +104,8 @@ pub(super) fn in_string_or_comment(before: &str, lang: Lang) -> bool {
 }
 
 impl CodeEditor {
+    /// Редактор файла `path`: полосы прокрутки и индикатор — из окна; язык
+    /// подсветки определяется по расширению.
     pub fn new(bounds: Rect, h: Option<ViewId>, v: Option<ViewId>, ind: Option<ViewId>, path: &Path) -> Self {
         let mut fe = FileEditor::new(bounds, h, v, ind, path);
         fe.editor.vs.help_ctx = HC_EDITOR;

@@ -5,6 +5,8 @@
 use super::imports::*;
 
 impl Ide {
+    /// Список зависимостей из `Cargo.toml`; выбор открывает файл на строке
+    /// зависимости.
     pub(in crate::ide::commands_glue) fn dependencies(&mut self, app: &mut Program) {
         let Some(dir) = self.base_dir() else { return };
         let cargo_toml = dir.join("Cargo.toml");

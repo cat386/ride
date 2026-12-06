@@ -16,12 +16,15 @@ use super::{is_ident_char, CodeEditor};
 /// фильтруется по набранному от `start` до курсора.
 #[derive(Clone, Debug)]
 pub struct Completion {
+    /// Все варианты, присланные сервером (или собранные из слов проекта).
     pub items: Vec<CompletionItem>,
     /// С какого места заменять (начало слова или `textEdit.range.start`).
     pub start: Pos,
     /// Номера показанных вариантов (после фильтра).
     pub shown: Vec<usize>,
+    /// Выбранная строка среди `shown`.
     pub sel: usize,
+    /// Первая видимая строка среди `shown` (прокрутка списка).
     pub top: usize,
     /// Сервер прислал не всё (`isIncomplete`): при наборе — запросить заново.
     pub incomplete: bool,
@@ -140,6 +143,8 @@ impl CodeEditor {
         e.track_cursor(false);
     }
 
+    /// Сдвинуть выбор в списке дополнения: стрелки заворачивают по кругу,
+    /// PgUp/PgDn останавливаются на краю; прокрутка следует за выбором.
     pub(super) fn move_completion(&mut self, delta: i32) {
         let Some(c) = &mut self.completion else { return };
         c.navigated = true;

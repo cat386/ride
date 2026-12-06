@@ -42,12 +42,17 @@ impl Ide {
         }
     }
 
+    /// Принять вывод фоновой задачи cargo: строки — в окно сообщений (с разбором
+    /// мест ошибок и подсчётом тестов), по завершении — итог, пометки и, при
+    /// успехе, запуск или отладка.
     pub(in crate::ide) fn poll_job(&mut self, app: &mut Program) {
         let Some(job) = &mut self.job else { return };
         let msgs = job.poll();
         if msgs.is_empty() {
             return;
         }
+        // Сведения о задаче копируются заранее: дальше `self` нужен целиком
+        // (окно сообщений, пометки), а `job` его заимствует.
         let finished = job.finished;
         let what = job.what.clone();
         let after = job.after;
@@ -58,9 +63,12 @@ impl Ide {
             match m {
                 JobMsg::Line(l) => {
                     if !l.trim().is_empty() {
+                        // Итоги тестов считаются по строкам «test result:» каждого бинарника.
                         if let (Some(total), Some(add)) = (self.test_counts.as_mut(), crate::toolwins::test_result_counts(&l)) {
                             total.add(add);
                         }
+                        // Строка cargo разбирается на место (файл:строка:столбец) и вид; ошибки
+                        // с местом запоминаются отдельно — для окна «Ошибки и предупреждения».
                         let e = parse_cargo_line(&l);
                         if e.loc.is_some() && matches!(e.kind, MsgKind::Error | MsgKind::Warning) {
                             self.build_diags.push(e.clone());
@@ -71,6 +79,7 @@ impl Ide {
                 JobMsg::Done(c) => code_done = Some(c),
             }
         }
+        // Процесс ещё работает: итог подводится, когда придёт `Done`.
         if !finished {
             return;
         }
@@ -103,7 +112,9 @@ impl Ide {
             };
             app.notify(level, &what, &format!("{result} за {secs:.1} с\n{details}"));
         }
+        // Пометки на полях окон кода — по свежему выводу.
         self.update_marks(app);
+        // После неудачной сборки — курсор на первую ошибку с местом.
         if !ok && errs > 0 {
             if let Some(id) = self.messages {
                 let first = app.find::<MessagesWindow>(id).and_then(|m| m.entries.iter().position(|e| e.kind == MsgKind::Error && e.loc.is_some()));
@@ -115,12 +126,16 @@ impl Ide {
                 }
             }
         }
+        // Запуск и отладка забирают терминал: интерфейс приостанавливается
+        // (`suspended`) и восстанавливается, когда программа завершится.
         if ok && !self.headless {
             if after == After::Run {
                 if let Some(dir) = self.base_dir() {
                     let cargo = self.cfg.cargo.clone();
                     let opts = self.project.as_ref().map(|p| p.build.clone()).unwrap_or_default();
                     let mut extra = opts.cargo_args();
+                    // Пакет не задан в параметрах: в workspace — участник, чей файл открыт
+                    // последним (если у него есть программа).
                     if opts.package.trim().is_empty() {
                         let file = Self::windows::<CodeWindow>(app).last().and_then(|&id| app.find::<CodeWindow>(id)).map(|w| w.path());
                         if let Some(p) = model::cargo_layout(&dir).run_package(file.as_deref()) {
@@ -178,6 +193,7 @@ impl Ide {
         }
     }
 
+    /// Собрать отладочную версию; после успешной сборки запустить отладчик.
     pub fn debug_build(&mut self, app: &mut Program) {
         self.cargo(app, &["build", "--message-format=short"], "Сборка для отладки", After::Debug);
     }

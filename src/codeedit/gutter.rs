@@ -7,9 +7,13 @@ use crate::toolwins::MsgKind;
 
 /// Полоса номеров строк слева от текста; помечает строки с ошибками.
 pub struct Gutter {
+    /// Состояние представления.
     pub vs: ViewState,
+    /// Номер первой видимой строки (с 0) — как у редактора.
     pub top: usize,
+    /// Число строк в файле.
     pub count: usize,
+    /// Строка курсора (с 0): её номер ярче остальных.
     pub cur: usize,
     /// Пометки: (номер строки с 0, вид).
     pub marks: Vec<(usize, MsgKind)>,
@@ -18,6 +22,7 @@ pub struct Gutter {
 }
 
 impl Gutter {
+    /// Пустая полоса; номера и пометки задаёт окно через `CodeWindow::sync`.
     pub fn new(bounds: Rect) -> Self {
         let mut vs = ViewState::new(bounds);
         vs.grow_mode = gf::GROW_HI_Y;

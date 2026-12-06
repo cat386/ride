@@ -3,6 +3,8 @@
 use super::imports::*;
 
 impl Ide {
+    /// Диалог «Параметры сборки» проекта: прочитать, проверить и сохранить
+    /// в `project.yaml`.
     pub(in crate::ide) fn build_options(&mut self, app: &mut Program) {
         let Some(p) = &self.project else { return };
         let packages: Vec<String> = model::cargo_layout(&p.dir).members.iter().map(|m| m.name.clone()).collect();

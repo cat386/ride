@@ -1,5 +1,9 @@
+//! Обработка сообщений сервера LSP: ответы на запросы, диагностики, прогресс
+//! и ошибки.
+
 use super::imports::*;
 impl Ide {
+    /// Обработать событие сервера `srv`.
     pub(in crate::ide::lsp_glue) fn lsp_event(&mut self, app: &mut Program, srv: Srv, e: LspEvent) {
         match e {
             LspEvent::Ready { name } => {

@@ -44,6 +44,7 @@ impl Ide {
         self.lsp_state.wait.insert((Srv::Rust, rid), Wait::Symbols { project: true });
     }
 
+    /// Список символов файла (`project` — всего проекта) с переходом к выбранному.
     pub(in crate::ide::lsp_glue) fn show_symbols(&mut self, app: &mut Program, srv: Srv, items: Vec<Symbol>, project: bool) {
         if items.is_empty() {
             return self.say(app, "Символы не найдены.");
@@ -100,6 +101,7 @@ impl Ide {
         self.lsp_state.wait.insert((srv, rid), Wait::Rename { from: word, to: new });
     }
 
+    /// Применить правки переименования и сообщить, сколько мест и файлов изменено.
     pub(in crate::ide::lsp_glue) fn apply_rename(&mut self, app: &mut Program, srv: Srv, from: &str, to: &str, edits: Vec<(PathBuf, Vec<TextEdit>)>) {
         if edits.is_empty() {
             return self.say(app, &format!("Переименование «{from}»: сервер не нашёл, что менять."));
@@ -141,6 +143,7 @@ impl Ide {
         Some(format!("ƒ {}", s.text))
     }
 
+    /// Запомнить подсказку сигнатуры для строки состояния (пусто — скрыть).
     pub(in crate::ide::lsp_glue) fn show_signature(&mut self, win: ViewId, line: usize, open: usize, text: String) {
         self.lsp_state.signature = (!text.is_empty()).then_some(SignatureShown { win, line, open, text });
     }

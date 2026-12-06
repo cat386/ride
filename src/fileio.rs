@@ -20,6 +20,9 @@ impl Drop for TempFile {
     }
 }
 
+/// Записать файл атомарно: во временный файл рядом, затем переименование
+/// поверх старого. Запись через символическую ссылку меняет файл, на который
+/// она указывает.
 pub(crate) fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
     // Сохраняем поведение записи через символическую ссылку.
     let target = if path.is_symlink() { fs::canonicalize(path)? } else { path.to_path_buf() };
@@ -84,6 +87,9 @@ impl<'a> FileWalk<'a> {
         self.walk(dir, out, 0);
     }
 
+    /// Обойти каталог (не глубже `max_depth`), собирая файлы с нужными
+    /// расширениями; пропускает каталоги из `skip_dirs` и, если задано, скрытые;
+    /// останавливается на `max_files`.
     fn walk(&self, dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
         if depth > self.max_depth {
             return;

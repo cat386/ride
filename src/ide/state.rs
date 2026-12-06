@@ -19,14 +19,20 @@ use super::lsp_glue::LspState;
 /// Обработчик среды.
 pub struct Ide {
     pub(super) start_page: Option<ViewId>,
+    /// Открытый проект (`None` — стартовая страница или пустая среда).
     pub project: Option<Project>,
+    /// Настройки среды (`ride.json`).
     pub cfg: Config,
+    /// Идущая или последняя фоновая задача cargo.
     pub job: Option<Job>,
     pub(super) git: git_glue::State,
+    /// Справка: тема «Клавиши» собирается из [`crate::ui_commands`].
     pub help: Rc<HelpFile>,
     /// Тестовый режим: не сохранять настройки, не запускать программу в терминале.
     pub headless: bool,
+    /// Окно «Проект» (дерево файлов).
     pub project_win: Option<ViewId>,
+    /// Окно «Сообщения».
     pub messages: Option<ViewId>,
     /// Окно «Ошибки и предупреждения».
     pub problems: Option<ViewId>,
@@ -46,6 +52,7 @@ pub struct Ide {
     pub words_cache: Option<(std::time::Instant, PathBuf, std::collections::BTreeMap<String, i64>)>,
     /// Сервер LSP для `.toml` (crates-lsp: версии и features зависимостей в Cargo.toml).
     pub lsp_toml: Option<LspClient>,
+    /// Состояние обмена с серверами LSP: запросы, ожидания, флаги обновления.
     pub lsp_state: LspState,
     /// Когда открытые файлы последний раз сверялись с диском.
     pub(super) disk_checked: Option<std::time::Instant>,
@@ -62,6 +69,8 @@ pub struct Ide {
 }
 
 impl Ide {
+    /// Среда без проекта с настройками `cfg`. `headless` — тестовый режим без
+    /// терминала и записи настроек.
     pub fn new(cfg: Config, headless: bool) -> Self {
         let help = HelpFile::parse(&HELP_SOURCE.replace("{{COMMAND_KEYS}}", &crate::ui_commands::help_keys()))
             .unwrap_or_else(|_| HelpFile::parse(".topic Nocontext=0\nСправка недоступна.\n").unwrap());

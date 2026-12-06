@@ -1,3 +1,5 @@
+//! Общие импорты для `impl Ide` в подмодулях сборки и запуска.
+
 pub(crate) use std::collections::HashMap;
 pub(crate) use std::path::PathBuf;
 

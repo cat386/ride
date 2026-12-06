@@ -12,6 +12,7 @@ enum Target {
 }
 
 impl Ide {
+    /// Что выбрано в дереве проекта: файл или каталог.
     fn tree_target(&self, app: &Program) -> Option<Target> {
         let data = self.project_win.and_then(|id| app.find::<ProjectWindow>(id)).and_then(|w| w.current_data())?;
         match data.strip_prefix("file:") {
@@ -20,6 +21,7 @@ impl Ide {
         }
     }
 
+    /// Путь для сообщений: относительно проекта, если он открыт.
     fn shown(&self, p: &Path) -> String {
         self.project.as_ref().map(|pr| pr.rel(p)).unwrap_or_else(|| p.display().to_string())
     }
@@ -117,10 +119,13 @@ impl Ide {
         if new.exists() {
             return self.say(app, &format!("Файл уже есть: {}", self.shown(&new)));
         }
+        // Файл, где объявлен модуль (`mod old;`), ищется до переименования — пока
+        // старый путь ещё существует.
         let parent = modfile::parent_module(&old);
         if let Err(e) = std::fs::rename(&old, &new) {
             return self.say(app, &format!("{}: {e}", old.display()));
         }
+        // Открытые окна этого файла продолжают работать уже с новым путём.
         for id in Self::windows::<CodeWindow>(app) {
             if let Some(w) = app.find_mut::<CodeWindow>(id).filter(|w| crate::ide::same_file(&w.path(), &old)) {
                 w.set_path(&new);
@@ -128,6 +133,7 @@ impl Ide {
         }
         let mut note = String::new();
         let rs = |p: &Path| p.extension().is_some_and(|x| x == "rs");
+        // Переименован модуль Rust: исправить `mod старое;` на `mod новое;`.
         if let (Some(parent), true) = (parent, rs(&old) && rs(&new)) {
             let (a, b) = (old.file_stem().unwrap().to_string_lossy().into_owned(), new.file_stem().unwrap().to_string_lossy().into_owned());
             match self.edit_file_text(app, &parent, |t| modfile::rename_mod(t, &a, &b)) {
@@ -138,6 +144,7 @@ impl Ide {
         }
         let (from, to) = (self.shown(&old), self.shown(&new));
         if let Some(p) = self.project.as_mut() {
+            // Точки останова хранятся по относительному пути — перенести на новое имя.
             for b in p.breakpoints.iter_mut().filter(|b| b.0 == from) {
                 b.0 = to.clone();
             }
@@ -162,6 +169,7 @@ impl Ide {
         if let Err(e) = std::fs::remove_file(&path) {
             return self.say(app, &format!("{}: {e}", path.display()));
         }
+        // Файла больше нет: его открытые окна закрываются без вопроса о сохранении.
         for id in Self::windows::<CodeWindow>(app) {
             if app.find::<CodeWindow>(id).is_some_and(|w| crate::ide::same_file(&w.path(), &path)) {
                 app.desktop_mut().group.remove(id);

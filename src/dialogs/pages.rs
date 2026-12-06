@@ -3,7 +3,10 @@ use tvision::*;
 
 const PAGE_COMMAND: u16 = 1350;
 
+/// Диалог со страницами: кнопки-вкладки сверху переключают видимые поля.
+/// Скрытые поля остаются в диалоге, поэтому их данные читаются вместе со всеми.
 pub struct PagedDialog {
+    /// Сам диалог (с полями всех страниц).
     pub dialog: Dialog,
     pages: Vec<Vec<ViewId>>,
     selected: usize,
@@ -11,6 +14,8 @@ pub struct PagedDialog {
 }
 
 impl PagedDialog {
+    /// Разложить поля `dialog` по страницам `(заголовок, поля)` и показать первую.
+    /// Для одной страницы вкладки не рисуются.
     pub fn new(mut dialog: Dialog, pages: Vec<(&str, Vec<ViewId>)>) -> Self {
         assert!(!pages.is_empty());
         let mut tabs = Vec::new();
@@ -29,10 +34,13 @@ impl PagedDialog {
         result
     }
 
+    /// Номер открытой страницы (с 0).
     pub fn page(&self) -> usize {
         self.selected
     }
 
+    /// Открыть страницу `page` (номер вне диапазона — ничего не делать):
+    /// отметить её вкладку «●», показать её поля и скрыть остальные.
     pub fn show(&mut self, page: usize) {
         if page >= self.pages.len() {
             return;
@@ -98,6 +106,7 @@ impl View for PagedDialog {
     }
 }
 
+/// Номера полей диалога, добавленных начиная с `start` (поля одной страницы).
 pub(super) fn ids_since(dialog: &Dialog, start: usize) -> Vec<ViewId> {
     dialog.win.group.children[start..].iter().map(|v| v.vs().id).collect()
 }

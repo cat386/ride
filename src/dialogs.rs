@@ -154,6 +154,8 @@ pub fn path_field(d: &mut Dialog, x: i32, y: i32, label: &str, text: &str, w: i3
     field_with(d, x, y, label, text, w, None, Some(Box::new(path_completions)))
 }
 
+/// Поле ввода с подписью слева: необязательный список вариантов (кнопка ↓)
+/// и дополнение по Tab (`completer`). Результат — номер поля.
 #[allow(clippy::too_many_arguments)]
 fn field_with(d: &mut Dialog, x: i32, y: i32, label: &str, text: &str, w: i32, combo: Option<&[&str]>, completer: Option<Completer>) -> ViewId {
     let iw = if combo.is_some() { w - 3 } else { w };
@@ -170,16 +172,19 @@ fn field_with(d: &mut Dialog, x: i32, y: i32, label: &str, text: &str, w: i32, c
     id
 }
 
+/// Кнопки «действие» (по умолчанию, `cm::OK`) и «Отмена» по центру строки `y`.
 pub fn action_cancel(d: &mut Dialog, y: i32, action: &str) {
     let w = d.win.group.vs.size.x;
     d.add(Button::new(Rect::new(w / 2 - 14, y, w / 2, y + 2), action, cm::OK, bf::DEFAULT));
     d.add(Button::new(Rect::new(w / 2 + 1, y, w / 2 + 12, y + 2), "Отмена", cm::CANCEL, bf::NORMAL));
 }
 
+/// Данные диалога как список значений полей (по порядку добавления).
 fn strs(v: &Value) -> Vec<Value> {
     v.as_list().map(|l| l.to_vec()).unwrap_or_default()
 }
 
+/// Строковое значение поля `i` (нет поля или не строка — пусто).
 fn s_at(v: &[Value], i: usize) -> String {
     v.get(i).and_then(|x| x.as_str()).unwrap_or("").to_string()
 }
@@ -191,7 +196,9 @@ fn s_at(v: &[Value], i: usize) -> String {
 /// Параметры нового проекта.
 #[derive(Debug)]
 pub struct NewProject {
+    /// Имя пакета (и каталога проекта).
     pub name: String,
+    /// Каталог, в котором создаётся каталог проекта.
     pub parent: PathBuf,
 }
 
@@ -364,6 +371,7 @@ pub struct Config {
     pub autosave: bool,
     /// Программа cargo.
     pub cargo: String,
+    /// Программа git.
     pub git: String,
     /// Недавние проекты (каталоги).
     pub recent: Vec<String>,
@@ -376,6 +384,7 @@ pub struct Config {
     pub toml_lsp_command: String,
     /// Редактор кода: подсветка строки и столбца курсора.
     pub hl_line: bool,
+    /// Подсвечивать столбец курсора.
     pub hl_col: bool,
     /// Закрывать скобки и кавычки в редакторе кода.
     pub auto_close: bool,
@@ -425,6 +434,8 @@ impl Config {
         base.map(|b| b.join("ride.json"))
     }
 
+    /// Прочитать настройки из `ride.json` в каталоге настроек пользователя;
+    /// нет файла или он испорчен — настройки по умолчанию.
     pub fn load() -> Config {
         let Some(p) = Self::path() else { return Config::default() };
         let Ok(s) = std::fs::read_to_string(p) else { return Config::default() };
@@ -458,6 +469,8 @@ impl Config {
         c
     }
 
+    /// Записать настройки в `ride.json` (каталог создаётся при необходимости);
+    /// ошибки записи молча пропускаются.
     pub fn save(&self) {
         let Some(p) = Self::path() else { return };
         if let Some(d) = p.parent() {
@@ -527,6 +540,8 @@ impl Config {
     }
 }
 
+/// Диалог «Параметры среды» со страницами «Общие», «Инструменты», «Серверы»
+/// и «Редактор», заполненный из `cfg`.
 pub fn options_dialog(cfg: &Config) -> PagedDialog {
     let mut d = Dialog::centered(90, 22, "Параметры среды");
     d.win.group.vs.help_ctx = HC_PAGED_DIALOG;
@@ -585,6 +600,8 @@ pub fn options_dialog(cfg: &Config) -> PagedDialog {
     PagedDialog::new(d, ["~1~ Общие", "~2~ Инструменты", "~3~ Серверы", "~4~ Редактор"].into_iter().zip(groups).collect())
 }
 
+/// Перенести значения из диалога [`options_dialog`] в настройки: пустые поля
+/// программ (cargo, сервер LSP) оставляют прежнее значение.
 pub fn read_options(cfg: &mut Config, v: &Value) {
     let v = strs(v);
     cfg.theme = v.first().and_then(|x| x.as_u32()).unwrap_or(0).min(2);
@@ -614,6 +631,7 @@ pub fn read_options(cfg: &mut Config, v: &Value) {
 // Недавние проекты
 // ======================================================================
 
+/// Диалог «Недавние проекты»: список каталогов и его номер для чтения выбора.
 pub fn recent_dialog(recent: &[String]) -> (Dialog, ViewId) {
     let mut d = Dialog::centered(70, 16, "Недавние проекты");
     let sb = d.add(ScrollBar::new(Rect::new(66, 2, 67, 12)));

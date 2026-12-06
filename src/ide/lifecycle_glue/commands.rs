@@ -3,6 +3,8 @@
 use super::imports::*;
 
 impl Ide {
+    /// Включить или выключить команды меню по состоянию: открыт ли проект, идёт
+    /// ли сборка, запущен ли LSP.
     pub(in crate::ide) fn update_commands(&self, app: &mut Program) {
         let has_p = self.project.is_some();
         let running = self.job.is_some();

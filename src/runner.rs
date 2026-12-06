@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 /// Что прислал фоновый процесс.
 #[derive(Debug, Clone, PartialEq)]
 pub enum JobMsg {
+    /// Строка вывода (stdout или stderr).
     Line(String),
     /// Процесс завершился: код возврата (None — убит или не запустился).
     Done(Option<i32>),
@@ -20,8 +21,11 @@ pub enum JobMsg {
 /// Что делать после успешной сборки.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum After {
+    /// Только сборка.
     Nothing,
+    /// Запустить программу.
     Run,
+    /// Запустить отладчик.
     Debug,
 }
 
@@ -31,13 +35,18 @@ pub struct Job {
     child: Arc<Mutex<Option<Child>>>,
     /// Описание («Сборка», «Проверка»…).
     pub what: String,
+    /// Когда задача запущена (для времени в итоге).
     pub started: Instant,
+    /// Что делать после успешной сборки.
     pub after: After,
+    /// Процесс завершился (сообщение `Done` получено).
     pub finished: bool,
     /// Остановлена пользователем (итог — «остановлено», а не «с ошибками»).
     stopped: std::cell::Cell<bool>,
 }
 
+/// Поток чтения вывода процесса: каждая строка (без `\r\n`, с заменой
+/// неверного UTF-8) уходит в канал как `JobMsg::Line`.
 fn pump<R: Read + Send + 'static>(r: R, tx: Sender<JobMsg>) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let mut br = BufReader::new(r);

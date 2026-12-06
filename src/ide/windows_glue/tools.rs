@@ -3,6 +3,8 @@
 use super::imports::*;
 
 impl Ide {
+    /// Создать окна «Проект» и «Сообщения», если их нет (закрыты или ещё не
+    /// открывались).
     pub fn ensure_tools(&mut self, app: &mut Program) {
         let l = self.layout(app);
         if !Self::alive(app, self.project_win) {
@@ -15,6 +17,7 @@ impl Ide {
         }
     }
 
+    /// Расставить окна «Проект» и «Сообщения» по раскладке по умолчанию.
     pub(in crate::ide) fn apply_layout(&mut self, app: &mut Program) {
         self.ensure_tools(app);
         let l = self.layout(app);

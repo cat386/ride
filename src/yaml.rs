@@ -44,6 +44,7 @@ pub fn to_string(v: &Json) -> String {
     out
 }
 
+/// Отступ из `n` пробелов.
 fn pad(out: &mut String, n: usize) {
     for _ in 0..n {
         out.push(' ');
@@ -68,6 +69,7 @@ fn is_flow_scalar(v: &Json) -> bool {
     }
 }
 
+/// Записать объект блоками `ключ: значение` с отступом `ind`.
 fn write_map(out: &mut String, pairs: &[(String, Json)], ind: usize) {
     for (k, v) in pairs {
         pad(out, ind);
@@ -77,6 +79,8 @@ fn write_map(out: &mut String, pairs: &[(String, Json)], ind: usize) {
     }
 }
 
+/// Записать массив блоками `- элемент`; объект в элементе начинается в той же
+/// строке, что и `-`.
 fn write_seq(out: &mut String, items: &[Json], ind: usize) {
     for v in items {
         pad(out, ind);
@@ -123,6 +127,8 @@ fn write_after_indicator(out: &mut String, v: &Json, ind: usize) {
     }
 }
 
+/// Записать значение в одну строку; `flow` — внутри `[…]` или `{…}`, где
+/// запятые и скобки в строках нужно брать в кавычки.
 fn write_inline(out: &mut String, v: &Json, flow: bool) {
     match v {
         Json::Null => out.push_str("null"),
@@ -154,6 +160,7 @@ fn write_inline(out: &mut String, v: &Json, flow: bool) {
     }
 }
 
+/// Число в записи YAML (`.nan`, `.inf`; целые — без дробной части).
 fn number(n: f64) -> String {
     if n.is_nan() {
         ".nan".into()
@@ -214,6 +221,8 @@ fn scalar(s: &str, flow: bool) -> String {
     }
 }
 
+/// Можно ли записать строку без кавычек: она не начинается со служебного
+/// символа, не похожа на ключ, комментарий, число или `true`/`null`.
 fn plain_ok(s: &str, flow: bool) -> bool {
     let Some(first) = s.chars().next() else { return false };
     if s.starts_with(' ') || s.ends_with(' ') || s.chars().any(|c| c.is_control()) {
@@ -236,6 +245,7 @@ fn plain_ok(s: &str, flow: bool) -> bool {
     !matches!(low.as_str(), "yes" | "no" | "on" | "off" | "=" | "<<")
 }
 
+/// Строка в двойных кавычках с escape-последовательностями.
 fn double_quoted(s: &str) -> String {
     let mut out = String::from("\"");
     for c in s.chars() {
@@ -311,19 +321,23 @@ struct Parser {
 }
 
 impl Parser {
+    /// Текст ошибки разбора со строкой (номер с 0 → с 1).
     fn err_at(&self, line: usize, msg: &str) -> String {
         format!("YAML, строка {}: {}", line + 1, msg)
     }
 
+    /// Отступ строки `i` в пробелах.
     fn indent(&self, i: usize) -> usize {
         self.lines[i].chars().take_while(|&c| c == ' ').count()
     }
 
+    /// Пустая строка или строка-комментарий.
     fn blank(&self, i: usize) -> bool {
         let t = self.lines[i].trim();
         t.is_empty() || t.starts_with('#')
     }
 
+    /// Пропустить пустые строки и комментарии.
     fn skip_blank(&mut self) {
         while self.i < self.lines.len() && self.blank(self.i) {
             self.i += 1;
@@ -350,6 +364,7 @@ impl Parser {
         }
     }
 
+    /// Разобрать блочный массив: строки `- …` с отступом `ind`.
     fn seq(&mut self, ind: usize) -> Result<Json, String> {
         let mut items = Vec::new();
         loop {
@@ -385,6 +400,7 @@ impl Parser {
         Ok(Json::Arr(items))
     }
 
+    /// Разобрать блочный объект: строки `ключ: …` с отступом `ind`.
     fn map(&mut self, ind: usize) -> Result<Json, String> {
         let mut pairs: Vec<(String, Json)> = Vec::new();
         loop {
@@ -397,6 +413,8 @@ impl Parser {
             if self.lines[li][cur..].starts_with('\t') {
                 return Err(self.err_at(li, "табуляция в отступе"));
             }
+            // Строка с меньшим отступом закрывает объект; с большим — ошибка (значение
+            // могло начаться только после двоеточия).
             if cur != ind {
                 if cur > ind {
                     return Err(self.err_at(li, "неверный отступ"));
@@ -404,12 +422,14 @@ impl Parser {
                 break;
             }
             let rest = self.lines[li][ind..].to_string();
+            // `- ` на том же отступе — продолжение внешнего массива.
             if rest.starts_with("- ") || rest == "-" {
                 break;
             }
             if rest.starts_with("? ") {
                 return Err(self.err_at(li, "сложные ключи («? ») не поддерживаются"));
             }
+            // Двоеточие ключа — вне кавычек и скобок, за ним пробел или конец строки.
             let Some(c) = find_colon(&rest) else { return Err(self.err_at(li, "ожидалось «ключ: значение»")) };
             let k = parse_key(rest[..c].trim_end()).map_err(|e| self.err_at(li, &e))?;
             if pairs.iter().any(|(x, _)| *x == k) {
@@ -417,6 +437,8 @@ impl Parser {
             }
             let after = rest[c + 1..].to_string();
             let content = strip_comment(after.trim_start_matches([' ', '\t'])).to_string();
+            // `ключ:` без значения: значение — вложенный блок на следующих строках
+            // (с большим отступом или массив `- ` на том же), иначе `null`.
             let v = if content.is_empty() {
                 self.i += 1;
                 self.skip_blank();
@@ -659,6 +681,7 @@ pub fn find_colon(s: &str) -> Option<usize> {
     None
 }
 
+/// Ключ объекта: в кавычках — разобрать их, якоря, ссылки и теги — ошибка.
 fn parse_key(s: &str) -> Result<String, String> {
     if s.starts_with('"') || s.starts_with('\'') {
         let mut f = Flow { s: s.chars().collect(), i: 0 };
@@ -698,6 +721,7 @@ fn strip_comment(s: &str) -> &str {
 /// Значение простого скаляра: null, логическое, число или строка.
 pub fn resolve_plain(s: &str) -> Json {
     match s {
+        // Особые значения YAML 1.2 (core schema) — только в этих написаниях.
         "" | "~" | "null" | "Null" | "NULL" => return Json::Null,
         "true" | "True" | "TRUE" => return Json::Bool(true),
         "false" | "False" | "FALSE" => return Json::Bool(false),
@@ -706,6 +730,8 @@ pub fn resolve_plain(s: &str) -> Json {
         ".nan" | ".NaN" | ".NAN" => return Json::Num(f64::NAN),
         _ => {}
     }
+    // Числа: знак отдельно, затем шестнадцатеричное, восьмеричное, целое
+    // или дробное. Всё, что не подошло, — строка.
     let (sign, body) = match s.strip_prefix('-') {
         Some(b) => (-1.0, b),
         None => (1.0, s.strip_prefix('+').unwrap_or(s)),
@@ -784,10 +810,13 @@ impl Flow {
         }
     }
 
+    /// Текущий символ.
     fn peek(&self) -> Option<char> {
         self.s.get(self.i).copied()
     }
 
+    /// Разобрать значение потоковой записи: `[…]`, `{…}`, строку в кавычках или
+    /// простое значение до запятой или скобки.
     fn value(&mut self) -> Result<Json, FlowErr> {
         self.ws();
         match self.peek() {
@@ -885,6 +914,8 @@ impl Flow {
         Ok(resolve_plain(&s))
     }
 
+    /// Разобрать строку в одинарных или двойных кавычках; перевод строки внутри
+    /// кавычек сворачивается в пробел, как требует YAML.
     fn quoted(&mut self) -> Result<String, FlowErr> {
         let q = self.s[self.i];
         self.i += 1;

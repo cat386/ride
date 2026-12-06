@@ -31,6 +31,8 @@ macro_rules! x11_api {
         }
 
         impl Api {
+            /// Загрузить `libxkbcommon-x11` и найти нужные функции (`None` — нет
+            /// библиотеки или символа).
             fn open() -> Option<Self> {
                 const RTLD_NOW: c_int = 2;
                 let library = Library(NonNull::new(unsafe { dlopen(c"libxkbcommon-x11.so.0".as_ptr(), RTLD_NOW) })?);
@@ -74,6 +76,8 @@ pub(super) struct Keyboard {
 }
 
 impl Keyboard {
+    /// Подключиться к X-серверу по локальному `DISPLAY` и прочитать карту
+    /// клавиатуры. В Wayland — `None`: через XWayland раскладка может не совпадать.
     pub(super) fn open() -> Option<Self> {
         // DISPLAY в сеансе Wayland часто указывает на XWayland, где группа
         // может отличаться от раскладки окна, принимающего клавиатуру.
@@ -107,6 +111,7 @@ impl Keyboard {
         }
     }
 
+    /// Название текущей раскладки; карта клавиатуры перечитывается раз в 5 секунд.
     pub(super) fn layout(&mut self) -> Option<String> {
         let now = Instant::now();
         let api = &self.api;

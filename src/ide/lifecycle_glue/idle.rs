@@ -1,0 +1,17 @@
+//! Цикл простоя: сборка, Git, LSP, синхронизация UI.
+
+use super::imports::*;
+
+impl Ide {
+    pub(in crate::ide) fn idle(&mut self, app: &mut Program) {
+        self.poll_job(app);
+        self.poll_git(app);
+        self.collect_fmt_errors(app);
+        self.check_disk(app, false);
+        self.sync_breakpoints(app);
+        self.lsp_idle(app);
+        self.sync_windows(app);
+        self.update_problems(app);
+        self.update_commands(app);
+    }
+}

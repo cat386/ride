@@ -1,0 +1,4 @@
+/target/
+/tasks.tsv
+/tasks.tsv.tmp
+!/Cargo.lock

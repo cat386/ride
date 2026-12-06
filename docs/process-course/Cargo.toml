@@ -1,0 +1,7 @@
+[package]
+name = "process-monitor"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+tvision-rs = { git = "https://github.com/cat386/tvision-rs", rev = "74a4365a2236e8d74abb69c717aa3ef00ff32263" }

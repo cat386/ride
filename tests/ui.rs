@@ -1,0 +1,1026 @@
+//! Проверка среды на «невидимом» терминале (`HeadlessBackend`):
+//! события подаются в очередь программы, результат проверяется по
+//! проекту и тексту на экране.
+
+use std::path::PathBuf;
+
+use ride::cmds::*;
+use ride::codeedit::CodeWindow;
+use ride::dialogs::Config;
+use ride::ide::{menu_bar, status_line, Ide};
+use ride::model::Project;
+use ride::toolwins::ProjectWindow;
+use tvision::platform::HeadlessBackend;
+use tvision::widgets::treeview::TreeView;
+use tvision::*;
+
+struct T {
+    app: Program,
+    ide: Ide,
+    dir: PathBuf,
+}
+
+impl T {
+    fn new(name: &str) -> T {
+        let base = std::env::temp_dir().join(format!("ride_ui_{}_{}", name, std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let mut p = Project::create(&base, "demo").unwrap();
+        // Без открытых файлов: тесты сами открывают нужные.
+        p.open_files.clear();
+        p.save().unwrap();
+        let mut b = HeadlessBackend::new(120, 40);
+        b.esc_budget = 0;
+        let mut app = Program::new(Box::new(b), Some(menu_bar()), Some(status_line()));
+        // Сервер LSP проверяется отдельно (tests/lsp.rs).
+        let cfg = Config { lsp_enabled: false, ..Config::default() };
+        let mut ide = Ide::new(cfg, true);
+        ide.startup(&mut app, vec![p.file().display().to_string()]);
+        app.pump(&mut ide);
+        T { app, ide, dir: p.dir }
+    }
+
+    fn pump(&mut self) {
+        self.app.pump(&mut self.ide);
+        // Синхронизация окон — в простое.
+        self.app.pump(&mut self.ide);
+    }
+
+    fn key(&mut self, k: KeyEvent) {
+        self.app.put_event(Event::KeyDown(k));
+        self.pump();
+    }
+
+    fn keys(&mut self, ks: &[KeyEvent]) {
+        for k in ks {
+            self.app.put_event(Event::KeyDown(*k));
+        }
+        self.pump();
+    }
+
+    fn typed(&mut self, s: &str) -> Vec<KeyEvent> {
+        s.chars().map(|c| KeyEvent::new(Key::Char(c), Mods::NONE)).collect()
+    }
+
+    fn cmd(&mut self, c: u16) {
+        self.app.put_event(Event::command_event(c));
+        self.pump();
+    }
+
+    fn screen(&self) -> String {
+        self.app.screen_text()
+    }
+}
+
+impl Drop for T {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(self.dir.parent().unwrap());
+    }
+}
+
+#[test]
+fn startup_shows_tools_and_project() {
+    let t = T::new("start");
+    let s = t.screen();
+    for title in ["Проект", "Сообщения"] {
+        assert!(s.contains(title), "нет окна «{}»:\n{}", title, s);
+    }
+    for gone in ["Компоненты", "Инспектор", "Формы", "Модель приложения"] {
+        assert!(!s.contains(gone), "«{}» на экране:\n{}", gone, s);
+    }
+    assert!(s.contains("📁 src") && s.contains("Cargo.toml"), "дерево проекта:\n{}", s);
+    assert!(s.contains("Открыт проект demo"), "{}", s);
+    assert!(s.contains("Проект") && s.contains("Сборка") && !s.lines().next().unwrap().contains("Форма"), "строка меню");
+}
+#[test]
+fn delete_in_code_and_alt_f3_close_keep_their_native_meaning() {
+    let mut t = T::new("editor_shortcuts");
+    let file = t.dir.join("shortcut.txt");
+    std::fs::write(&file, "abc").unwrap();
+    let id = t.ide.open_file(&mut t.app, &file, None).unwrap();
+    t.pump();
+    t.key(kb::key(Key::Del));
+    assert_eq!(t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor.text(), "bc");
+    t.cmd(cm::SAVE);
+    t.key(kb::ALT_F3);
+    assert!(t.app.find::<CodeWindow>(id).is_none(), "Alt+F3 закрывает окно, а не открывает замену");
+}
+
+/// Параметры сборки: Release выбирается в диалоге, «Собрать» сохраняет
+/// их в проекте и запускает cargo build с --release.
+#[test]
+fn build_options_dialog_sets_release() {
+    let mut t = T::new("buildopts");
+    t.app.put_event(Event::command_event(CM_BUILD_OPTS));
+    // Переключатель профиля в фокусе: ↓ — Release; Enter — «Собрать».
+    t.app.put_event(Event::KeyDown(KeyEvent::new(Key::Down, Mods::NONE)));
+    t.app.put_event(Event::KeyDown(kb::ENTER));
+    t.pump();
+    let p = t.ide.project.as_ref().unwrap();
+    assert_eq!(p.build.profile, "release");
+    assert!(std::fs::read_to_string(p.file()).unwrap().contains("profile: release"));
+    assert!(t.ide.job.is_some(), "сборка запущена");
+    let first = t.ide.messages.and_then(|id| t.app.find::<ride::toolwins::MessagesWindow>(id)).map(|m| m.entries[0].text.clone()).unwrap();
+    assert!(first.contains("(Release)") && first.contains("build --message-format=short --release"), "{}", first);
+    t.cmd(CM_STOP);
+}
+
+/// Полный цикл: проект собирается cargo, ошибка в main.rs находится,
+/// F8 открывает файл на строке ошибки, в полосе номеров — пометка.
+#[test]
+fn build_finds_error_and_jumps() {
+    let mut t = T::new("build");
+    std::env::set_var("CARGO_TARGET_DIR", std::env::temp_dir().join("ride_ui_target"));
+    let main = t.dir.join("src/main.rs");
+    let mut src = std::fs::read_to_string(&main).unwrap();
+    src.push_str("\nfn broken() -> u32 {\n    \"не число\"\n}\n");
+    std::fs::write(&main, src.clone()).unwrap();
+    let err_line = src.lines().position(|l| l.contains("не число")).unwrap() + 1;
+    t.cmd(CM_CHECK);
+    let t0 = std::time::Instant::now();
+    while t.ide.job.is_some() && t0.elapsed().as_secs() < 240 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        t.pump();
+    }
+    assert!(t.ide.job.is_none(), "cargo не завершился");
+    let s = t.screen();
+    assert!(s.contains("с ошибками"), "итог сборки:\n{}", s);
+    t.cmd(CM_NEXT_ERR);
+    let ids = Ide::windows::<CodeWindow>(&t.app);
+    let msgs: Vec<String> = t
+        .ide
+        .messages
+        .and_then(|id| t.app.find::<ride::toolwins::MessagesWindow>(id))
+        .map(|m| m.entries.iter().map(|e| format!("{:?} {:?} {}", e.kind, e.loc, e.text)).collect())
+        .unwrap_or_default();
+    let Some(&last) = ids.last() else { panic!("F8 не открыл файл; сообщения:\n{}", msgs.join("\n")) };
+    let w = t.app.find::<CodeWindow>(last).unwrap();
+    assert!(w.path().ends_with("src/main.rs"));
+    assert_eq!(w.editor().fe.editor.cursor().line + 1, err_line);
+    assert!(t.screen().contains('●'), "пометка ошибки в полосе номеров");
+    // Окно «Ошибки и предупреждения» (Ctrl+F8): ошибка сборки, Enter — к месту.
+    t.key(kb::ctrl_f(8));
+    let pid = t.ide.problems.expect("окно ошибок открыто");
+    let lines = t.app.find::<ride::toolwins::ProblemsWindow>(pid).unwrap().lines();
+    let want = format!("■ src/main.rs:{}:", err_line);
+    assert!(lines.iter().any(|l| l.starts_with(&want) && l.ends_with("[cargo]")), "{:?}", lines);
+    assert!(t.screen().contains("Ошибки и предупреждения: ■"), "{}", t.screen());
+    let i = lines.iter().position(|l| l.starts_with(&want)).unwrap();
+    for _ in 0..i {
+        t.key(KeyEvent::new(Key::Down, Mods::NONE));
+    }
+    t.key(KeyEvent::new(Key::Enter, Mods::NONE));
+    let cur = Ide::current_window(&t.app).and_then(|id| t.app.find::<CodeWindow>(id)).expect("Enter открыл файл");
+    assert_eq!(cur.editor().fe.editor.cursor().line + 1, err_line);
+    // Исправляем и собираем снова — ошибок нет.
+    std::fs::write(&main, src.replace("\"не число\"", "42")).unwrap();
+    {
+        let w = t.app.find_mut::<CodeWindow>(*ids.last().unwrap()).unwrap();
+        w.editor_mut().fe.load_file();
+    }
+    t.cmd(CM_CHECK);
+    let t0 = std::time::Instant::now();
+    while t.ide.job.is_some() && t0.elapsed().as_secs() < 240 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        t.pump();
+    }
+    // Окно ошибок поверх сообщений — итог сборки смотрим в самих сообщениях.
+    let done = t
+        .ide
+        .messages
+        .and_then(|id| t.app.find::<ride::toolwins::MessagesWindow>(id))
+        .map(|m| m.entries.iter().any(|e| e.text.contains("успешно")))
+        .unwrap_or(false);
+    assert!(done, "{}", t.screen());
+    // После исправления ошибок в окне больше нет.
+    let pw = t.app.find::<ride::toolwins::ProblemsWindow>(pid).unwrap();
+    assert_eq!(pw.counts().0, 0, "{:?}", pw.lines());
+}
+
+#[test]
+fn cursor_line_and_column_highlight() {
+    let mut t = T::new("hl");
+    let f = t.dir.join("src").join("hl.rs");
+    std::fs::write(&f, "aaaa1\nbbbb2\ncccc3\ndddd4\n").unwrap();
+    let id = t.ide.open_file(&mut t.app, &f, Some((3, 5))).unwrap();
+    t.pump();
+    // Где на экране строки файла.
+    let text = t.screen();
+    let rows: Vec<&str> = text.lines().collect();
+    let find = |s: &str| {
+        let y = rows.iter().position(|r| r.contains(s)).unwrap();
+        let cs: Vec<char> = rows[y].chars().collect();
+        let x = cs.windows(s.chars().count()).position(|w| w.iter().collect::<String>() == s).unwrap();
+        (x as i32, y as i32)
+    };
+    let (xa, ya) = find("aaaa1");
+    let (xc, yc) = find("cccc3");
+    let at = |t: &T, x: i32, y: i32| t.app.screen().get(x as usize, y as usize).attr;
+    // Строка курсора — другим фоном, чем обычная строка.
+    assert_ne!(at(&t, xc + 1, yc), at(&t, xa + 1, ya), "строка курсора не подсвечена");
+    // Столбец курсора (5-й символ) подсвечен и в других строках — тем же фоном.
+    assert_ne!(at(&t, xa + 4, ya), at(&t, xa + 3, ya), "столбец курсора не подсвечен");
+    assert_eq!(at(&t, xa + 4, ya), at(&t, xc + 1, yc));
+    // Выключили — всё одним цветом.
+    {
+        let w = t.app.find_mut::<CodeWindow>(id).unwrap();
+        w.editor_mut().hl_line = false;
+        w.editor_mut().hl_col = false;
+    }
+    t.pump();
+    assert_eq!(at(&t, xc + 1, yc), at(&t, xa + 1, ya));
+    assert_eq!(at(&t, xa + 4, ya), at(&t, xa + 3, ya));
+}
+
+#[test]
+fn rustfmt_on_save() {
+    if std::process::Command::new("rustfmt").arg("--version").output().is_err() {
+        return;
+    }
+    let mut t = T::new("fmt");
+    let f = t.dir.join("src").join("messy.rs");
+    std::fs::write(&f, "pub fn  add(a:i32,b:i32)->i32{a+b}\n").unwrap();
+    let id = t.ide.open_file(&mut t.app, &f, None).unwrap();
+    t.pump();
+    // Правка и F2: файл сохраняется уже отформатированным.
+    t.app.find_mut::<CodeWindow>(id).unwrap().goto(1, 37);
+    t.keys(&[KeyEvent::new(Key::Enter, Mods::NONE)]);
+    let typed = t.typed("pub fn  sub(a:i32,b:i32)->i32{a-b}");
+    t.keys(&typed);
+    t.key(kb::F2);
+    let want = "pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\npub fn sub(a: i32, b: i32) -> i32 {\n    a - b\n}\n";
+    assert_eq!(std::fs::read_to_string(&f).unwrap(), want);
+    let w = t.app.find::<CodeWindow>(id).unwrap();
+    assert!(!w.editor().fe.editor.modified);
+    assert_eq!(w.editor().fe.editor.line(3), "pub fn sub(a: i32, b: i32) -> i32 {");
+    // Ошибка синтаксиса: сохраняется как есть, rustfmt пишет, где ошибка.
+    t.app.find_mut::<CodeWindow>(id).unwrap().goto(1, 1);
+    let typed = t.typed("fn broken( {");
+    t.keys(&typed);
+    t.key(kb::F2);
+    assert!(std::fs::read_to_string(&f).unwrap().starts_with("fn broken( {pub fn add"));
+    let m = t.app.find::<ride::toolwins::MessagesWindow>(t.ide.messages.unwrap()).unwrap();
+    assert!(m.entries.iter().any(|e| e.text.contains("rustfmt: src/messy.rs не отформатирован")), "{:?}", m.entries);
+    assert!(m.entries.iter().any(|e| e.loc.as_ref().map(|l| l.0.ends_with("messy.rs")).unwrap_or(false)));
+}
+
+/// «Новый проект»: каталог с Cargo.toml и main.rs; main.rs открыт слева,
+/// дерево проекта — у правого края, сборка и запуск доступны.
+#[test]
+fn new_project_opens_main_rs() {
+    let mut t = T::new("newproj");
+    t.app.put_event(Event::command_event(CM_NEW_PROJECT));
+    // Имя в фокусе и выделено: набор заменяет его.
+    for c in "plain".chars() {
+        t.app.put_event(Event::KeyDown(KeyEvent::new(Key::Char(c), Mods::NONE)));
+    }
+    t.app.put_event(Event::KeyDown(kb::ENTER));
+    t.pump();
+
+    let p = t.ide.project.clone().expect("проект создан");
+    assert_eq!(p.name, "plain");
+    assert_eq!(p.dir, t.dir.parent().unwrap().join("plain"));
+    assert!(p.file().is_file());
+    let cargo = std::fs::read_to_string(p.dir.join("Cargo.toml")).unwrap();
+    assert!(!cargo.contains("tvision"), "{}", cargo);
+
+    let s = t.screen();
+    assert!(s.contains("Проект") && s.contains("Сообщения") && s.contains("main.rs"), "{}", s);
+    // Дерево проекта — у правого края, редактор main.rs — слева от него.
+    let desk = t.app.desktop().group.vs.size;
+    let pb = t.app.group.view(t.ide.project_win.unwrap()).unwrap().vs().bounds();
+    assert_eq!(pb.b.x, desk.x, "проект справа: {:?}", pb);
+    let main = p.dir.join("src").join("main.rs");
+    let ed = Ide::windows::<CodeWindow>(&t.app).into_iter().find(|&id| t.app.find::<CodeWindow>(id).unwrap().path() == main).expect("main.rs открыт");
+    let eb = t.app.group.view(ed).unwrap().vs().bounds();
+    assert_eq!((eb.a.x, eb.b.x), (0, pb.a.x), "редактор — от левого края до дерева проекта");
+    assert!(t.app.command_enabled(CM_BUILD) && t.app.command_enabled(CM_RUN));
+}
+/// `ride КАТАЛОГ`: в каталоге исходники Rust (Cargo.toml), а файла
+/// проекта нет — среда создаёт `.ride/project.yaml` и открывает проект;
+/// второй запуск открывает уже созданный проект. Каталог без Cargo.toml — сообщение.
+#[test]
+fn startup_with_cargo_dir_creates_rust_project() {
+    let base = std::env::temp_dir().join(format!("ride_ui_adopt_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let dir = base.join("tool");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"tool\"\nversion = \"0.1.0\"\nedition = \"2021\"\n").unwrap();
+    std::fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
+    let empty = base.join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+
+    let run = |args: Vec<String>| {
+        let mut b = HeadlessBackend::new(120, 40);
+        b.esc_budget = 0;
+        let mut app = Program::new(Box::new(b), Some(menu_bar()), Some(status_line()));
+        let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+        ide.startup(&mut app, args);
+        app.pump(&mut ide);
+        app.pump(&mut ide);
+        (app, ide)
+    };
+
+    let (mut app, mut ide) = run(vec![dir.display().to_string()]);
+    let p = ide.project.clone().expect("проект открыт");
+    assert_eq!(p.name, "tool");
+    assert!(dir.join(".ride/project.yaml").is_file());
+    let s = app.screen_text();
+    assert!(s.contains("Открыт проект tool"), "{}", s);
+    assert!(Ide::windows::<CodeWindow>(&app).iter().any(|&id| app.find::<CodeWindow>(id).unwrap().path() == dir.join("src/main.rs")));
+    ide.shutdown(&mut app);
+
+    // Второй запуск — тот же проект, новый не создаётся.
+    let (mut app, mut ide) = run(vec![dir.display().to_string()]);
+    assert_eq!(ide.project.as_ref().map(|p| p.file()), Some(dir.join(".ride").join("project.yaml")));
+    ide.shutdown(&mut app);
+
+    // Не исходники Rust — только сообщение.
+    let (app, ide) = run(vec![empty.display().to_string()]);
+    assert!(ide.project.is_none());
+    assert!(app.screen_text().contains("Это не исходники Rust"), "{}", app.screen_text());
+    assert!(std::fs::read_dir(&empty).unwrap().next().is_none(), "в каталоге ничего не создано");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Справка разбирается целиком (строка, начатая с «.», — команда справки;
+/// ошибка в ней подменила бы всю справку заглушкой).
+#[test]
+fn help_file_parses() {
+    let h = tvision::HelpFile::parse(ride::ide::HELP_SOURCE).expect("справка разбирается");
+    let _ = h;
+}
+
+/// Ни у одного окна среды нет тени: инструменты, редактор кода, справка;
+/// диалоги и сообщения строятся без тени.
+#[test]
+fn windows_have_no_shadow() {
+    let mut t = T::new("shadow");
+    let main = t.dir.join("src").join("main.rs");
+    t.ide.open_file(&mut t.app, &main, None).unwrap();
+    t.app.put_event(Event::KeyDown(kb::F1));
+    t.pump();
+    let ids: Vec<ViewId> = t.app.desktop().group.children.iter().map(|c| c.vs().id).collect();
+    assert!(ids.len() >= 4, "окна: {}", ids.len());
+    for id in ids {
+        let v = t.app.group.view(id).unwrap();
+        assert_eq!(v.vs().state & sf::SHADOW, 0, "у окна {} тень", v.as_window().map(|w| w.title.clone()).unwrap_or_default());
+    }
+    let d = ride::dialogs::build_message_box(Rect::new(0, 0, 40, 9), "x", mf::OK_BUTTON);
+    assert_eq!(d.win.group.vs.state & sf::SHADOW, 0);
+    assert_eq!(ride::dialogs::flat(Dialog::centered(30, 8, "x")).win.group.vs.state & sf::SHADOW, 0);
+}
+
+/// `ride КАТАЛОГ` с workspace (без своего пакета): в дереве проекта —
+/// участники по `members` (с шаблонами, без `exclude`), у каждого src и
+/// Cargo.toml; в редакторе — main.rs первого участника, где он есть.
+#[test]
+fn workspace_members_in_project_tree() {
+    let base = std::env::temp_dir().join(format!("ride_ui_ws_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let ws = base.join("ws");
+    for (rel, name, file) in [("crates/app", "ws-app", "main.rs"), ("crates/core", "ws-core", "lib.rs"), ("crates/skip", "ws-skip", "lib.rs")] {
+        let d = ws.join(rel);
+        std::fs::create_dir_all(d.join("src")).unwrap();
+        std::fs::write(d.join("Cargo.toml"), format!("[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n", name)).unwrap();
+        std::fs::write(d.join("src").join(file), "fn main() {}\n").unwrap();
+    }
+    std::fs::create_dir_all(ws.join("src/nested")).unwrap();
+    std::fs::write(ws.join("src/nested/item.rs"), "").unwrap();
+    std::fs::write(ws.join("build.rs"), "fn main() {}\n").unwrap();
+    std::fs::create_dir_all(ws.join("crates/app/tests")).unwrap();
+    std::fs::write(ws.join("crates/app/tests/it.rs"), "#[test]\nfn t() {}\n").unwrap();
+    std::fs::write(ws.join("Cargo.toml"), "[workspace]\nresolver = \"2\"\nmembers = [\"crates/*\"]\nexclude = [\"crates/skip\"]\n").unwrap();
+
+    let mut b = HeadlessBackend::new(120, 40);
+    b.esc_budget = 0;
+    let mut app = Program::new(Box::new(b), Some(menu_bar()), Some(status_line()));
+    let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+    ide.startup(&mut app, vec![ws.display().to_string()]);
+    app.pump(&mut ide);
+    app.pump(&mut ide);
+    let s = app.screen_text();
+    assert!(s.contains("📁 ws-app") && s.contains("📁 ws-core"), "участники в дереве:\n{}", s);
+    assert!(!s.contains("ws-skip"), "exclude:\n{}", s);
+    for label in ["📁 src", "🦀 build.rs", "📄 Cargo.toml"] {
+        assert!(s.contains(label), "нет {label}:\n{s}");
+    }
+    assert!(s.find("📁 ws-core").unwrap() < s.find("🦀 build.rs").unwrap(), "{}", s);
+    assert!(!s.contains("📁 nested") && !s.contains("🦀 item.rs"), "{s}");
+
+    let project_id = Ide::windows::<ProjectWindow>(&app)[0];
+    let project_window = app.find_mut::<ProjectWindow>(project_id).unwrap();
+    let tree = project_window.win.group.find_mut::<TreeView>(project_window.tree_id).unwrap();
+    tree.for_each(|path, node| {
+        if node.data.starts_with("dir:") {
+            assert!(!node.expanded, "{}", node.text);
+        }
+        if path == [0] {
+            assert!(node.expanded);
+        }
+    });
+    tree.expand(&[0, 0]);
+    app.pump(&mut ide);
+    let s = app.screen_text();
+    assert!(s.contains("📁 nested") && !s.contains("🦀 item.rs"), "{s}");
+    let main = ws.join("crates/app/src/main.rs");
+    assert!(
+        Ide::windows::<CodeWindow>(&app).iter().any(|&id| ride::ide::same_file(&app.find::<CodeWindow>(id).unwrap().path(), &main)),
+        "открыт main.rs первого участника"
+    );
+    ide.shutdown(&mut app);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Скобки в редакторе кода: пара при вводе, перешагивание своей
+/// закрывающей, Backspace в пустой паре, Enter в {}, обёртка выделения;
+/// перед словом, в строке и в комментарии — без пары; выключается настройкой.
+#[test]
+fn editor_auto_closes_brackets() {
+    let mut t = T::new("brackets");
+    let f = t.dir.join("src").join("b.rs");
+    std::fs::write(&f, "").unwrap();
+    let id = t.ide.open_file(&mut t.app, &f, None).unwrap();
+    t.app.focus(id);
+    t.pump();
+    let text = |t: &T| t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor.text();
+    let cur = |t: &T| t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor.cursor();
+    let typed = |t: &mut T, s: &str| {
+        for c in s.chars() {
+            let k = if c == '\n' { KeyEvent::new(Key::Enter, Mods::NONE) } else { KeyEvent::new(Key::Char(c), Mods::NONE) };
+            t.key(k);
+        }
+    };
+
+    // Пара, набор внутри, перешагивание закрывающей.
+    typed(&mut t, "fn f(");
+    assert_eq!(text(&t), "fn f()");
+    assert_eq!(cur(&t).col, 5);
+    typed(&mut t, "x: [u8; 2]) ");
+    assert_eq!(text(&t), "fn f(x: [u8; 2]) ", "] и ) перешагнули вставленные");
+    // Enter внутри {} — по строкам с отступом.
+    typed(&mut t, "{\n");
+    assert_eq!(text(&t), "fn f(x: [u8; 2]) {\n    \n}");
+    assert_eq!((cur(&t).line, cur(&t).col), (1, 4));
+    // Backspace в пустой паре — обе.
+    typed(&mut t, "g(");
+    assert_eq!(text(&t), "fn f(x: [u8; 2]) {\n    g()\n}");
+    t.key(KeyEvent::new(Key::Backspace, Mods::NONE));
+    assert_eq!(text(&t), "fn f(x: [u8; 2]) {\n    g\n}");
+    // Перед словом — без пары; в строке и в комментарии — тоже.
+    t.key(KeyEvent::new(Key::Home, Mods::NONE));
+    t.key(KeyEvent::new(Key::End, Mods::NONE));
+    typed(&mut t, " \"a(\" // b(");
+    assert_eq!(t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor.line(1), "    g \"a(\" // b(");
+    t.key(KeyEvent::new(Key::Home, Mods::NONE));
+    t.key(KeyEvent::new(Key::Right, Mods::NONE));
+    t.key(KeyEvent::new(Key::Right, Mods::NONE));
+    t.key(KeyEvent::new(Key::Right, Mods::NONE));
+    t.key(KeyEvent::new(Key::Right, Mods::NONE));
+    typed(&mut t, "(");
+    assert_eq!(t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor.line(1), "    (g \"a(\" // b(", "перед словом — одна скобка");
+    // Закрывающая, которую никто не вставлял, — обычный ввод.
+    t.key(KeyEvent::new(Key::End, Mods::NONE));
+    typed(&mut t, ")");
+    assert!(t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor.line(1).ends_with("b()"));
+    // Выделение — в скобки.
+    {
+        let w = t.app.find_mut::<CodeWindow>(id).unwrap();
+        let e = &mut w.editor_mut().fe.editor;
+        e.set_select(tvision::Pos::new(0, 3), tvision::Pos::new(0, 4));
+    }
+    typed(&mut t, "[");
+    assert!(text(&t).starts_with("fn [f](x"), "{}", text(&t));
+    // Кавычки: пара, перешагивание, Backspace в пустых; после слова — нет
+    // (кроме r"…" в Rust); между двумя строками Backspace стирает одну.
+    t.key(KeyEvent::new(Key::End, Mods::CTRL));
+    typed(&mut t, "\nlet s = \"ab\";");
+    let last = |t: &T| {
+        let e = &t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor;
+        e.line(e.line_count() - 1)
+    };
+    assert_eq!(last(&t), "let s = \"ab\";", "закрывающая кавычка перешагнула вставленную");
+    typed(&mut t, " f(\"");
+    assert_eq!(last(&t), "let s = \"ab\"; f(\"\")");
+    t.key(KeyEvent::new(Key::Backspace, Mods::NONE));
+    assert_eq!(last(&t), "let s = \"ab\"; f()");
+    typed(&mut t, "r\"");
+    assert_eq!(last(&t), "let s = \"ab\"; f(r\"\")", "r\"…\" — пара");
+    t.key(KeyEvent::new(Key::End, Mods::NONE));
+    typed(&mut t, " x\"");
+    assert_eq!(last(&t), "let s = \"ab\"; f(r\"\") x\"", "после слова — одна кавычка");
+    // «"a"|"b"»: Backspace стирает только закрывающую первой строки.
+    typed(&mut t, "\n");
+    {
+        let w = t.app.find_mut::<CodeWindow>(id).unwrap();
+        w.editor_mut().fe.editor.insert_text("\"a\"\"b\"", false);
+        let l = w.editor().fe.editor.cursor().line;
+        w.editor_mut().fe.editor.set_select(tvision::Pos::new(l, 3), tvision::Pos::new(l, 3));
+    }
+    t.key(KeyEvent::new(Key::Backspace, Mods::NONE));
+    assert_eq!(last(&t), "\"a\"b\"");
+    // Выключено настройкой — только то, что набрано.
+    t.app.find_mut::<CodeWindow>(id).unwrap().editor_mut().auto_close = false;
+    t.key(KeyEvent::new(Key::End, Mods::CTRL));
+    typed(&mut t, "\n(");
+    assert!(text(&t).ends_with("\"a\"b\"\n("), "{:?}", text(&t));
+}
+
+/// Без сервера LSP подсказки при наборе — из словаря проекта: имена из
+/// файлов .rs и открытого текста, модули (имена файлов), крейты из
+/// Cargo.toml.
+#[test]
+fn completion_from_project_words_without_lsp() {
+    let mut t = T::new("words");
+    std::fs::write(t.dir.join("src").join("netcode.rs"), "pub fn send_packet_now() {}\n").unwrap();
+    let f = t.dir.join("src").join("w.rs");
+    std::fs::write(&f, "fn local_counter_value() {}\n").unwrap();
+    let id = t.ide.open_file(&mut t.app, &f, None).unwrap();
+    t.app.focus(id);
+    t.pump();
+    let ed = |t: &T| t.app.find::<CodeWindow>(id).unwrap().editor().completion.clone();
+    t.key(KeyEvent::new(Key::End, Mods::CTRL));
+    for c in "send".chars() {
+        t.key(KeyEvent::new(Key::Char(c), Mods::NONE));
+    }
+    let c = ed(&t).expect("список из файлов проекта");
+    let labels: Vec<String> = c.shown.iter().map(|&i| c.items[i].label.clone()).collect();
+    assert!(labels.iter().any(|label| label == "send_packet_now"), "{:?}", labels);
+    t.key(KeyEvent::new(Key::Esc, Mods::NONE));
+    t.key(KeyEvent::new(Key::Char(' '), Mods::NONE));
+    for c in "netc".chars() {
+        t.key(KeyEvent::new(Key::Char(c), Mods::NONE));
+    }
+    let c = ed(&t).expect("модуль");
+    assert_eq!(c.items[c.shown[0]].label, "netcode");
+    assert_eq!(c.items[c.shown[0]].kind, 9);
+    t.key(KeyEvent::new(Key::Tab, Mods::NONE));
+    assert!(t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor.text().ends_with("send netcode"));
+    // Имя из открытого текста.
+    t.key(KeyEvent::new(Key::Char(' '), Mods::NONE));
+    for c in "local_c".chars() {
+        t.key(KeyEvent::new(Key::Char(c), Mods::NONE));
+    }
+    let c = ed(&t).expect("из открытого текста");
+    assert_eq!(c.items[c.shown[0]].label, "local_counter_value");
+}
+
+#[test]
+fn editor_pairs_keep_cursor_inside_and_paste_is_literal() {
+    let mut t = T::new("literal_paste");
+    let f = t.dir.join("src/paste.rs");
+    std::fs::write(&f, "").unwrap();
+    let id = t.ide.open_file(&mut t.app, &f, None).unwrap();
+    t.app.focus(id);
+    t.pump();
+    for (open, close) in [('(', ')'), ('[', ']'), ('{', '}'), ('"', '"')] {
+        t.cmd(cm::SELECT_ALL);
+        t.cmd(cm::CLEAR);
+        t.key(KeyEvent::new(Key::Char(open), Mods::NONE));
+        let e = &t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor;
+        assert_eq!(e.text(), format!("{open}{close}"));
+        assert_eq!(e.cursor(), Pos::new(0, 1));
+        t.key(KeyEvent::new(Key::Char('x'), Mods::NONE));
+        assert_eq!(t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor.text(), format!("{open}x{close}"));
+    }
+    let pasted = "foo(\n\t[{'\"";
+    for method in 0..3 {
+        t.cmd(cm::SELECT_ALL);
+        t.app.ctx.clipboard.set(pasted);
+        match method {
+            0 => t.cmd(cm::PASTE),
+            1 => t.key(KeyEvent::new(Key::Char('v'), Mods::CTRL)),
+            _ => t.key(KeyEvent::new(Key::Ins, Mods::SHIFT)),
+        }
+        let e = &t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor;
+        assert_eq!(e.text(), pasted);
+        assert_eq!(e.cursor(), Pos::new(1, 5));
+    }
+}
+
+/// Файл изменили на диске вне редактора: без несохранённых правок он
+/// перечитывается сам (Ctrl+Z возвращает прежний текст), с правками —
+/// среда спрашивает; собственное сохранение тревоги не поднимает.
+#[test]
+fn external_file_changes_are_noticed() {
+    let mut t = T::new("disk");
+    let f = t.dir.join("src").join("ext.rs");
+    std::fs::write(&f, "fn a() {}\n").unwrap();
+    let id = t.ide.open_file(&mut t.app, &f, None).unwrap();
+    t.pump();
+    let text = |t: &T| t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor.text();
+    let modified = |t: &T| t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor.modified;
+    let said = |t: &T, what: &str| {
+        let m = t.app.find::<ride::toolwins::MessagesWindow>(t.ide.messages.unwrap()).unwrap();
+        m.entries.iter().filter(|e| e.text.contains(what)).count()
+    };
+
+    // Правок нет — файл перечитывается без вопросов.
+    std::fs::write(&f, "fn a() {}\nfn b() {}\n").unwrap();
+    t.ide.check_disk(&mut t.app, true);
+    assert_eq!(text(&t).trim_end(), "fn a() {}\nfn b() {}");
+    assert!(!modified(&t));
+    assert_eq!(said(&t, "перечитан с диска"), 1);
+    assert!(t.app.toasts().iter().any(|n| n.title == "Файл перечитан с диска" && n.text.contains("ext.rs")));
+    t.key(kb::ctrl('Z'));
+    assert_eq!(text(&t).trim_end(), "fn a() {}");
+
+    // Своё сохранение (F2) — не внешнее изменение, даже если сразу после него
+    // набрать текст (раньше проверки, которая обновила бы отпечаток файла).
+    t.key(kb::F2);
+    assert!(!modified(&t));
+    let typed = t.typed("// после F2\n");
+    t.app.find_mut::<CodeWindow>(id).unwrap().goto(1, 1);
+    t.keys(&typed);
+    // «Да» в очереди перечитало бы файл, если бы среда ошибочно спросила.
+    t.app.put_event(Event::command_event(cm::YES));
+    t.ide.check_disk(&mut t.app, true);
+    t.pump();
+    assert!(text(&t).starts_with("// после F2"), "{}", text(&t));
+    assert_eq!(said(&t, "перечитан с диска"), 1);
+    t.key(kb::F2);
+
+    // Есть правки и ответ «Нет» — правки остаются, повторно не спрашивает.
+    let typed = t.typed("// моё\n");
+    t.app.find_mut::<CodeWindow>(id).unwrap().goto(1, 1);
+    t.keys(&typed);
+    std::fs::write(&f, "fn changed_outside() {}\n").unwrap();
+    t.app.put_event(Event::command_event(cm::NO));
+    t.ide.check_disk(&mut t.app, true);
+    assert!(text(&t).starts_with("// моё"), "{}", text(&t));
+    assert!(modified(&t));
+    t.ide.check_disk(&mut t.app, true);
+    assert!(text(&t).starts_with("// моё"));
+
+    // Ещё одно внешнее изменение и ответ «Да» — текст с диска.
+    std::fs::write(&f, "fn changed_again_outside() {}\n").unwrap();
+    t.app.put_event(Event::command_event(cm::YES));
+    t.ide.check_disk(&mut t.app, true);
+    assert_eq!(text(&t).trim_end(), "fn changed_again_outside() {}");
+    assert!(!modified(&t));
+
+    // Файл удалили — текст остаётся и помечен изменённым, F2 вернёт файл.
+    std::fs::remove_file(&f).unwrap();
+    t.ide.check_disk(&mut t.app, true);
+    assert!(modified(&t));
+    assert_eq!(said(&t, "удалён с диска"), 1);
+    t.ide.check_disk(&mut t.app, true);
+    assert_eq!(said(&t, "удалён с диска"), 1);
+    t.key(kb::F2);
+    assert_eq!(std::fs::read_to_string(&f).unwrap().trim_end(), "fn changed_again_outside() {}");
+}
+
+/// F7 — тест под курсором, Shift+F7 — повтор: настоящий `cargo test` на
+/// маленьком проекте. Упавший тест — ошибка с местом паники (F8 ведёт к
+/// ней), итог — числа тестов, а не ошибок компилятора.
+#[test]
+fn test_under_cursor_runs_and_reports_failures() {
+    let base = std::env::temp_dir().join(format!("ride_ui_tests_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let p = Project::create(&base, "demo").unwrap();
+    let main = p.dir.join("src").join("main.rs");
+    let src = "fn main() {}\n\nfn double(x: i32) -> i32 {\n    x * 2\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn doubles() {\n        assert_eq!(double(2), 4);\n    }\n\n    #[test]\n    fn fails() {\n        assert_eq!(double(2), 5);\n    }\n}\n";
+    std::fs::write(&main, src).unwrap();
+    let mut b = HeadlessBackend::new(120, 40);
+    b.esc_budget = 0;
+    let mut app = Program::new(Box::new(b), Some(menu_bar()), Some(status_line()));
+    let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+    ide.startup(&mut app, vec![p.file().display().to_string()]);
+    app.pump(&mut ide);
+    let mut t = T { app, ide, dir: p.dir.clone() };
+    let id = t.ide.open_file(&mut t.app, &main, None).unwrap();
+    t.pump();
+    let msgs = |t: &T| t.app.find::<ride::toolwins::MessagesWindow>(t.ide.messages.unwrap()).unwrap().entries.clone();
+    let run = |t: &mut T, key: KeyEvent| {
+        t.app.focus(id);
+        t.key(key);
+        let t0 = std::time::Instant::now();
+        while t.ide.job.is_some() {
+            assert!(t0.elapsed().as_secs() < 240, "cargo test не завершился");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            t.pump();
+        }
+        t.pump();
+    };
+    let summary = |t: &T| msgs(t).iter().rev().find(|e| e.text.starts_with("— Тесты:")).map(|e| e.text.clone()).unwrap_or_default();
+
+    // Курсор в упавшем тесте — запускается он один.
+    t.app.find_mut::<CodeWindow>(id).unwrap().goto(18, 9);
+    run(&mut t, kb::f(7));
+    let m = msgs(&t);
+    assert!(m.iter().any(|e| e.text == "— Запуск: тест tests::fails"), "{:?}", m);
+    // Итог — и всплывающим уведомлением (окно сообщений может быть закрыто).
+    let toast = t.app.toasts().last().cloned().expect("уведомление об итоге тестов");
+    assert_eq!((toast.level, toast.title.as_str()), (ToastLevel::Error, "Тесты"));
+    assert!(toast.text.contains("упало 1"), "{}", toast.text);
+    assert!(summary(&t).contains("с ошибками") && summary(&t).contains("прошло 0, упало 1, пропущено 0"), "{}", summary(&t));
+    let panic = m.iter().find(|e| e.text.contains("panicked at")).expect("строка паники");
+    assert_eq!(panic.kind, ride::toolwins::MsgKind::Error);
+    let (file, line, _) = panic.loc.clone().expect("место паники");
+    assert_eq!((file.replace('\\', "/").as_str(), line), ("src/main.rs", 18));
+    assert!(m.iter().any(|e| e.text == "test tests::fails ... FAILED" && e.kind == ride::toolwins::MsgKind::Error));
+    // F8 — к месту паники.
+    t.cmd(CM_NEXT_ERR);
+    let cur = Ide::current_window(&t.app).and_then(|w| t.app.find::<CodeWindow>(w)).map(|w| (w.path(), w.editor().fe.editor.cursor().line));
+    assert_eq!(cur, Some((main.clone(), 17)));
+
+    // Курсор в модуле вне функций — все тесты модуля.
+    t.app.find_mut::<CodeWindow>(id).unwrap().goto(10, 1);
+    run(&mut t, kb::f(7));
+    assert!(msgs(&t).iter().any(|e| e.text == "— Запуск: тесты модуля tests"), "{:?}", msgs(&t));
+    assert!(summary(&t).contains("прошло 1, упало 1"), "{}", summary(&t));
+
+    // Shift+F7 — тот же запуск ещё раз (курсор уже в другом месте).
+    t.app.find_mut::<CodeWindow>(id).unwrap().goto(1, 1);
+    run(&mut t, kb::shift_f(7));
+    assert!(msgs(&t).iter().any(|e| e.text == "— Запуск: тесты модуля tests"), "{:?}", msgs(&t));
+
+    // Исправили тест — все тесты проходят.
+    std::fs::write(&main, src.replace("double(2), 5", "double(2), 4")).unwrap();
+    t.ide.check_disk(&mut t.app, true);
+    t.cmd(CM_TEST);
+    let t0 = std::time::Instant::now();
+    while t.ide.job.is_some() {
+        assert!(t0.elapsed().as_secs() < 240);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        t.pump();
+    }
+    t.pump();
+    assert!(summary(&t).contains("успешно") && summary(&t).contains("прошло 2, упало 0"), "{}", summary(&t));
+    let _ = t.dir;
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Ctrl+P — перейти к файлу: набор фильтрует список (имя файла важнее
+/// пути), Enter открывает файл.
+#[test]
+fn goto_file_filters_by_typing() {
+    let mut t = T::new("gotofile");
+    t.app.put_event(Event::KeyDown(kb::ctrl('P')));
+    let cargo = t.dir.join("Cargo.toml");
+    let open = |t: &T| Ide::windows::<CodeWindow>(&t.app).iter().any(|&id| t.app.find::<CodeWindow>(id).unwrap().path() == cargo);
+    assert!(!open(&t), "Cargo.toml ещё не открыт");
+    for c in "carg".chars() {
+        t.app.put_event(Event::KeyDown(KeyEvent::new(Key::Char(c), Mods::NONE)));
+    }
+    t.app.put_event(Event::KeyDown(kb::ENTER));
+    t.pump();
+    let cur = Ide::current_window(&t.app).and_then(|id| t.app.find::<CodeWindow>(id)).map(|w| w.path());
+    assert_eq!(cur, Some(cargo.clone()));
+}
+
+/// Ctrl+B — точка останова: «◆» на полосе номеров, запись в файле проекта,
+/// сдвиг при вставке строк выше; повторное Ctrl+B и «Убрать точки» — снимают.
+#[test]
+fn breakpoints_toggle_persist_and_follow_edits() {
+    let mut t = T::new("breakpoints");
+    let main = t.dir.join("src").join("main.rs");
+    let id = t.ide.open_file(&mut t.app, &main, None).unwrap();
+    t.pump();
+    let bps = |t: &T| t.ide.project.as_ref().unwrap().breakpoints.clone();
+    let gutter = |t: &T| {
+        let w = t.app.find::<CodeWindow>(id).unwrap();
+        w.win.group.find::<ride::codeedit::Gutter>(w.gutter_id).unwrap().breaks.clone()
+    };
+    let at = |t: &mut T, line: usize| {
+        t.app.focus(id);
+        t.app.find_mut::<CodeWindow>(id).unwrap().goto(line, 1);
+        t.pump();
+    };
+    at(&mut t, 2);
+    t.key(kb::ctrl('B'));
+    assert_eq!(bps(&t), vec![("src/main.rs".to_string(), 2)]);
+    assert!(std::fs::read_to_string(t.ide.project.as_ref().unwrap().file()).unwrap().contains("src/main.rs:2"));
+    assert_eq!(gutter(&t), vec![1]);
+    assert!(t.screen().contains('♦'), "{}", t.screen());
+
+    // Две новые строки в начале файла — точка уезжает вниз вместе с кодом.
+    at(&mut t, 1);
+    t.keys(&[kb::ENTER, kb::ENTER]);
+    t.pump();
+    assert_eq!(bps(&t), vec![("src/main.rs".to_string(), 4)]);
+    assert_eq!(gutter(&t), vec![3]);
+
+    // Повторное Ctrl+B на той же строке — снимает.
+    at(&mut t, 4);
+    t.key(kb::ctrl('B'));
+    assert!(bps(&t).is_empty());
+    assert!(gutter(&t).is_empty());
+    assert!(!t.screen().contains('♦'));
+
+    // «Убрать точки останова» — все разом.
+    for line in [1, 3] {
+        at(&mut t, line);
+        t.key(kb::ctrl('B'));
+    }
+    assert_eq!(bps(&t).len(), 2);
+    t.cmd(CM_BREAKPOINTS_CLEAR);
+    assert!(bps(&t).is_empty());
+    assert!(!std::fs::read_to_string(t.ide.project.as_ref().unwrap().file()).unwrap().contains("breakpoints"));
+}
+
+/// Код → Найти в файлах и Заменить в файлах: открытый файл меняется в
+/// редакторе (с отменой), закрытый — на диске.
+#[test]
+fn find_and_replace_in_files() {
+    let mut t = T::new("replace");
+    let src = t.dir.join("src");
+    std::fs::write(src.join("a.rs"), "fn old_name() {}\nfn run() { old_name(); }\n").unwrap();
+    std::fs::write(src.join("b.rs"), "let old_name_x = 1;\nold_name\n").unwrap();
+    let a = t.ide.open_file(&mut t.app, &src.join("a.rs"), None).unwrap();
+    t.pump();
+    let said = |t: &T, what: &str| {
+        let m = t.app.find::<ride::toolwins::MessagesWindow>(t.ide.messages.unwrap()).unwrap();
+        m.entries.iter().any(|e| e.text.contains(what))
+    };
+    let chars = |t: &mut T, s: &str| {
+        for c in s.chars() {
+            t.app.put_event(Event::KeyDown(KeyEvent::new(Key::Char(c), Mods::NONE)));
+        }
+    };
+    t.app.put_event(Event::command_event(CM_FIND_FILES));
+    chars(&mut t, "old_name");
+    t.app.put_event(Event::KeyDown(kb::ENTER));
+    t.pump();
+    assert!(said(&t, "— Найдено: 4 в файлах: 2"), "{}", t.screen());
+
+    // Текст — из прошлого поиска; Tab — «Заменить на», «Заменить» и «Да» —
+    // командами: Enter на кнопке ставит команду в конец очереди, после «Да». (Регистр и «Целые слова» проверены в тестах textsearch.)
+    t.app.put_event(Event::command_event(CM_REPLACE_FILES));
+    t.app.put_event(Event::KeyDown(KeyEvent::new(Key::Tab, Mods::NONE)));
+    chars(&mut t, "new_name");
+    t.app.put_event(Event::command_event(cm::OK));
+    t.app.put_event(Event::command_event(cm::YES));
+    t.pump();
+    assert!(said(&t, "— Заменено: 4; файлов в редакторе: 1"), "{:?}", messages(&t));
+    let ed = t.app.find::<CodeWindow>(a).unwrap().editor();
+    assert_eq!(ed.fe.editor.text().trim_end(), "fn new_name() {}\nfn run() { new_name(); }");
+    assert!(ed.fe.editor.modified, "открытый файл — правка в редакторе, не на диске");
+    assert_eq!(std::fs::read_to_string(src.join("b.rs")).unwrap(), "let new_name_x = 1;\nnew_name\n");
+}
+
+/// Дерево проекта: Ins — новый модуль (объявлен в main.rs), Ctrl+R —
+/// переименование (объявление и окно следом), Del — удаление.
+#[test]
+fn tree_creates_renames_and_deletes_modules() {
+    let mut t = T::new("treeops");
+    let src = t.dir.join("src");
+    let main = src.join("main.rs");
+    let select = |t: &mut T, data: String| {
+        t.pump();
+        let pw = t.ide.project_win.unwrap();
+        t.app.focus(pw);
+        let w = t.app.find_mut::<ProjectWindow>(pw).unwrap();
+        let tid = w.tree_id;
+        let tree = w.win.group.find_mut::<TreeView>(tid).unwrap();
+        let mut all = Vec::new();
+        tree.for_each(|p, n| all.push((p.to_vec(), n.data.clone())));
+        let (path, _) = all.into_iter().find(|(_, d)| *d == data).unwrap_or_else(|| panic!("нет узла {data}"));
+        for k in 1..path.len() {
+            tree.expand(&path[..k]);
+        }
+        tree.select_path(&path);
+    };
+    let text = |t: &T, p: &std::path::Path| {
+        Ide::windows::<CodeWindow>(&t.app)
+            .into_iter()
+            .find_map(|id| t.app.find::<CodeWindow>(id).filter(|w| w.path() == p).map(|w| w.editor().fe.editor.text()))
+            .unwrap_or_else(|| std::fs::read_to_string(p).unwrap())
+    };
+    let type_name = |t: &mut T, s: &str| {
+        for c in s.chars() {
+            t.app.put_event(Event::KeyDown(KeyEvent::new(Key::Char(c), Mods::NONE)));
+        }
+        t.app.put_event(Event::KeyDown(kb::ENTER));
+    };
+
+    // Ins, Ctrl+R и Del дерево превращает в эти команды; команда ставится в
+    // конец очереди, поэтому тест подаёт её сам, а затем ответы диалогам.
+    select(&mut t, format!("dir:{}", src.display()));
+    t.app.put_event(Event::command_event(CM_TREE_NEW));
+    type_name(&mut t, "parser.rs");
+    t.pump();
+    assert!(src.join("parser.rs").is_file());
+    assert!(text(&t, &main).contains("mod parser;"), "{}", text(&t, &main));
+
+    select(&mut t, format!("file:{}", src.join("parser.rs").display()));
+    t.app.put_event(Event::command_event(CM_TREE_RENAME));
+    type_name(&mut t, "lexer.rs");
+    t.pump();
+    assert!(src.join("lexer.rs").is_file() && !src.join("parser.rs").exists());
+    let m = text(&t, &main);
+    assert!(m.contains("mod lexer;") && !m.contains("mod parser;"), "{m}");
+    let open =
+        |t: &T, p: &std::path::Path| Ide::windows::<CodeWindow>(&t.app).into_iter().any(|id| t.app.find::<CodeWindow>(id).unwrap().path() == p);
+    assert!(open(&t, &src.join("lexer.rs")), "окно следует за переименованием");
+
+    select(&mut t, format!("file:{}", src.join("lexer.rs").display()));
+    t.app.put_event(Event::command_event(CM_TREE_DELETE));
+    t.app.put_event(Event::command_event(cm::YES));
+    t.pump();
+    assert!(!src.join("lexer.rs").exists());
+    assert!(!text(&t, &main).contains("mod lexer;"));
+    assert!(!open(&t, &src.join("lexer.rs")));
+}
+
+/// Небольшой проект «программа на Rust» с IDE без LSP (для cargo).
+fn plain_project(name: &str, main_rs: &str, build: impl FnOnce(&mut ride::model::BuildOptions)) -> (T, PathBuf) {
+    let base = std::env::temp_dir().join(format!("ride_ui_{name}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let mut p = Project::create(&base, "demo").unwrap();
+    std::fs::write(p.dir.join("src").join("main.rs"), main_rs).unwrap();
+    build(&mut p.build);
+    p.save().unwrap();
+    let mut b = HeadlessBackend::new(120, 40);
+    b.esc_budget = 0;
+    let mut app = Program::new(Box::new(b), Some(menu_bar()), Some(status_line()));
+    let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+    ide.startup(&mut app, vec![p.file().display().to_string()]);
+    app.pump(&mut ide);
+    (T { app, ide, dir: p.dir.clone() }, base)
+}
+
+fn wait_job(t: &mut T) {
+    let t0 = std::time::Instant::now();
+    while t.ide.job.is_some() {
+        assert!(t0.elapsed().as_secs() < 240, "cargo не завершился");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        t.pump();
+    }
+    t.pump();
+}
+
+fn messages(t: &T) -> Vec<String> {
+    t.app.find::<ride::toolwins::MessagesWindow>(t.ide.messages.unwrap()).unwrap().entries.iter().map(|e| e.text.clone()).collect()
+}
+
+/// «Запуск в окне сообщений»: Ctrl+F9 — cargo run в фоне, вывод программы
+/// и паника с местом — в сообщениях.
+#[test]
+fn run_in_messages_shows_program_output() {
+    let src = "fn main() {\n    println!(\"привет из программы\");\n    let v: Vec<i32> = Vec::new();\n    println!(\"{}\", v[1]);\n}\n";
+    let (mut t, base) = plain_project("runmsg", src, |b| b.run_in_messages = true);
+    t.key(kb::ctrl_f(9));
+    wait_job(&mut t);
+    let m = messages(&t);
+    assert!(m.iter().any(|e| e.contains("привет из программы")), "{m:?}");
+    assert!(m.iter().any(|e| e.starts_with("— Запуск: с ошибками")), "{m:?}");
+    let msgs = t.app.find::<ride::toolwins::MessagesWindow>(t.ide.messages.unwrap()).unwrap();
+    let panic = msgs.entries.iter().find(|e| e.text.contains("panicked at")).expect("паника");
+    assert_eq!(panic.loc.as_ref().map(|l| l.1), Some(4));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Проект → Зависимости: добавить (cargo add) и удалить (cargo remove).
+/// Зависимость — локальная, без сети.
+#[test]
+fn dependencies_add_and_remove() {
+    let (mut t, base) = plain_project("deps", "fn main() {}\n", |_| {});
+    let dep = base.join("localdep");
+    std::fs::create_dir_all(dep.join("src")).unwrap();
+    std::fs::write(dep.join("Cargo.toml"), "[package]\nname = \"localdep\"\nversion = \"0.1.0\"\nedition = \"2021\"\n").unwrap();
+    std::fs::write(dep.join("src").join("lib.rs"), "").unwrap();
+    let cargo_toml = t.dir.join("Cargo.toml");
+
+    // «Добавить» (командой: Enter ставит её в конец очереди), затем пакет и
+    // флаги cargo add.
+    t.app.put_event(Event::command_event(CM_DEPENDENCIES));
+    t.app.put_event(Event::command_event(cm::YES));
+    for c in "--offline --path ../localdep".chars() {
+        t.app.put_event(Event::KeyDown(KeyEvent::new(Key::Char(c), Mods::NONE)));
+    }
+    t.app.put_event(Event::KeyDown(kb::ENTER));
+    t.pump();
+    wait_job(&mut t);
+    let toml = std::fs::read_to_string(&cargo_toml).unwrap();
+    assert!(toml.contains("localdep"), "{toml}\n{:?}", messages(&t));
+
+    // «Удалить» (выбрана первая строка — localdep) и подтверждение.
+    t.app.put_event(Event::command_event(CM_DEPENDENCIES));
+    t.app.put_event(Event::command_event(cm::NO));
+    t.app.put_event(Event::command_event(cm::YES));
+    t.pump();
+    wait_job(&mut t);
+    let toml = std::fs::read_to_string(&cargo_toml).unwrap();
+    assert!(!toml.contains("localdep"), "{toml}\n{:?}", messages(&t));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Ctrl+F10 — палитра команд: набор фильтрует команды меню, Enter выполняет.
+#[test]
+fn command_palette_runs_a_command() {
+    let mut t = T::new("palette");
+    t.app.put_event(Event::KeyDown(kb::ctrl_f(10)));
+    for c in "дерево".chars() {
+        t.app.put_event(Event::KeyDown(KeyEvent::new(Key::Char(c), Mods::NONE)));
+    }
+    t.app.put_event(Event::KeyDown(kb::ENTER));
+    t.pump();
+    assert_eq!(Ide::current_window(&t.app), t.ide.project_win, "выполнено «Проект → Дерево проекта»");
+    // В палитре — команды среды с клавишами (из меню).
+    let all = tvision::CommandPalette::collect(&t.app);
+    let goto = all.iter().find(|c| c.command == CM_GOTO_FILE).expect("Перейти к файлу");
+    assert_eq!(goto.key, "Ctrl+P");
+}

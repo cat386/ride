@@ -1,0 +1,711 @@
+//! Окна-инструменты среды: дерево проекта, сообщения сборки — и маленький «ретранслятор» сообщений.
+
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+
+use emojis_rs::{EMOJI_CROSS, EMOJI_FILE, EMOJI_FOLDER, EMOJI_INFO, EMOJI_RUST, EMOJI_WARNING};
+use tvision::*;
+
+use crate::cmds::*;
+use crate::model::{cargo_layout, Project};
+
+/// Палитра окон-инструментов.
+pub fn tool_palette() -> &'static [u8] {
+    tvision::color::palettes::CYAN_DIALOG
+}
+
+/// Часы в свободной правой части строки меню.
+pub(crate) struct MenuClock {
+    vs: ViewState,
+    menu_end: i32,
+    keyboard: RefCell<crate::keyboard_layout::KeyboardLayout>,
+}
+
+impl MenuClock {
+    const CLOCK_WIDTH: i32 = 9; // ЧЧ:ММ:СС и один пробел у края.
+    const LAYOUT_WIDTH: i32 = 5; // До трёх букв и два пробела.
+    const WIDTH: i32 = Self::CLOCK_WIDTH + Self::LAYOUT_WIDTH;
+
+    pub(crate) fn install(app: &mut Program) {
+        let Some(bar) = app.menu_bar_id.and_then(|id| app.find::<MenuBar>(id)) else { return };
+        let menu_end = bar.menu.bar_positions().last().map_or(0, |(x, width)| x + width);
+        let width = bar.vs.size.x;
+        let mut vs = ViewState::new(Rect::new(width - Self::WIDTH, 0, width, 1));
+        vs.grow_mode = gf::GROW_LO_X | gf::GROW_HI_X;
+        app.group.add(Self { vs, menu_end, keyboard: RefCell::new(crate::keyboard_layout::KeyboardLayout::new()) });
+    }
+}
+
+impl View for MenuClock {
+    tvision::impl_view_basics!();
+
+    fn palette(&self) -> &'static [u8] {
+        color::palettes::MENU_VIEW
+    }
+
+    fn draw(&self, dc: &mut DrawCtx) {
+        // На узком терминале приоритет у пунктов меню. Положение
+        // представления меняется вместе с правым краем экрана.
+        let clock_x = self.vs.origin.x + Self::LAYOUT_WIDTH;
+        if clock_x < self.menu_end {
+            return;
+        }
+        // Цикл tvision-rs перерисовывает экран и в простое, поэтому часы
+        // обновляются без отдельного таймера или фонового потока.
+        let now = platform::time::now();
+        let text = format!("{:02}:{:02}:{:02} ", now.hour, now.minute, now.second);
+        let attr = dc.color(1);
+        let mut row = DrawBuffer::new(Self::CLOCK_WIDTH as usize);
+        row.move_str(0, &text, attr);
+        dc.write_line(Self::LAYOUT_WIDTH, 0, Self::CLOCK_WIDTH, 1, &row);
+
+        if self.vs.origin.x >= self.menu_end {
+            let mut keyboard = self.keyboard.borrow_mut();
+            if let Some(label) = keyboard.label() {
+                let mut row = DrawBuffer::new(Self::LAYOUT_WIDTH as usize);
+                row.move_str(0, &format!("{label:>3}  "), attr);
+                dc.write_line(0, 0, Self::LAYOUT_WIDTH, 1, &row);
+            }
+        }
+    }
+}
+
+// ======================================================================
+// Ретранслятор
+// ======================================================================
+
+/// Невидимое представление: превращает широковещательное сообщение
+/// `cm::LIST_ITEM_SELECTED` от списка/дерева `watch` в команду `command`.
+///
+/// Списки сообщают о выборе соседям по окну, а не самому окну и не
+/// программе; ретранслятор, вставленный в то же окно, пересылает выбор
+/// дальше — до обработчика среды.
+pub struct Relay {
+    pub vs: ViewState,
+    pub watch: ViewId,
+    pub command: u16,
+}
+
+impl Relay {
+    pub fn new(watch: ViewId, command: u16) -> Self {
+        let mut vs = ViewState::new(Rect::new(0, 0, 0, 0));
+        vs.state &= !sf::VISIBLE;
+        Relay { vs, watch, command }
+    }
+}
+
+impl View for Relay {
+    tvision::impl_view_basics!();
+
+    fn draw(&self, _dc: &mut DrawCtx) {}
+
+    fn handle_event(&mut self, ev: &mut Event, ctx: &mut Ctx) {
+        if let Event::Broadcast(m) = ev {
+            if m.command == cm::LIST_ITEM_SELECTED && m.info == Info::Id(self.watch) {
+                ctx.post_command(self.command, Info::Id(self.watch));
+            }
+        }
+    }
+}
+
+/// Общие методы окон-инструментов (окно + группа).
+macro_rules! tool_window_view {
+    () => {
+        tvision::impl_group_basics!(win.group);
+
+        fn as_window(&self) -> Option<&Window> {
+            Some(&self.win)
+        }
+
+        fn draw(&self, dc: &mut DrawCtx) {
+            self.win.draw_window(dc);
+        }
+
+        fn palette(&self) -> &'static [u8] {
+            self.win.palette
+        }
+
+        fn set_state(&mut self, flag: u16, enable: bool) {
+            self.win.set_window_state(flag, enable);
+        }
+
+        fn valid(&mut self, command: u16, ctx: &mut Ctx) -> bool {
+            self.win.group.valid(command, ctx)
+        }
+
+        fn size_limits(&self, owner_size: Point) -> (Point, Point) {
+            (Point::new(16, 5), owner_size)
+        }
+    };
+}
+
+/// Если в окне `win` в фокусе представление `id` и нажат Enter — послать команду.
+pub fn enter_to_command(win: &Window, id: ViewId, ev: &mut Event, ctx: &mut Ctx, command: u16) {
+    if let Event::KeyDown(k) = ev {
+        if k.key == Key::Enter && k.mods == Mods::NONE && win.group.current_view().map(|v| v.vs().id) == Some(id) {
+            ctx.post_command(command, Info::Id(id));
+            ev.clear();
+        }
+    }
+}
+
+// ======================================================================
+// Дерево проекта
+// ======================================================================
+
+/// Дерево проекта: исходники пакета и участников workspace, Cargo.toml.
+/// Данные узла (`TreeNode::data`): `dir:<путь>`, `file:<путь>`.
+pub struct ProjectWindow {
+    pub win: Window,
+    pub tree_id: ViewId,
+}
+
+impl ProjectWindow {
+    pub fn new(bounds: Rect) -> Self {
+        let mut win = Window::new(bounds, "Проект", 0);
+        win.palette = tool_palette();
+        win.group.vs.help_ctx = HC_PROJECT;
+        let vsb = win.standard_scroll_bar(true);
+        let mut tree = TreeView::new(win.interior(), vec![TreeNode::new("(нет проекта)")], Some(vsb), None);
+        tree.vs.grow_mode = gf::GROW_HI_X | gf::GROW_HI_Y;
+        tree.vs.help_ctx = HC_PROJECT;
+        let tree_id = win.add(tree);
+        win.add(Relay::new(tree_id, CM_PROJ_OPEN));
+        ProjectWindow { win, tree_id }
+    }
+
+    /// Перестроить дерево (сохраняя раскрытые узлы и курсор, где возможно).
+    pub fn set_project(&mut self, p: Option<&Project>) {
+        let roots = match p {
+            None => vec![TreeNode::new("(нет проекта)").data("")],
+            Some(p) => {
+                let mut root = TreeNode::new(&p.name).icon('◘').expanded(true).data("project");
+                // Узлы пакета и участников workspace, затем файлы корня.
+                let layout = cargo_layout(&p.dir);
+                for n in crate_children(&p.dir) {
+                    root = root.child(n);
+                }
+                for m in &layout.members {
+                    // Имя пакета (путь к нему — в заголовке окна открытого файла).
+                    let mut node = TreeNode::new(&format!("{EMOJI_FOLDER} {}", m.name)).data(&format!("dir:{}", m.dir.display()));
+                    for n in crate_children(&m.dir) {
+                        node = node.child(n);
+                    }
+                    node = node.child(file_leaf("Cargo.toml", &m.dir.join("Cargo.toml")));
+                    root = root.child(node);
+                }
+                root.children.sort_by_key(|node| node.data.starts_with("file:"));
+                vec![root.child(file_leaf("Cargo.toml", &p.dir.join("Cargo.toml")))]
+            }
+        };
+        if let Some(t) = self.win.group.find_mut::<TreeView>(self.tree_id) {
+            // Запоминаем раскрытые узлы по тексту пути.
+            let mut open: Vec<Vec<usize>> = Vec::new();
+            t.for_each(|path, n| {
+                if n.expanded {
+                    open.push(Vec::from(path));
+                }
+            });
+            let open_texts: Vec<Vec<String>> = open.iter().map(|p| t.path_texts(p)).collect();
+            let cur = t.cursor_path().map(|p| t.path_texts(&p));
+            t.set_roots(roots);
+            let mut expand: Vec<Vec<usize>> = Vec::new();
+            t.for_each(|path, _| expand.push(Vec::from(path)));
+            for p in expand {
+                if open_texts.contains(&t.path_texts(&p)) {
+                    t.expand(&p);
+                }
+            }
+            if let Some(cur) = cur {
+                let mut all: Vec<Vec<usize>> = Vec::new();
+                t.for_each(|path, _| all.push(path.to_vec()));
+                if let Some(p) = all.into_iter().find(|p| t.path_texts(p) == cur) {
+                    t.select_path(&p);
+                }
+            }
+        }
+    }
+
+    /// Данные узла под курсором.
+    pub fn current_data(&self) -> Option<String> {
+        self.win.group.find::<TreeView>(self.tree_id).and_then(|t| t.current()).map(|n| n.data.clone())
+    }
+}
+
+/// Узел каталога с файлами `.rs` (рекурсивно, каталоги вперёд).
+/// Лист дерева — файл.
+fn file_leaf(name: &str, path: &Path) -> TreeNode {
+    let icon = if path.extension().is_some_and(|ext| ext == "rs") { EMOJI_RUST } else { EMOJI_FILE };
+    TreeNode::new(&format!("{icon} {name}")).data(&format!("file:{}", path.display()))
+}
+
+/// Содержимое пакета Cargo в каталоге `dir`: свёрнутые каталоги и `build.rs`.
+fn crate_children(dir: &Path) -> Vec<TreeNode> {
+    let mut v = Vec::new();
+    for sub in ["src", "tests", "examples", "benches"] {
+        let d = dir.join(sub);
+        if d.is_dir() {
+            v.push(dir_node(sub, &d));
+        }
+    }
+    if dir.join("build.rs").is_file() {
+        v.push(file_leaf("build.rs", &dir.join("build.rs")));
+    }
+    v
+}
+
+fn dir_node(name: &str, dir: &Path) -> TreeNode {
+    let mut node = TreeNode::new(&format!("{EMOJI_FOLDER} {name}")).data(&format!("dir:{}", dir.display()));
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    let mut files: Vec<PathBuf> = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                dirs.push(p);
+            } else if p.extension().map(|x| x == "rs").unwrap_or(false) {
+                files.push(p);
+            }
+        }
+    }
+    dirs.sort();
+    files.sort();
+    for d in dirs {
+        let n = d.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        node = node.child(dir_node(&n, &d));
+    }
+    for f in files {
+        let n = f.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        node = node.child(file_leaf(&n, &f));
+    }
+    node
+}
+
+impl View for ProjectWindow {
+    tool_window_view!();
+
+    fn handle_event(&mut self, ev: &mut Event, ctx: &mut Ctx) {
+        // Операции с файлами: Ins — создать, Ctrl+R — переименовать, Del
+        // (приходит и командой «Удалить выделенное») — удалить.
+        let op = match ev {
+            Event::KeyDown(k) if k.key == Key::Ins && k.mods == Mods::NONE => Some(CM_TREE_NEW),
+            Event::KeyDown(k) if *k == kb::ctrl('R') => Some(CM_TREE_RENAME),
+            Event::KeyDown(k) if k.key == Key::Del && k.mods == Mods::NONE => Some(CM_TREE_DELETE),
+            Event::Command(m) if m.command == cm::CLEAR => Some(CM_TREE_DELETE),
+            _ => None,
+        };
+        if let Some(c) = op {
+            ctx.post_command(c, Info::None);
+            ev.clear();
+            return;
+        }
+        self.win.handle_window_event(ev, ctx);
+    }
+}
+
+// ======================================================================
+// Сообщения
+// ======================================================================
+
+/// Вид сообщения.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MsgKind {
+    Info,
+    Error,
+    Warning,
+    Note,
+    /// Найденное место (поиск по файлам, ссылки): F8 ходит по нему, но
+    /// это не замечание компилятора и в счёт ошибок не входит.
+    Found,
+}
+
+/// Строка в окне сообщений.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MsgEntry {
+    pub text: String,
+    pub kind: MsgKind,
+    /// Место: файл (как напечатал cargo — относительно проекта), строка, столбец (с 1).
+    pub loc: Option<(String, usize, usize)>,
+}
+
+/// Итоги тестов за запуск: `cargo test` печатает строку «test result:» для
+/// каждого тестового бинарника (и doc-тестов) — их складываем.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TestCounts {
+    pub passed: u32,
+    pub failed: u32,
+    pub ignored: u32,
+    /// Была хотя бы одна строка итогов (иначе тесты не дошли до запуска).
+    pub seen: bool,
+}
+
+impl TestCounts {
+    pub fn add(&mut self, o: TestCounts) {
+        self.passed += o.passed;
+        self.failed += o.failed;
+        self.ignored += o.ignored;
+        self.seen |= o.seen;
+    }
+}
+
+/// «test result: FAILED. 3 passed; 1 failed; 2 ignored; 0 measured; …».
+pub fn test_result_counts(line: &str) -> Option<TestCounts> {
+    let rest = line.trim().strip_prefix("test result:")?;
+    let mut c = TestCounts { seen: true, ..TestCounts::default() };
+    for part in rest.split(['.', ';']) {
+        let mut w = part.split_whitespace();
+        let (Some(n), Some(what)) = (w.next(), w.next()) else { continue };
+        let Ok(n) = n.parse::<u32>() else { continue };
+        match what {
+            "passed" => c.passed = n,
+            "failed" => c.failed = n,
+            "ignored" => c.ignored = n,
+            _ => {}
+        }
+    }
+    Some(c)
+}
+
+/// Разбор строки cargo в формате `--message-format=short`:
+/// `src/main.rs:12:5: error[E0425]: cannot find value`.
+pub fn parse_cargo_line(line: &str) -> MsgEntry {
+    let t = line.trim_end();
+    let lower = t.trim_start().to_lowercase();
+    // Падение теста: «thread 'a::b' panicked at src/lib.rs:10:5:» (Rust 1.73+)
+    // или «… panicked at 'сообщение', src/lib.rs:10:5» — место с пробелами
+    // до пути общий разбор ниже не берёт.
+    if let Some(p) = t.find("panicked at ") {
+        let tail = t[p + "panicked at ".len()..].trim_end_matches(':');
+        let tail = tail.rsplit(", ").next().unwrap_or(tail);
+        let mut it = tail.rsplitn(3, ':');
+        if let (Some(col), Some(line_no), Some(file)) = (it.next(), it.next(), it.next()) {
+            if let (Ok(line_no), Ok(col)) = (line_no.parse::<usize>(), col.parse::<usize>()) {
+                if !file.is_empty() && !file.contains(' ') {
+                    return MsgEntry { text: t.to_string(), kind: MsgKind::Error, loc: Some((file.to_string(), line_no, col)) };
+                }
+            }
+        }
+    }
+    // «test a::b ... FAILED» — упавший тест (место — в строке «panicked at»).
+    if t.starts_with("test ") && t.ends_with(" ... FAILED") {
+        return MsgEntry { text: t.to_string(), kind: MsgKind::Error, loc: None };
+    }
+    let kind_of = |s: &str| {
+        let s = s.trim_start();
+        if s.starts_with("error") {
+            MsgKind::Error
+        } else if s.starts_with("warning") {
+            MsgKind::Warning
+        } else if s.starts_with("note") || s.starts_with("help") {
+            MsgKind::Note
+        } else {
+            MsgKind::Info
+        }
+    };
+    // Ищем «:строка:столбец:» — путь может содержать «C:\».
+    let b: Vec<char> = t.chars().collect();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == ':' {
+            let mut j = i + 1;
+            let ls = j;
+            while j < b.len() && b[j].is_ascii_digit() {
+                j += 1;
+            }
+            if j > ls && j < b.len() && b[j] == ':' {
+                let cs = j + 1;
+                let mut k = cs;
+                while k < b.len() && b[k].is_ascii_digit() {
+                    k += 1;
+                }
+                if k > cs && k < b.len() && b[k] == ':' {
+                    let file: String = b[..i].iter().collect();
+                    let line_no: usize = b[ls..j].iter().collect::<String>().parse().unwrap_or(1);
+                    let col: usize = b[cs..k].iter().collect::<String>().parse().unwrap_or(1);
+                    let rest: String = b[k + 1..].iter().collect();
+                    let file = file.trim().trim_start_matches("--> ").to_string();
+                    if !file.is_empty() && !file.contains(' ') {
+                        return MsgEntry { text: t.to_string(), kind: kind_of(&rest), loc: Some((file, line_no, col)) };
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    let kind = if lower.starts_with("error") {
+        MsgKind::Error
+    } else if lower.starts_with("warning") {
+        MsgKind::Warning
+    } else {
+        MsgKind::Info
+    };
+    MsgEntry { text: t.to_string(), kind, loc: None }
+}
+
+/// Окно сообщений: вывод cargo, найденное «поиском в файлах», события среды.
+/// Enter или двойной щелчок по строке с местом — открыть файл на этой строке.
+/// Верхняя координата Y области, куда встаёт панель над «Сообщениями».
+pub fn stack_above_messages(app: &Program) -> i32 {
+    let extent = app.desktop().group.vs.extent();
+    app.desktop()
+        .group
+        .children
+        .iter()
+        .find_map(|v| v.as_any().downcast_ref::<MessagesWindow>().map(|_| v.vs().origin.y))
+        .unwrap_or(extent.height() - ((extent.height() / 4).clamp(5, 9) - 2))
+}
+
+pub struct MessagesWindow {
+    pub win: Window,
+    pub list_id: ViewId,
+    pub entries: Vec<MsgEntry>,
+}
+
+impl MessagesWindow {
+    pub fn new(bounds: Rect) -> Self {
+        let mut win = Window::new(bounds, "Сообщения", 0);
+        win.palette = tool_palette();
+        win.group.vs.help_ctx = HC_MESSAGES;
+        let vsb = win.standard_scroll_bar(true);
+        let mut list = ListBox::new(win.interior(), 1, Some(vsb));
+        list.vs.grow_mode = gf::GROW_HI_X | gf::GROW_HI_Y;
+        list.vs.help_ctx = HC_MESSAGES;
+        let list_id = win.add(list);
+        win.add(Relay::new(list_id, CM_MSG_GOTO));
+        MessagesWindow { win, list_id, entries: Vec::new() }
+    }
+
+    fn list_mut(&mut self) -> Option<&mut ListBox> {
+        let id = self.list_id;
+        self.win.group.find_mut::<ListBox>(id)
+    }
+
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        if let Some(l) = self.list_mut() {
+            l.set_items(Vec::new());
+        }
+    }
+
+    /// Добавить строку (и показать её — список прокручивается вниз).
+    pub fn push(&mut self, e: MsgEntry) {
+        let shown = match e.kind {
+            MsgKind::Error => format!("{EMOJI_CROSS}  {}", e.text),
+            MsgKind::Warning => format!("{EMOJI_WARNING}  {}", e.text),
+            MsgKind::Note => format!("  {}", e.text),
+            MsgKind::Found => format!("›  {}", e.text),
+            MsgKind::Info => format!("{EMOJI_INFO}  {}", e.text),
+        };
+        self.entries.push(e);
+        let n = self.entries.len();
+        if let Some(l) = self.list_mut() {
+            let mut items = std::mem::take(&mut l.items);
+            items.push(shown);
+            let focused = l.focused;
+            let follow = focused + 2 >= n || n == 1;
+            l.items = items;
+            if follow {
+                l.focus_item(n - 1);
+            }
+        }
+    }
+
+    pub fn info(&mut self, text: &str) {
+        for line in text.lines() {
+            self.push(MsgEntry { text: line.to_string(), kind: MsgKind::Info, loc: None });
+        }
+    }
+
+    /// Номер строки под курсором.
+    pub fn focused(&self) -> usize {
+        self.win.group.find::<ListBox>(self.list_id).map(|l| l.focused).unwrap_or(0)
+    }
+
+    /// Поставить курсор на строку.
+    pub fn focus(&mut self, i: usize) {
+        if let Some(l) = self.list_mut() {
+            l.focus_item(i);
+        }
+    }
+
+    /// Следующая (или предыдущая) строка с местом, начиная от курсора.
+    pub fn next_location(&self, forward: bool) -> Option<usize> {
+        let n = self.entries.len();
+        if n == 0 {
+            return None;
+        }
+        let cur = self.focused();
+        let is_target = |e: &MsgEntry| e.loc.is_some() && matches!(e.kind, MsgKind::Error | MsgKind::Warning | MsgKind::Found);
+        if forward {
+            ((cur + 1)..n).chain(0..=cur).find(|&i| is_target(&self.entries[i]))
+        } else {
+            (0..cur).rev().chain((cur..n).rev()).find(|&i| is_target(&self.entries[i]))
+        }
+    }
+
+    /// Число ошибок и предупреждений.
+    pub fn counts(&self) -> (usize, usize) {
+        let e = self.entries.iter().filter(|m| m.kind == MsgKind::Error && m.loc.is_some()).count();
+        let w = self.entries.iter().filter(|m| m.kind == MsgKind::Warning && m.loc.is_some()).count();
+        (e, w)
+    }
+}
+
+impl View for MessagesWindow {
+    tool_window_view!();
+
+    fn handle_event(&mut self, ev: &mut Event, ctx: &mut Ctx) {
+        enter_to_command(&self.win, self.list_id, ev, ctx, CM_MSG_GOTO);
+        self.win.handle_window_event(ev, ctx);
+    }
+}
+
+// ======================================================================
+// Ошибки и предупреждения
+// ======================================================================
+
+/// Замечание компилятора или сервера LSP с местом в файле.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Problem {
+    pub kind: MsgKind,
+    /// Полный путь к файлу.
+    pub path: PathBuf,
+    /// Путь для показа (относительно проекта).
+    pub shown: String,
+    /// Строка и столбец (с 1).
+    pub line: usize,
+    pub col: usize,
+    pub text: String,
+    /// Откуда: «cargo» или «LSP».
+    pub source: &'static str,
+}
+
+/// Флажки фильтра окна ошибок.
+const PF_ERRORS: u32 = 1;
+const PF_WARNINGS: u32 = 2;
+
+/// Окно «Ошибки и предупреждения»: только замечания с местом — из
+/// последней сборки и от сервера LSP (для файла, о котором сервер уже
+/// прислал диагностику, она свежее сборки и заменяет её). Сначала
+/// ошибки, потом предупреждения; флажки сверху — что показывать.
+/// Enter или двойной щелчок — открыть файл на месте замечания.
+pub struct ProblemsWindow {
+    pub win: Window,
+    pub list_id: ViewId,
+    filter_id: ViewId,
+    filter: u32,
+    /// Все замечания (как передала среда).
+    pub all: Vec<Problem>,
+    /// Показанные строки — номера в `all`.
+    shown: Vec<usize>,
+}
+
+impl ProblemsWindow {
+    pub fn new(bounds: Rect) -> Self {
+        let mut win = Window::new(bounds, "Ошибки и предупреждения", 0);
+        win.palette = tool_palette();
+        win.group.vs.help_ctx = HC_PROBLEMS;
+        let r = win.interior();
+        // Список вставляется первым — он и получает фокус; Tab — к флажкам.
+        let vsb = win.standard_scroll_bar(true);
+        let mut list = ListBox::new(Rect::new(r.a.x, r.a.y + 1, r.b.x, r.b.y), 1, Some(vsb));
+        list.vs.grow_mode = gf::GROW_HI_X | gf::GROW_HI_Y;
+        list.vs.help_ctx = HC_PROBLEMS;
+        let list_id = win.add(list);
+        win.add(Relay::new(list_id, CM_PROB_GOTO));
+        let mut cb = CheckBoxes::check_boxes(Rect::new(r.a.x, r.a.y, r.b.x.min(r.a.x + 44), r.a.y + 1), &["~О~шибки", "~П~редупреждения"]);
+        cb.value = PF_ERRORS | PF_WARNINGS;
+        cb.vs.help_ctx = HC_PROBLEMS;
+        let filter_id = win.add(cb);
+        let mut w = ProblemsWindow { win, list_id, filter_id, filter: PF_ERRORS | PF_WARNINGS, all: Vec::new(), shown: Vec::new() };
+        w.refill();
+        w
+    }
+
+    /// Задать замечания (если они изменились).
+    pub fn set_problems(&mut self, mut v: Vec<Problem>) {
+        v.sort_by(|a, b| {
+            let rank = |k: MsgKind| if k == MsgKind::Error { 0 } else { 1 };
+            (rank(a.kind), &a.shown, a.line, a.col).cmp(&(rank(b.kind), &b.shown, b.line, b.col))
+        });
+        if v != self.all {
+            self.all = v;
+            self.refill();
+        }
+    }
+
+    /// Число ошибок и предупреждений (всех, без учёта фильтра).
+    pub fn counts(&self) -> (usize, usize) {
+        let e = self.all.iter().filter(|p| p.kind == MsgKind::Error).count();
+        (e, self.all.len() - e)
+    }
+
+    /// Показанные строки списка.
+    pub fn lines(&self) -> Vec<String> {
+        self.win.group.find::<ListBox>(self.list_id).map(|l| l.items.clone()).unwrap_or_default()
+    }
+
+    /// Замечание под курсором списка.
+    pub fn current(&self) -> Option<&Problem> {
+        let i = self.win.group.find::<ListBox>(self.list_id)?.focused;
+        self.all.get(*self.shown.get(i)?)
+    }
+
+    /// Задать фильтр (флажки «Ошибки», «Предупреждения» — биты 0 и 1).
+    pub fn set_filter(&mut self, f: u32) {
+        if let Some(c) = self.win.group.find_mut::<CheckBoxes>(self.filter_id) {
+            c.value = f;
+        }
+        self.filter = f;
+        self.refill();
+    }
+
+    /// Пересобрать список по фильтру (курсор остаётся на той же строке, если она есть).
+    fn refill(&mut self) {
+        let keep = self.current().cloned();
+        let want = |k: MsgKind| match k {
+            MsgKind::Error => self.filter & PF_ERRORS != 0,
+            _ => self.filter & PF_WARNINGS != 0,
+        };
+        self.shown = (0..self.all.len()).filter(|&i| want(self.all[i].kind)).collect();
+        let items: Vec<String> = if self.all.is_empty() {
+            vec!["  Ошибок и предупреждений нет".to_string()]
+        } else {
+            self.shown
+                .iter()
+                .map(|&i| {
+                    let p = &self.all[i];
+                    let icon = if p.kind == MsgKind::Error { '■' } else { '▲' };
+                    format!("{} {}:{}:{}  {}  [{}]", icon, p.shown, p.line, p.col, p.text, p.source)
+                })
+                .collect()
+        };
+        let pos = keep.and_then(|k| self.shown.iter().position(|&i| self.all[i] == k)).unwrap_or(0);
+        let (e, w) = self.counts();
+        self.win.title = format!("Ошибки и предупреждения: ■ {}  ▲ {}", e, w);
+        if let Some(l) = self.win.group.find_mut::<ListBox>(self.list_id) {
+            l.set_items(items);
+            l.focus_item(pos);
+        }
+    }
+}
+
+impl View for ProblemsWindow {
+    tool_window_view!();
+
+    fn handle_event(&mut self, ev: &mut Event, ctx: &mut Ctx) {
+        enter_to_command(&self.win, self.list_id, ev, ctx, CM_PROB_GOTO);
+        self.win.handle_window_event(ev, ctx);
+        let f = self.win.group.find::<CheckBoxes>(self.filter_id).map(|c| c.value).unwrap_or(self.filter);
+        if f != self.filter {
+            self.filter = f;
+            self.refill();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
+mod clock_tests;

@@ -1,0 +1,59 @@
+//! Полоса номеров строк с пометками ошибок и точек останова.
+
+use tvision::color::{is_bg256, is_fg256, with_fg256, with_fore};
+use tvision::*;
+
+use crate::toolwins::MsgKind;
+
+/// Полоса номеров строк слева от текста; помечает строки с ошибками.
+pub struct Gutter {
+    pub vs: ViewState,
+    pub top: usize,
+    pub count: usize,
+    pub cur: usize,
+    /// Пометки: (номер строки с 0, вид).
+    pub marks: Vec<(usize, MsgKind)>,
+    /// Точки останова (номера строк с 0) — «♦», важнее пометки ошибки.
+    pub breaks: Vec<usize>,
+}
+
+impl Gutter {
+    pub fn new(bounds: Rect) -> Self {
+        let mut vs = ViewState::new(bounds);
+        vs.grow_mode = gf::GROW_HI_Y;
+        Gutter { vs, top: 0, count: 1, cur: 0, marks: Vec::new(), breaks: Vec::new() }
+    }
+}
+
+impl View for Gutter {
+    tvision::impl_view_basics!();
+
+    fn draw(&self, dc: &mut DrawCtx) {
+        let base = dc.color(6);
+        let wide = is_bg256(base) || is_fg256(base);
+        let dim = if wide { with_fg256(base, 243) } else { with_fore(base, 8) };
+        let cur = if wide { with_fg256(base, 214) } else { with_fore(base, 14) };
+        let err = if wide { with_fg256(base, 167) } else { with_fore(base, 12) };
+        let warn = if wide { with_fg256(base, 214) } else { with_fore(base, 14) };
+        let w = self.vs.size.x.max(1) as usize;
+        for row in 0..self.vs.size.y {
+            let li = self.top + row as usize;
+            let mut b = DrawBuffer::new(w);
+            b.move_char(0, ' ', dim, w);
+            if li < self.count {
+                let s = format!("{:>width$}", li + 1, width = w.saturating_sub(2));
+                b.move_str(1, &s, if li == self.cur { cur } else { dim });
+                if self.breaks.contains(&li) {
+                    b.move_str(0, "♦", err);
+                } else if let Some((_, k)) = self.marks.iter().find(|(l, _)| *l == li) {
+                    match k {
+                        MsgKind::Error => b.move_str(0, "●", err),
+                        _ => b.move_str(0, "▲", warn),
+                    };
+                }
+            }
+            b.move_char(w - 1, '│', dim, 1);
+            dc.write_line(0, row, self.vs.size.x, 1, &b);
+        }
+    }
+}

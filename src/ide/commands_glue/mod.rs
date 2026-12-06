@@ -1,0 +1,31 @@
+//! Диспетчер команд меню и горячих клавиш.
+
+mod build;
+mod deps;
+mod editor;
+mod files;
+mod imports;
+mod project;
+mod search;
+mod tree;
+mod ui;
+
+use imports::*;
+
+impl Ide {
+    /// Обработать команду. `true` — команда наша.
+    pub(super) fn command(&mut self, app: &mut Program, c: u16, info: &Info) -> bool {
+        if self.git_command(app, c) {
+            return true;
+        }
+        if self.command_project(app, c, info)
+            || self.command_files(app, c, info)
+            || self.command_editor(app, c, info)
+            || self.command_build(app, c)
+            || self.command_ui(app, c)
+        {
+            return true;
+        }
+        false
+    }
+}

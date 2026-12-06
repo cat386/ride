@@ -1,0 +1,96 @@
+//! Состояние среды [`Ide`].
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use tvision::{HelpFile, ViewId};
+
+use crate::dialogs::Config;
+use crate::lsp::LspClient;
+use crate::model::Project;
+use crate::runner::Job;
+use crate::toolwins::{MsgEntry, MsgKind};
+
+use super::git_glue;
+use super::help::HELP_SOURCE;
+use super::lsp_glue::LspState;
+
+/// Обработчик среды.
+pub struct Ide {
+    pub(super) start_page: Option<ViewId>,
+    pub project: Option<Project>,
+    pub cfg: Config,
+    pub job: Option<Job>,
+    pub(super) git: git_glue::State,
+    pub help: Rc<HelpFile>,
+    /// Тестовый режим: не сохранять настройки, не запускать программу в терминале.
+    pub headless: bool,
+    pub project_win: Option<ViewId>,
+    pub messages: Option<ViewId>,
+    /// Окно «Ошибки и предупреждения».
+    pub problems: Option<ViewId>,
+    /// Замечания с местом из вывода последней сборки.
+    pub(super) build_diags: Vec<MsgEntry>,
+    /// Пора пересобрать список окна ошибок.
+    pub(super) problems_dirty: bool,
+    /// Пометки ошибок последней сборки по файлам.
+    pub(super) marks: HashMap<PathBuf, Vec<(usize, MsgKind)>>,
+    pub(super) win_no: i16,
+    pub(super) tree_dirty: bool,
+    /// Последняя ошибка (в тестовом режиме ошибки не показываются окном).
+    pub last_error: Option<String>,
+    /// Сервер LSP (rust-analyzer) открытого проекта.
+    pub lsp: Option<LspClient>,
+    /// Словарь проекта для дополнения без сервера: (когда собран, каталог, слова).
+    pub words_cache: Option<(std::time::Instant, PathBuf, std::collections::BTreeMap<String, i64>)>,
+    /// Сервер LSP для `.toml` (crates-lsp: версии и features зависимостей в Cargo.toml).
+    pub lsp_toml: Option<LspClient>,
+    pub lsp_state: LspState,
+    /// Когда открытые файлы последний раз сверялись с диском.
+    pub(super) disk_checked: Option<std::time::Instant>,
+    /// Последний запуск тестов (аргументы после `cargo test`, подпись) — для
+    /// «Повторить тесты».
+    pub(super) last_test: Option<(Vec<String>, String)>,
+    /// Итоги идущего запуска тестов (`None` — идёт не `cargo test`).
+    pub(super) test_counts: Option<crate::toolwins::TestCounts>,
+    /// Окно кода → (число строк, строка курсора) на прошлой проверке: по
+    /// изменению числа строк сдвигаются точки останова.
+    pub(super) bp_track: HashMap<ViewId, (usize, usize)>,
+    /// Последний запрос «Найти / Заменить в файлах».
+    pub(super) last_search: crate::textsearch::SearchOptions,
+}
+
+impl Ide {
+    pub fn new(cfg: Config, headless: bool) -> Self {
+        let help = HelpFile::parse(&HELP_SOURCE.replace("{{COMMAND_KEYS}}", &crate::ui_commands::help_keys()))
+            .unwrap_or_else(|_| HelpFile::parse(".topic Nocontext=0\nСправка недоступна.\n").unwrap());
+        Ide {
+            start_page: None,
+            project: None,
+            cfg,
+            job: None,
+            git: git_glue::State::default(),
+            help: Rc::new(help),
+            headless,
+            project_win: None,
+            messages: None,
+            problems: None,
+            build_diags: Vec::new(),
+            problems_dirty: true,
+            marks: HashMap::new(),
+            win_no: 0,
+            tree_dirty: false,
+            last_error: None,
+            lsp: None,
+            lsp_toml: None,
+            words_cache: None,
+            lsp_state: LspState::default(),
+            disk_checked: None,
+            last_test: None,
+            test_counts: None,
+            bp_track: HashMap::new(),
+            last_search: Default::default(),
+        }
+    }
+}

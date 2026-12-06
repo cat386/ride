@@ -1,0 +1,36 @@
+# Автопроверка: сборка, тесты, clippy и форматирование на Ubuntu, Windows
+# и macOS при каждом push и PR. tvision-rs берётся из git по ревизии из
+# Cargo.toml (Cargo.lock хранится в репозитории).
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Сборка
+        run: cargo build --locked --all-targets
+      - name: Тесты
+        run: cargo test --locked
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Форматирование
+        if: runner.os == 'Linux'
+        run: cargo fmt --check

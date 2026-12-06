@@ -1,0 +1,88 @@
+//! Команды редактора кода и LSP.
+
+use super::imports::*;
+
+impl Ide {
+    pub(in crate::ide::commands_glue) fn command_editor(&mut self, app: &mut Program, c: u16, info: &Info) -> bool {
+        match c {
+            CM_FIND_FILES => {
+                self.find_in_files(app);
+                true
+            }
+            CM_REPLACE_FILES => {
+                self.replace_in_files(app);
+                true
+            }
+            CM_GOTO_FILE => {
+                self.goto_file(app);
+                true
+            }
+            CM_SYMBOL_FILE => {
+                self.lsp_file_symbols(app);
+                true
+            }
+            CM_SYMBOL_PROJECT => {
+                self.lsp_project_symbols(app);
+                true
+            }
+            CM_RENAME => {
+                self.lsp_rename(app);
+                true
+            }
+            CM_SIGNATURE => {
+                self.lsp_signature(app);
+                true
+            }
+            CM_COMPLETE => {
+                let quiet = matches!(&info, Info::Str(s) if s == crate::codeedit::AUTO_COMPLETE);
+                let trigger = match info {
+                    Info::Str(s) if !quiet => s.chars().last(),
+                    _ => None,
+                };
+                self.lsp_complete(app, trigger, quiet);
+                true
+            }
+            CM_GOTO_DEF => {
+                self.lsp_goto_def(app);
+                true
+            }
+            CM_FIND_REFS => {
+                self.lsp_find_refs(app);
+                true
+            }
+            CM_NAV_BACK => {
+                self.nav_back(app);
+                true
+            }
+            CM_DIAGNOSTICS => {
+                self.list_diagnostics(app);
+                true
+            }
+            CM_CODE_ACTIONS => {
+                self.lsp_code_actions(app);
+                true
+            }
+            CM_LSP_RESTART => {
+                self.lsp_restart(app);
+                true
+            }
+            CM_NEXT_ERR => {
+                self.next_error(app, true);
+                true
+            }
+            CM_PREV_ERR => {
+                self.next_error(app, false);
+                true
+            }
+            CM_MSG_GOTO => {
+                let i = match info {
+                    Info::Int(n) => *n as usize,
+                    _ => self.messages.and_then(|id| app.find::<MessagesWindow>(id)).map(|m| m.focused()).unwrap_or(0),
+                };
+                self.goto_message(app, i);
+                true
+            }
+            _ => false,
+        }
+    }
+}

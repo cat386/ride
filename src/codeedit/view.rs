@@ -8,6 +8,7 @@ use tvision::*;
 use crate::cmds::*;
 use crate::highlight::{highlight_line, Class, Lang, State};
 
+use super::pairs::find_pair;
 use super::{class_attr, with_bg_of, CodeEditor, COMPLETION_ROWS};
 
 impl View for CodeEditor {
@@ -50,6 +51,11 @@ impl View for CodeEditor {
         let hl_line = active && self.hl_line;
         // Экранный столбец курсора (с учётом табуляций и широких символов).
         let cur_x = if active && self.hl_col { Some(ed.col_to_x(cur.line, cur.col)) } else { None };
+        // Парная скобка или кавычка у курсора — обе подсвечиваются своим
+        // цветом поверх всего остального (строки курсора, выделения,
+        // диагностики), только в активном редакторе.
+        let pair = if active { find_pair(|i| ed.line(i), n, self.lang, cur) } else { None };
+        let pair_attr = if wide { attr256(231, 28) } else { attr(15, 2) };
         let top = ed.delta.y.max(0) as usize;
         let dx = ed.delta.x.max(0) as usize;
         // Состояние разбора на первой видимой строке.
@@ -104,6 +110,9 @@ impl View for CodeEditor {
                             Some(false) => attr = warn_bg(attr),
                             None => attr = shade(attr, x, cw),
                         }
+                    }
+                    if pair.is_some_and(|(a, bb)| a == Pos::new(li, ci) || bb == Pos::new(li, ci)) {
+                        attr = pair_attr;
                     }
                     let vis_a = x.max(dx);
                     let vis_b = (x + cw).min(dx + w);

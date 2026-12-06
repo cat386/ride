@@ -232,6 +232,36 @@ fn cursor_line_and_column_highlight() {
     assert_eq!(at(&t, xa + 4, ya), at(&t, xa + 3, ya));
 }
 
+/// Курсор у скобки — обе скобки пары другим цветом; курсор не у скобки —
+/// подсветки нет. Выделение текста при этом не появляется.
+#[test]
+fn matching_bracket_highlight() {
+    let mut t = T::new("pair");
+    let f = t.dir.join("src").join("pair.rs");
+    std::fs::write(
+        &f,
+        "fn f(a: u8) {}
+let zz = 1;
+",
+    )
+    .unwrap();
+    // Курсор перед `(` (строка 1, столбец 5).
+    let id = t.ide.open_file(&mut t.app, &f, Some((1, 5))).unwrap();
+    t.pump();
+    let text = t.screen();
+    let y = text.lines().position(|r| r.contains("fn f(a: u8)")).unwrap();
+    let x = text.lines().nth(y).unwrap().chars().collect::<Vec<_>>().windows(4).position(|w| w.iter().collect::<String>() == "fn f").unwrap();
+    let at = |t: &T, dx: usize| t.app.screen().get(x + dx, y).attr;
+    let (open, close, inner) = (4, 10, 7);
+    assert_eq!(at(&t, open), at(&t, close), "обе скобки пары — одним цветом");
+    assert_ne!(at(&t, open), at(&t, inner), "скобки выделяются среди текста");
+    assert!(t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor.selection().is_none());
+    let paired = at(&t, close);
+    // Курсор на второй строке, не у скобки — `)` обычного цвета.
+    t.key(kb::key(Key::Down));
+    assert_ne!(at(&t, close), paired);
+}
+
 #[test]
 fn rustfmt_on_save() {
     if std::process::Command::new("rustfmt").arg("--version").output().is_err() {

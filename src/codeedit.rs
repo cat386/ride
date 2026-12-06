@@ -16,6 +16,7 @@ mod completion;
 mod editor;
 mod gutter;
 mod menu;
+mod pairs;
 mod view;
 mod window;
 

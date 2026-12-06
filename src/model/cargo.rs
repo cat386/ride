@@ -138,8 +138,6 @@ pub(super) fn wildcard(pat: &str, name: &str) -> bool {
     i == p.len()
 }
 
-/// Имя пакета из текста `Cargo.toml`: `name = "…"` в разделе `[package]`.
-/// `None` — раздела нет (например, только `[workspace]`) или имя не строкой.
 /// Зависимость из `Cargo.toml`: имя, что указано (версия, путь, git,
 /// features) и раздел (`dev` — `[dev-dependencies]`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -189,6 +187,8 @@ pub fn cargo_dependencies(toml: &str) -> Result<Vec<CargoDep>, String> {
     Ok(out)
 }
 
+/// Имя пакета из текста `Cargo.toml`: `name = "…"` в разделе `[package]`.
+/// `None` — раздела нет (например, только `[workspace]`) или имя не строкой.
 pub fn cargo_package_name(toml: &str) -> Option<String> {
     let mut in_package = false;
     for line in toml.lines() {

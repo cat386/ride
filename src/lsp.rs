@@ -8,9 +8,13 @@
 //!
 //! Что поддержано: синхронизация документов (`didOpen` / `didChange`
 //! целиком / `didSave` / `didClose`), диагностика (`publishDiagnostics`),
-//! дополнение (`textDocument/completion`), переход к определению
-//! (`textDocument/definition`), поиск ссылок (`textDocument/references`),
-//! ход индексации (`$/progress`).
+//! дополнение (`completion`, `completionItem/resolve`), переход к
+//! определению (`definition`), поиск ссылок (`references`), всплывающие
+//! подсказки (`hover`), подсказки в тексте (`inlayHint`), быстрые
+//! исправления (`codeAction`), переименование (`rename`), символы файла и
+//! проекта (`documentSymbol`, `workspace/symbol`), подсказка сигнатуры
+//! (`signatureHelp`), настройки (`workspace/configuration`) и ход
+//! индексации (`$/progress`).
 //!
 //! Позиции: LSP считает столбцы в единицах UTF-16, редактор — в символах.
 //! Клиент предлагает серверу UTF-32 (= символы; rust-analyzer умеет) и

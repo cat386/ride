@@ -442,8 +442,6 @@ pub fn parse_cargo_line(line: &str) -> MsgEntry {
     MsgEntry { text: t.to_string(), kind, loc: None }
 }
 
-/// Окно сообщений: вывод cargo, найденное «поиском в файлах», события среды.
-/// Enter или двойной щелчок по строке с местом — открыть файл на этой строке.
 /// Верхняя координата Y области, куда встаёт панель над «Сообщениями».
 pub fn stack_above_messages(app: &Program) -> i32 {
     let extent = app.desktop().group.vs.extent();
@@ -455,6 +453,8 @@ pub fn stack_above_messages(app: &Program) -> i32 {
         .unwrap_or(extent.height() - ((extent.height() / 4).clamp(5, 9) - 2))
 }
 
+/// Окно сообщений: вывод cargo, найденное «поиском в файлах», события среды.
+/// Enter или двойной щелчок по строке с местом — открыть файл на этой строке.
 pub struct MessagesWindow {
     pub win: Window,
     pub list_id: ViewId,

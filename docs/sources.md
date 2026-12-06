@@ -73,12 +73,12 @@
   - `Panel` — Панель Git: окно, список изменений, снимок, фильтр.
   - `change_code` — Две колонки porcelain, как в `git status -sb` (для `??` — отдельная запись).
   - `conflict_marker_line` — Первая строка с конфликтным маркером (1-based), если файл текстовый.
-  - `show_diff` — Terminal здесь служит просмотрщиком.
+  - `show_diff` — Показать текст `git diff` в окне только для чтения.
   - `compare_dialog` — Диалог сравнения версий файла: было слева, стало справа (`DiffView`), в заголовке — сколько строк добавлено, удалено и изменено.
-  - `show_compare` — Показать сравнение версий файла (см.
+  - `show_compare` — Показать сравнение версий файла (см. `compare_dialog`).
   - `HunkPick` — Выбор в списке блоков patch: закрыть, посмотреть, применить.
   - `pick_hunk` — Выбор блока diff: просмотр, подготовка или снятие с индекса, закрытие.
-  - `CloneBranch` — Прямой режим запускает clone сразу, даже когда имя ветки задано вручную.
+  - `CloneBranch` — Ветка для клонирования: указана сразу (`Direct`, `None` — ветка по умолчанию) или выбирается из списка, запрошенного у сервера (`List`).
   - `CloneRequest` — Что клонировать: адрес, каталог, ветка.
   - `clone_dialog` — Диалог «Клонировать репозиторий».
 - **[`highlight.rs`](../src/highlight.rs)** — Подсветка синтаксиса: Rust, TOML, YAML и JSON.
@@ -105,7 +105,7 @@
   - `parse` — Разбор текста JSON.
 - **[`keyboard_layout.rs`](../src/keyboard_layout.rs)** — Индикатор текущего источника ввода. Данные читаются только у локальной ОС.
   - `KeyboardLayout` — Индикатор раскладки: подпись текущего языка ввода, опрос системы с паузой.
-- **[`lib.rs`](../src/lib.rs)** — # RIDE
+- **[`lib.rs`](../src/lib.rs)** — RIDE — консольная IDE для Rust на tvision-rs: редактор кода с подсветкой и LSP, сборка, запуск, тесты и отладка через cargo, Git, поиск по проекту.
 - **[`lsp.rs`](../src/lsp.rs)** — Клиент Language Server Protocol (rust-analyzer для `.rs`, crates-lsp для `Cargo.toml`).
 - **[`main.rs`](../src/main.rs)** — RIDE — запуск среды.
 - **[`model.rs`](../src/model.rs)** — Модель проекта RIDE.
@@ -152,8 +152,8 @@
   - `TestCounts` — Итоги тестов за запуск: `cargo test` печатает строку «test result:» для каждого тестового бинарника (и doc-тестов) — их складываем.
   - `test_result_counts` — «test result: FAILED. 3 passed; 1 failed; 2 ignored; 0 measured; …».
   - `parse_cargo_line` — Разбор строки cargo в формате `--message-format=short`: `src/main.rs:12:5: error[E0425]: cannot find value`.
-  - `stack_above_messages` — Окно сообщений: вывод cargo, найденное «поиском в файлах», события среды.
-  - `MessagesWindow` — Окно «Сообщения»: строки вывода и переход к месту.
+  - `stack_above_messages` — Верхняя координата Y области, куда встаёт панель над «Сообщениями».
+  - `MessagesWindow` — Окно сообщений: вывод cargo, найденное «поиском в файлах», события среды.
   - `Problem` — Замечание компилятора или сервера LSP с местом в файле.
   - `ProblemsWindow` — Окно «Ошибки и предупреждения»: только замечания с местом — из последней сборки и от сервера LSP (для файла, о котором сервер уже прислал диагностику, она свежее сборки и заменяет её).
 - **[`ui_commands.rs`](../src/ui_commands.rs)** — Общие подписи и сочетания клавиш меню, контекста и справки.
@@ -284,7 +284,7 @@
 
 ## `src/ide/build_glue/`
 
-Сборка, запуск, тесты и отладка через cargo: задания, пометки ошибок, окно «Проблемы», точки останова.
+Сборка, запуск, тесты и отладка через cargo: задания, пометки ошибок, окно «Ошибки и предупреждения», точки останова.
 
 - **[`breakpoints.rs`](../src/ide/build_glue/breakpoints.rs)** — Точки останова: Ctrl+B на строке, «♦» на полосе номеров, хранение в файле проекта, сдвиг при вставке и удалении строк, передача отладчику.
 - **[`imports.rs`](../src/ide/build_glue/imports.rs)** — Общие `use` для модулей `build_glue`.
@@ -456,9 +456,9 @@ Git в среде: меню Git, панель изменений, клониро
   - `CrateDir` — Пакет (крейт) Cargo: имя и каталог.
   - `CargoLayout` — Состав каталога Cargo: есть ли свой пакет (`[package]`) и участники workspace (`[workspace] members`, без `exclude`).
   - `cargo_layout` — Прочитать `dir/Cargo.toml`: свой пакет и участники workspace.
-  - `CargoDep` — Имя пакета из текста `Cargo.toml`: `name = "…"` в разделе `[package]`.
+  - `CargoDep` — Зависимость из `Cargo.toml`: имя, что указано (версия, путь, git, features) и раздел (`dev` — `[dev-dependencies]`).
   - `cargo_dependencies` — Зависимости из `[dependencies]` и `[dev-dependencies]` (по алфавиту в каждом разделе).
-  - `cargo_package_name` — Имя пакета из Cargo.toml построчным разбором (терпит неполный TOML).
+  - `cargo_package_name` — Имя пакета из текста `Cargo.toml`: `name = "…"` в разделе `[package]`.
 - **[`project.rs`](../src/model/project.rs)** — Проект RIDE: каталог с `Cargo.toml` и состояние среды в `.ride/project.yaml` (открытые файлы, параметры сборки, точки останова).
   - `Project` — Проект RIDE.
   - `normalize` — Убрать из пути `.` и `..` без обращения к диску (каталога проекта ещё нет, и ОС не раскрыла бы `..` через него).
@@ -559,11 +559,6 @@ Git в среде: меню Git, панель изменений, клониро
 - [`imports.rs`](../src/ide/windows_glue/imports.rs)
 - [`git.rs`](../tests/git.rs)
 
-Описание в коде расходится с кодом:
-
-- [`codeedit.rs`](../src/codeedit.rs) — «Своя здесь только отрисовка» — устарело: в модуле ещё список дополнения, автозакрытие скобок, форматирование, подчёркивание диагностик и подсказки в тексте.
-- [`lsp.rs`](../src/lsp.rs) — Список «Что поддержано» неполон: клиент умеет ещё всплывающие подсказки, подсказки в тексте, быстрые исправления, переименование, символы файла и проекта, сигнатуры.
-
 Типы и функции без комментария `///`:
 
 - [`debug.rs`](../src/debug.rs): `DebuggerKind`
@@ -590,7 +585,6 @@ Git в среде: меню Git, панель изменений, клониро
 - [`git_ui.rs`](../src/git_ui.rs): `clone_dialog`
 - [`keyboard_layout.rs`](../src/keyboard_layout.rs): `KeyboardLayout`
 - [`start_page.rs`](../src/start_page.rs): `StartPage`
-- [`toolwins.rs`](../src/toolwins.rs): `MessagesWindow`
 - [`ui_commands.rs`](../src/ui_commands.rs): `CommandSpec`
 - [`ui_commands.rs`](../src/ui_commands.rs): `commands`
 - [`ui_commands.rs`](../src/ui_commands.rs): `spec`
@@ -600,4 +594,3 @@ Git в среде: меню Git, панель изменений, клониро
 - [`pages.rs`](../src/dialogs/pages.rs): `PagedDialog`
 - [`hunks.rs`](../src/git/hunks.rs): `Hunk`
 - [`mod.rs`](../src/ide/lsp_glue/mod.rs): `HoverKey`
-- [`cargo.rs`](../src/model/cargo.rs): `cargo_package_name`

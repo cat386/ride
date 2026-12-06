@@ -242,8 +242,8 @@ fn button(window: &mut Window, title: &str, command: u16) -> ViewId {
     window.add(Button::new(Rect::default(), title, command, bf::NORMAL))
 }
 
-/// Terminal здесь служит просмотрщиком. Он даёт прокрутку длинных строк
-/// и не меняет содержимое рабочего дерева при просмотре.
+/// Показать текст `git diff` в окне только для чтения. Просмотрщиком служит
+/// Terminal: он даёт прокрутку длинных строк и не меняет рабочее дерево.
 pub fn show_diff(app: &mut Program, title: &str, text: &str) {
     let area = app.desktop().group.vs.extent();
     let mut dialog = Dialog::centered((area.width() - 2).clamp(20, 140), (area.height() - 2).max(8), title);
@@ -338,8 +338,10 @@ pub fn pick_hunk(app: &mut Program, path: &std::path::Path, hunks: &[Hunk], unst
     }
 }
 
-/// Прямой режим запускает clone сразу, даже когда имя ветки задано вручную.
-/// Запрос списка может потребовать отдельной авторизации на сервере.
+/// Ветка для клонирования: указана сразу (`Direct`, `None` — ветка по
+/// умолчанию) или выбирается из списка, запрошенного у сервера (`List`).
+/// Прямой режим запускает clone сразу, даже когда имя ветки задано вручную;
+/// запрос списка может потребовать отдельной авторизации на сервере.
 #[derive(Debug, PartialEq, Eq)]
 pub enum CloneBranch {
     Direct(Option<String>),

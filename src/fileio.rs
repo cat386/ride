@@ -20,6 +20,16 @@ impl Drop for TempFile {
     }
 }
 
+/// Запись каталога — подкаталог? Тип берётся из самой записи (на Windows он
+/// приходит вместе со списком, без отдельного обращения к диску на каждый
+/// файл); символическая ссылка проверяется по цели, как `Path::is_dir`.
+pub(crate) fn entry_is_dir(entry: &fs::DirEntry) -> bool {
+    match entry.file_type() {
+        Ok(t) if !t.is_symlink() => t.is_dir(),
+        _ => entry.path().is_dir(),
+    }
+}
+
 /// Записать файл атомарно: во временный файл рядом, затем переименование
 /// поверх старого. Запись через символическую ссылку меняет файл, на который
 /// она указывает.
@@ -95,17 +105,17 @@ impl<'a> FileWalk<'a> {
             return;
         }
         let Ok(rd) = fs::read_dir(dir) else { return };
-        let mut v: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+        let mut v: Vec<(PathBuf, bool)> = rd.flatten().map(|e| (e.path(), entry_is_dir(&e))).collect();
         if self.sorted {
             v.sort();
         }
-        for p in v {
+        for (p, is_dir) in v {
             if out.len() >= self.max_files {
                 return;
             }
             let name = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             let hidden = name.starts_with('.');
-            if p.is_dir() {
+            if is_dir {
                 if !(self.skip_hidden_dirs && hidden) && !self.skip_dirs.contains(&name.as_str()) {
                     self.walk(&p, out, depth + 1);
                 }

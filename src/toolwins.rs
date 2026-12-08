@@ -327,7 +327,7 @@ fn dir_node(name: &str, dir: &Path) -> TreeNode {
     if let Ok(rd) = std::fs::read_dir(dir) {
         for e in rd.flatten() {
             let p = e.path();
-            if p.is_dir() {
+            if crate::fileio::entry_is_dir(&e) {
                 dirs.push(p);
             } else if p.extension().map(|x| x == "rs").unwrap_or(false) {
                 files.push(p);

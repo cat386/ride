@@ -65,6 +65,9 @@ pub struct CodeEditor {
     /// Отпечаток файла на диске, с которым совпадает текст редактора
     /// (`None` — файла нет). Среда сверяет его с диском в простое.
     pub disk: Option<DiskStamp>,
+    /// Состояния подсветки на начало строк — чтобы отрисовка не разбирала
+    /// файл с первой строки каждый кадр.
+    pub(super) hl_cache: std::cell::RefCell<super::hlcache::HlCache>,
 }
 
 /// Отпечаток файла на диске: время изменения и размер.
@@ -127,6 +130,7 @@ impl CodeEditor {
             fmt_cmd: None,
             fmt_error: None,
             disk: disk_stamp(path),
+            hl_cache: Default::default(),
         }
     }
 

@@ -15,6 +15,7 @@ use crate::highlight::Class;
 mod completion;
 mod editor;
 mod gutter;
+mod hlcache;
 mod menu;
 mod pairs;
 mod view;

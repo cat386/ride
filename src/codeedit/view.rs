@@ -11,6 +11,10 @@ use crate::highlight::{highlight_line, Class, Lang, State};
 use super::pairs::find_pair;
 use super::{class_attr, with_bg_of, CodeEditor, COMPLETION_ROWS};
 
+/// Сколько строк выше экрана разбирается напрямую, без кэша подсветки:
+/// столько же примерно стоит сверка кэша с текстом (`Editor::text`).
+const DIRECT_LINES: usize = 1000;
+
 impl View for CodeEditor {
     fn vs(&self) -> &ViewState {
         &self.fe.editor.vs
@@ -51,21 +55,49 @@ impl View for CodeEditor {
         let hl_line = active && self.hl_line;
         // Экранный столбец курсора (с учётом табуляций и широких символов).
         let cur_x = if active && self.hl_col { Some(ed.col_to_x(cur.line, cur.col)) } else { None };
-        // Парная скобка или кавычка у курсора — обе подсвечиваются своим
-        // цветом поверх всего остального (строки курсора, выделения,
-        // диагностики), только в активном редакторе.
-        let pair = if active { find_pair(|i| ed.line(i), n, self.lang, cur) } else { None };
-        let pair_attr = if wide { attr256(231, 28) } else { attr(15, 2) };
         let top = ed.delta.y.max(0) as usize;
         let dx = ed.delta.x.max(0) as usize;
-        // Состояние разбора на первой видимой строке.
+        // Состояние разбора на первой видимой строке. Немного строк выше
+        // экрана — прямой разбор (он не дороже сверки кэша с текстом), много —
+        // кэш: он сверяется с текстом и разбирает только строки после первой
+        // изменённой.
         let mut state = State::Normal;
+        let mut synced = false;
         if self.lang != Lang::Plain {
-            for li in 0..top.min(n) {
-                let l: Vec<char> = ed.line(li).chars().collect();
-                highlight_line(&l, &mut state, self.lang);
+            let above = top.min(n);
+            if above <= DIRECT_LINES {
+                for li in 0..above {
+                    let l: Vec<char> = ed.line(li).chars().collect();
+                    highlight_line(&l, &mut state, self.lang);
+                }
+            } else {
+                let mut cache = self.hl_cache.borrow_mut();
+                cache.sync(ed.text(), self.lang);
+                synced = true;
+                state = cache.state_at(above);
             }
         }
+        // Парная скобка или кавычка у курсора — обе подсвечиваются своим
+        // цветом поверх всего остального (строки курсора, выделения,
+        // диагностики), только в активном редакторе. Состояния на начало
+        // строк для поиска — тем же способом, что и для экрана; кэш
+        // сверяется с текстом, только если рядом с курсором есть что искать.
+        let pair = if !active {
+            None
+        } else if cur.line <= DIRECT_LINES {
+            find_pair(|i| ed.line(i), n, self.lang, cur, None)
+        } else {
+            let mut cache = self.hl_cache.borrow_mut();
+            let mut start = |i| {
+                if !synced {
+                    cache.sync(ed.text(), self.lang);
+                    synced = true;
+                }
+                cache.state_at(i)
+            };
+            find_pair(|i| ed.line(i), n, self.lang, cur, Some(&mut start))
+        };
+        let pair_attr = if wide { attr256(231, 28) } else { attr(15, 2) };
         for row in 0..size.y {
             let mut b = DrawBuffer::new(w);
             let li = top + row as usize;

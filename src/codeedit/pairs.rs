@@ -3,13 +3,17 @@
 //! Код от строк и комментариев отличается по разбору подсветки синтаксиса
 //! ([`highlight_line`]): скобки внутри `"("` и `// (` пару не ищут, а
 //! границы строкового или символьного литерала — это края отрезка `Class::Str`.
+//!
+//! Поиск идёт при каждой отрисовке, поэтому строки разбираются по требованию,
+//! от курсора наружу, каждая — один раз. Состояние разбора на начало строки
+//! (внутри ли она строки или комментария) даёт кэш подсветки, а без него
+//! строки разбираются подряд с начала файла.
 
 use tvision::widgets::editor::Pos;
 
 use crate::highlight::{highlight_line, Class, Lang, State};
 
-/// Дальше этого числа строк от курсора пара не ищется: поиск идёт при каждой
-/// отрисовке.
+/// Дальше этого числа строк от курсора пара не ищется.
 pub(super) const PAIR_LINES: usize = 5000;
 
 /// Строка текста с классами символов и состоянием разбора в её конце.
@@ -19,21 +23,99 @@ struct Line {
     end: State,
 }
 
-/// Строки `lo..hi` с разбором подсветки. Состояние на `lo` считается от
-/// начала файла: иначе нельзя понять, не внутри ли строки или комментария.
-fn parse(line: &impl Fn(usize) -> String, lo: usize, hi: usize, lang: Lang) -> Vec<Line> {
-    let mut state = State::Normal;
-    for i in 0..lo {
-        let chars: Vec<char> = line(i).chars().collect();
-        highlight_line(&chars, &mut state, lang);
+/// Строки окна поиска `lo..hi`, разобранные по требованию.
+struct Lines<'a, 's> {
+    line: &'a dyn Fn(usize) -> String,
+    /// Состояние на начало строки из кэша; `None` — разбор подряд с начала.
+    start: Option<&'s mut dyn FnMut(usize) -> State>,
+    lang: Lang,
+    lo: usize,
+    hi: usize,
+    parsed: Vec<Option<Line>>,
+}
+
+impl Lines<'_, '_> {
+    /// Разобрать строку `i`. Состояние на её начало — конец уже разобранной
+    /// предыдущей строки, иначе из кэша; без кэша строки разбираются подряд
+    /// от ближайшей разобранной выше (или от начала окна) — каждая один раз.
+    fn ensure(&mut self, i: usize) {
+        let k = i - self.lo;
+        if self.parsed[k].is_some() {
+            return;
+        }
+        let state = if let Some(prev) = k.checked_sub(1).and_then(|p| self.parsed[p].as_ref()) {
+            prev.end
+        } else if let Some(start) = self.start.as_mut() {
+            start(i)
+        } else {
+            let from = self.parsed[..k].iter().rposition(Option::is_some).map_or(0, |j| j + 1);
+            let mut state = match from {
+                0 => self.state_at_lo(),
+                _ => self.parsed[from - 1].as_ref().expect("строка разобрана").end,
+            };
+            for j in from..k {
+                state = self.parse(self.lo + j, state);
+            }
+            state
+        };
+        self.parse(i, state);
     }
-    (lo..hi)
-        .map(|i| {
-            let chars: Vec<char> = line(i).chars().collect();
-            let classes = highlight_line(&chars, &mut state, lang);
-            Line { chars, classes, end: state }
+
+    /// Разобрать и запомнить строку `i` с состоянием `state` на её начало;
+    /// результат — состояние в её конце.
+    fn parse(&mut self, i: usize, mut state: State) -> State {
+        let chars: Vec<char> = (self.line)(i).chars().collect();
+        let classes = highlight_line(&chars, &mut state, self.lang);
+        self.parsed[i - self.lo] = Some(Line { chars, classes, end: state });
+        state
+    }
+
+    /// Состояние на начало окна прямым разбором строк выше него.
+    fn state_at_lo(&self) -> State {
+        let mut state = State::Normal;
+        for j in 0..self.lo {
+            let chars: Vec<char> = (self.line)(j).chars().collect();
+            highlight_line(&chars, &mut state, self.lang);
+        }
+        state
+    }
+
+    /// Разобранная строка `i` (после [`Lines::ensure`]).
+    fn at(&self, i: usize) -> &Line {
+        self.parsed[i - self.lo].as_ref().expect("строка разобрана")
+    }
+
+    /// Символ позиции и признак «часть литерала». Столбец, равный длине
+    /// строки, — перевод строки: он внутри литерала, если строка кончилась в нём.
+    fn item(&mut self, (l, c): (usize, usize)) -> (char, bool) {
+        self.ensure(l);
+        let line = self.at(l);
+        match line.chars.get(c) {
+            Some(&ch) => (ch, line.classes[c] == Class::Str),
+            None => ('\n', matches!(line.end, State::Str | State::Raw(_) | State::TomlMulti | State::YamlBlock(_))),
+        }
+    }
+
+    /// Предыдущая позиция (через начало строки — на перевод предыдущей).
+    fn prev(&mut self, (l, c): (usize, usize)) -> Option<(usize, usize)> {
+        if c > 0 {
+            return Some((l, c - 1));
+        }
+        (l > self.lo).then(|| {
+            self.ensure(l - 1);
+            (l - 1, self.at(l - 1).chars.len())
         })
-        .collect()
+    }
+
+    /// Следующая позиция (за переводом строки — начало следующей).
+    fn next(&mut self, (l, c): (usize, usize)) -> Option<(usize, usize)> {
+        self.ensure(l);
+        if c < self.at(l).chars.len() {
+            Some((l, c + 1))
+        } else {
+            (l + 1 < self.hi).then_some((l + 1, 0))
+        }
+    }
 }
 
 /// Скобка `c` открывающая: её пара и направление поиска (`true` — вперёд).
@@ -56,12 +138,20 @@ fn is_code(class: Class) -> bool {
 
 /// Пара для курсора `cur`: позиции двух символов (столбцы — в символах).
 /// Сначала пробуется символ справа от курсора, затем слева. `line(i)` —
-/// текст строки `i`, `n` — число строк. Для простого текста — `None`.
-pub(super) fn find_pair(line: impl Fn(usize) -> String, n: usize, lang: Lang, cur: Pos) -> Option<(Pos, Pos)> {
+/// текст строки `i`, `n` — число строк, `start(i)` — состояние разбора на
+/// начало строки `i` из кэша подсветки (`None` — разбор подряд с первой
+/// строки). Для простого текста — `None`.
+pub(super) fn find_pair(
+    line: impl Fn(usize) -> String,
+    n: usize,
+    lang: Lang,
+    cur: Pos,
+    start: Option<&mut dyn FnMut(usize) -> State>,
+) -> Option<(Pos, Pos)> {
     if lang == Lang::Plain || cur.line >= n {
         return None;
     }
-    // Рядом с курсором нет ни скобки, ни кавычки — файл не разбирается.
+    // Рядом с курсором нет ни скобки, ни кавычки — ничего не разбирается.
     let here: Vec<char> = line(cur.line).chars().collect();
     let near = |col: Option<usize>| col.and_then(|c| here.get(c)).is_some_and(|c| "()[]{}\"'".contains(*c));
     if !near(Some(cur.col)) && !near(cur.col.checked_sub(1)) {
@@ -69,20 +159,20 @@ pub(super) fn find_pair(line: impl Fn(usize) -> String, n: usize, lang: Lang, cu
     }
     let lo = cur.line.saturating_sub(PAIR_LINES);
     let hi = (cur.line + PAIR_LINES + 1).min(n);
-    let lines = parse(&line, lo, hi, lang);
-    let at = |p: Pos| (p.line - lo, p.col);
-    let right = Pos::new(cur.line, cur.col);
-    let left = cur.col.checked_sub(1).map(|c| Pos::new(cur.line, c));
-    [Some(right), left].into_iter().flatten().find_map(|p| {
-        let (li, col) = at(p);
-        let l = &lines[li];
+    let mut lines = Lines { line: &line, start, lang, lo, hi, parsed: (lo..hi).map(|_| None).collect() };
+    lines.ensure(cur.line);
+    let right = Some(cur.col);
+    let left = cur.col.checked_sub(1);
+    [right, left].into_iter().flatten().find_map(|col| {
+        let l = lines.at(cur.line);
         let c = *l.chars.get(col)?;
         let class = *l.classes.get(col)?;
+        let p = Pos::new(cur.line, col);
         if let (Some((other, forward)), true) = (bracket(c), is_code(class)) {
-            return Some(match_bracket(&lines, li, col, c, other, forward).map(|(ml, mc)| (p, Pos::new(ml + lo, mc))));
+            return Some(match_bracket(&mut lines, cur.line, col, c, other, forward).map(|(ml, mc)| (p, Pos::new(ml, mc))));
         }
         if matches!(c, '"' | '\'') && class == Class::Str {
-            return match_quote(&lines, li, col).map(|r| r.map(|(ml, mc)| (p, Pos::new(ml + lo, mc))));
+            return match_quote(&mut lines, cur.line, col).map(|r| r.map(|(ml, mc)| (p, Pos::new(ml, mc))));
         }
         None
     })?
@@ -90,7 +180,7 @@ pub(super) fn find_pair(line: impl Fn(usize) -> String, n: usize, lang: Lang, cu
 
 /// Парная скобка для `c` в строке `li`, столбце `col`. Считаются только скобки
 /// того же вида в коде; вложенность — счётчиком.
-fn match_bracket(lines: &[Line], li: usize, col: usize, c: char, other: char, forward: bool) -> Option<(usize, usize)> {
+fn match_bracket(lines: &mut Lines, li: usize, col: usize, c: char, other: char, forward: bool) -> Option<(usize, usize)> {
     let mut depth = 0usize;
     // `true` — символ закрыл пару (счётчик вернулся к нулю).
     let mut visit = |line: &Line, i: usize| {
@@ -106,14 +196,18 @@ fn match_bracket(lines: &[Line], li: usize, col: usize, c: char, other: char, fo
         false
     };
     if forward {
-        for (l, line) in lines.iter().enumerate().skip(li) {
+        for l in li..lines.hi {
+            lines.ensure(l);
+            let line = lines.at(l);
             let from = if l == li { col } else { 0 };
             if let Some(i) = (from..line.chars.len()).find(|&i| visit(line, i)) {
                 return Some((l, i));
             }
         }
     } else {
-        for (l, line) in lines.iter().enumerate().take(li + 1).rev() {
+        for l in (lines.lo..=li).rev() {
+            lines.ensure(l);
+            let line = lines.at(l);
             let to = if l == li { col + 1 } else { line.chars.len() };
             if let Some(i) = (0..to).rev().find(|&i| visit(line, i)) {
                 return Some((l, i));
@@ -131,42 +225,42 @@ fn match_bracket(lines: &[Line], li: usize, col: usize, c: char, other: char, fo
 ///
 /// `None` — это не граница литерала (пробовать символ с другой стороны),
 /// `Some(None)` — граница, но литерал не закрыт.
-fn match_quote(lines: &[Line], li: usize, col: usize) -> Option<Option<(usize, usize)>> {
-    let inside = |s: State| matches!(s, State::Str | State::Raw(_) | State::TomlMulti | State::YamlBlock(_));
-    // Символы окна подряд: (строка, столбец, символ, часть литерала).
-    let mut flat: Vec<(usize, usize, char, bool)> = Vec::new();
-    let mut here = 0;
-    for (l, line) in lines.iter().enumerate() {
-        for (i, &ch) in line.chars.iter().enumerate() {
-            if (l, i) == (li, col) {
-                here = flat.len();
-            }
-            flat.push((l, i, ch, line.classes[i] == Class::Str));
-        }
-        flat.push((l, line.chars.len(), '\n', inside(line.end)));
-    }
+fn match_quote(lines: &mut Lines, li: usize, col: usize) -> Option<Option<(usize, usize)>> {
+    let here = (li, col);
+    // Края отрезка литерала вокруг курсора.
     let mut start = here;
-    while start > 0 && flat[start - 1].3 {
-        start -= 1;
+    while let Some(p) = lines.prev(start).filter(|&p| lines.item(p).1) {
+        start = p;
     }
     let mut end = here;
-    while end + 1 < flat.len() && flat[end + 1].3 {
-        end += 1;
+    while let Some(p) = lines.next(end).filter(|&p| lines.item(p).1) {
+        end = p;
     }
-    let run = &flat[start..=end];
-    let q = run.iter().find(|x| matches!(x.2, '"' | '\''))?.2;
-    let first = run.iter().position(|x| x.2 == q)?;
-    let last = run.iter().rposition(|x| x.2 == q)?;
-    let me = here - start;
-    if run[me].2 != q || (me != first && me != last) {
+    // Вид кавычки — по первой кавычке отрезка; затем первая и последняя такая.
+    let mut pos = start;
+    let q = loop {
+        let ch = lines.item(pos).0;
+        if matches!(ch, '"' | '\'') {
+            break ch;
+        }
+        if pos == end {
+            return None;
+        }
+        pos = lines.next(pos)?;
+    };
+    let first = pos;
+    let mut last = end;
+    while lines.item(last).0 != q {
+        last = lines.prev(last)?;
+    }
+    if lines.item(here).0 != q || (here != first && here != last) {
         return None;
     }
     // Одна кавычка или литерал тянется за конец окна — пары нет.
-    if first == last || run[run.len() - 1].2 == '\n' {
+    if first == last || lines.item(end).0 == '\n' {
         return Some(None);
     }
-    let other = if me == first { run[last] } else { run[first] };
-    Some(Some((other.0, other.1)))
+    Some(Some(if here == first { last } else { first }))
 }
 
 #[cfg(test)]
@@ -176,7 +270,7 @@ mod tests {
     /// Пара в тексте `text` для курсора в строке `line`, столбце `col`.
     fn pair(text: &str, line: usize, col: usize) -> Option<((usize, usize), (usize, usize))> {
         let lines: Vec<&str> = text.split('\n').collect();
-        find_pair(|i| lines[i].to_string(), lines.len(), Lang::Rust, Pos::new(line, col)).map(|(a, b)| ((a.line, a.col), (b.line, b.col)))
+        find_pair(|i| lines[i].to_string(), lines.len(), Lang::Rust, Pos::new(line, col), None).map(|(a, b)| ((a.line, a.col), (b.line, b.col)))
     }
 
     #[test]
@@ -256,9 +350,31 @@ mod tests {
         assert_eq!(pair(s, 0, q), Some(((0, q), (0, q + 5))));
     }
 
+    /// Состояния на начало строк из кэша подсветки (как в отрисовке большого
+    /// файла) дают те же пары, что прямой разбор, в том числе через
+    /// многострочный комментарий выше курсора.
+    #[test]
+    fn cache_starts_match_direct() {
+        let text = "fn f() {\n/* (\n  { */\n  g(\"(\");\n}\nlet c = '\"';";
+        let lines: Vec<&str> = text.split('\n').collect();
+        let mut cache = super::super::hlcache::HlCache::default();
+        cache.sync(text.to_string(), Lang::Rust);
+        for (l, line) in lines.iter().enumerate() {
+            for col in 0..=line.chars().count() {
+                let mut start = |i| cache.state_at(i);
+                let cached = find_pair(|i| lines[i].to_string(), lines.len(), Lang::Rust, Pos::new(l, col), Some(&mut start));
+                let expected = find_pair(|i| lines[i].to_string(), lines.len(), Lang::Rust, Pos::new(l, col), None);
+                assert_eq!(cached, expected, "строка {l}, столбец {col}");
+            }
+        }
+        // `{` функции — пара с `}` на строке 4, скобки в комментарии не мешают.
+        assert_eq!(pair(text, 0, 7), Some(((0, 7), (4, 0))));
+        assert_eq!(pair(text, 1, 3), None, "скобка в комментарии");
+    }
+
     #[test]
     fn plain_text_and_line_limit() {
-        assert_eq!(find_pair(|_| "(x)".into(), 1, Lang::Plain, Pos::new(0, 0)), None);
+        assert_eq!(find_pair(|_| "(x)".into(), 1, Lang::Plain, Pos::new(0, 0), None), None);
         let n = PAIR_LINES + 3;
         let text = |i: usize| {
             if i == 0 {
@@ -269,7 +385,7 @@ mod tests {
                 String::new()
             }
         };
-        assert_eq!(find_pair(text, n, Lang::Rust, Pos::new(0, 0)), None, "пара дальше предела");
+        assert_eq!(find_pair(text, n, Lang::Rust, Pos::new(0, 0), None), None, "пара дальше предела");
         let n = PAIR_LINES;
         let text = |i: usize| {
             if i == 0 {
@@ -280,6 +396,6 @@ mod tests {
                 String::new()
             }
         };
-        assert_eq!(find_pair(text, n, Lang::Rust, Pos::new(0, 0)), Some((Pos::new(0, 0), Pos::new(n - 1, 0))));
+        assert_eq!(find_pair(text, n, Lang::Rust, Pos::new(0, 0), None), Some((Pos::new(0, 0), Pos::new(n - 1, 0))));
     }
 }

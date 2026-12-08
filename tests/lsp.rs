@@ -30,16 +30,33 @@ fn main() {
 }
 ";
 
+/// Запустить сервер, который тест только что скопировал. На Linux запуск
+/// свежезаписанного файла может вернуть ETXTBSY («Text file busy», код 26):
+/// параллельные тесты в это время запускают свои процессы, и дочерний процесс
+/// между `fork` и `exec` ещё держит унаследованный дескриптор записи копии.
+/// Дескриптор закрывается при его `exec`, поэтому запуск повторяется.
+fn start_copied_server(command: &str, dir: &std::path::Path) -> ride::lsp::LspClient {
+    let started = Instant::now();
+    loop {
+        match ride::lsp::LspClient::start(command, dir, "rust") {
+            Ok(client) => return client,
+            Err(e) if e.contains("os error 26") && started.elapsed() < Duration::from_secs(5) => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(e) => panic!("{e}"),
+        }
+    }
+}
+
 #[test]
 fn server_path_with_spaces_starts() {
-    use ride::lsp::LspClient;
     let dir = std::env::temp_dir().join(format!("tvs server path {}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let source = PathBuf::from(env!("CARGO_BIN_EXE_ride-fake-lsp"));
     let path = dir.join(source.file_name().unwrap());
     std::fs::copy(source, &path).unwrap();
     for command in [path.display().to_string(), format!("\"{}\"", path.display())] {
-        let mut client = LspClient::start(&command, &dir, "rust").unwrap();
+        let mut client = start_copied_server(&command, &dir);
         let start = Instant::now();
         while !client.ready && start.elapsed() < Duration::from_secs(5) {
             client.poll();

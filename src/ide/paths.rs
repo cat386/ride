@@ -9,12 +9,15 @@ pub fn same_file(a: &Path, b: &Path) -> bool {
     if a.as_os_str().is_empty() || b.as_os_str().is_empty() {
         return false;
     }
-    let ca = a.canonicalize().unwrap_or_else(|_| a.to_path_buf());
-    let cb = b.canonicalize().unwrap_or_else(|_| b.to_path_buf());
+    file_key(a) == file_key(b)
+}
+
+pub(super) fn file_key(path: &Path) -> PathBuf {
+    let absolute = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     if cfg!(windows) {
-        ca.to_string_lossy().to_lowercase() == cb.to_string_lossy().to_lowercase()
+        PathBuf::from(absolute.to_string_lossy().to_lowercase())
     } else {
-        ca == cb
+        absolute
     }
 }
 

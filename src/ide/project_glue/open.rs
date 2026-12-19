@@ -21,6 +21,7 @@ impl Ide {
             }
         }
         self.save_open_files(app);
+        self.search = None;
         for id in Self::windows::<CodeWindow>(app) {
             app.desktop_mut().group.remove(id);
         }

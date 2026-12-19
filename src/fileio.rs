@@ -108,30 +108,41 @@ impl<'a> FileWalk<'a> {
 
     /// Добавить в `out` файлы каталога `dir` и его подкаталогов.
     pub(crate) fn collect(&self, dir: &Path, out: &mut Vec<PathBuf>) {
-        self.walk(dir, out, 0);
+        self.collect_until(dir, out, || false);
+    }
+
+    /// Прервать обход между записями каталога, если `stop` вернёт true.
+    pub(crate) fn collect_until(&self, dir: &Path, out: &mut Vec<PathBuf>, stop: impl Fn() -> bool) {
+        self.walk(dir, out, 0, &stop);
     }
 
     /// Обойти каталог (не глубже `max_depth`), собирая файлы с нужными
     /// расширениями; пропускает каталоги из `skip_dirs` и, если задано, скрытые;
     /// останавливается на `max_files`.
-    fn walk(&self, dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
-        if depth > self.max_depth {
+    fn walk(&self, dir: &Path, out: &mut Vec<PathBuf>, depth: usize, stop: &impl Fn() -> bool) {
+        if depth > self.max_depth || stop() {
             return;
         }
         let Ok(rd) = fs::read_dir(dir) else { return };
-        let mut v: Vec<(PathBuf, bool)> = rd.flatten().map(|e| (e.path(), entry_is_dir(&e))).collect();
+        let mut v = Vec::new();
+        for e in rd.flatten() {
+            if stop() {
+                return;
+            }
+            v.push((e.path(), entry_is_dir(&e)));
+        }
         if self.sorted {
             v.sort();
         }
         for (p, is_dir) in v {
-            if out.len() >= self.max_files {
+            if out.len() >= self.max_files || stop() {
                 return;
             }
             let name = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             let hidden = name.starts_with('.');
             if is_dir {
                 if !(self.skip_hidden_dirs && hidden) && !self.skip_dirs.contains(&name.as_str()) {
-                    self.walk(&p, out, depth + 1);
+                    self.walk(&p, out, depth + 1, stop);
                 }
             } else if !(self.skip_hidden_files && hidden) && p.extension().is_some_and(|x| self.exts.iter().any(|e| x == *e)) {
                 out.push(p);

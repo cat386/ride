@@ -7,6 +7,7 @@ impl Ide {
     pub(in crate::ide) fn idle(&mut self, app: &mut Program) {
         self.poll_job(app);
         self.poll_git(app);
+        self.poll_search(app);
         self.collect_fmt_errors(app);
         self.check_disk(app, false);
         self.sync_breakpoints(app);

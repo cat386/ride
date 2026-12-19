@@ -19,6 +19,7 @@ impl Ide {
             set(app, c, has_p && !running);
         }
         set(app, CM_STOP, running);
+        set(app, CM_CANCEL_SEARCH, self.search.is_some());
         for c in [CM_CLOSE_PROJECT, CM_FIND_FILES, CM_REPLACE_FILES, CM_GOTO_FILE, CM_DEPENDENCIES] {
             set(app, c, has_p);
         }

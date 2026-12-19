@@ -58,6 +58,7 @@ pub fn menu_bar() -> Menu {
                 .command(CM_GOTO)
                 .item("Найти в ~ф~айлах...", CM_FIND_FILES)
                 .item("Заменить в фа~й~лах...", CM_REPLACE_FILES)
+                .item("Остановить поиск", CM_CANCEL_SEARCH)
                 .command(CM_GOTO_FILE)
                 .command(CM_SYMBOL_FILE)
                 .command(CM_SYMBOL_PROJECT)

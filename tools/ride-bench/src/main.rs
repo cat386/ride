@@ -253,10 +253,51 @@ fn key(c: char) -> Event {
     Event::KeyDown(KeyEvent::new(Key::Char(c), Mods::NONE))
 }
 
+fn file_search() {
+    let mut e = env("file_search", no_lsp(), |dir| {
+        let line = "let value = compute(value, 42); // a regular source line\n";
+        let body = line.repeat(280);
+        for folder in 0..40 {
+            let dir = dir.join("src").join(format!("group_{folder:02}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            for file in 0..40 {
+                let content = if folder % 10 == 0 && file == 0 { format!("{body}// search_probe_needle\n") } else { body.clone() };
+                std::fs::write(dir.join(format!("source_{file:02}.rs")), content).unwrap();
+            }
+        }
+    });
+    e.app.put_event(Event::command_event(ride::cmds::CM_FIND_FILES));
+    for ch in "search_probe_needle".chars() {
+        e.app.put_event(key(ch));
+    }
+    e.app.put_event(Event::command_event(cm::OK));
+    e.app.put_event(Event::command_event(ride::cmds::CM_SHOW_PROJECT));
+
+    let start = Instant::now();
+    e.app.step(&mut e.ide);
+    let dispatch_ms = start.elapsed().as_secs_f64() * 1000.0;
+    e.app.step(&mut e.ide);
+    assert_eq!(Ide::current_window(&e.app), e.ide.project_win);
+    let ui_ms = start.elapsed().as_secs_f64() * 1000.0;
+    loop {
+        let messages = e.app.find::<MessagesWindow>(e.ide.messages.unwrap()).unwrap();
+        if messages.entries.iter().any(|entry| entry.text == "— Найдено: 4 в файлах: 4") {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(30), "search did not finish");
+        if !e.app.step(&mut e.ide) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    let search_ms = start.elapsed().as_secs_f64() * 1000.0;
+    println!("{{\"scenario\":\"file_search\",\"files\":1600,\"matches\":4,\"dispatch_ms\":{dispatch_ms:.3},\"ui_ms\":{ui_ms:.3},\"search_ms\":{search_ms:.3}}}");
+}
+
 // ---------------------------------------------------------------- сценарии
 
 fn run(scenario: &str) {
     match scenario {
+        "file_search" => file_search(),
         // Полная перерисовка экрана с большим файлом: курсор вверху / внизу.
         "draw_top" | "draw_bottom" => {
             let mut e = env(scenario, no_lsp(), |_| {});

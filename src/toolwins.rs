@@ -407,6 +407,18 @@ pub struct MsgEntry {
     pub loc: Option<(String, usize, usize)>,
 }
 
+impl MsgEntry {
+    pub(crate) fn display_text(&self) -> String {
+        match self.kind {
+            MsgKind::Error => format!("{EMOJI_ERROR}  {}", self.text),
+            MsgKind::Warning => format!("{EMOJI_WARNING}  {}", self.text),
+            MsgKind::Note => format!("  {}", self.text),
+            MsgKind::Found => format!("🔍  {}", self.text),
+            MsgKind::Info => format!("{EMOJI_INFO}  {}", self.text),
+        }
+    }
+}
+
 /// Итоги тестов за запуск: `cargo test` печатает строку «test result:» для
 /// каждого тестового бинарника (и doc-тестов) — их складываем.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -578,13 +590,7 @@ impl MessagesWindow {
 
     /// Добавить строку (и показать её — список прокручивается вниз).
     pub fn push(&mut self, e: MsgEntry) {
-        let shown = match e.kind {
-            MsgKind::Error => format!("{EMOJI_ERROR}  {}", e.text),
-            MsgKind::Warning => format!("{EMOJI_WARNING}  {}", e.text),
-            MsgKind::Note => format!("  {}", e.text),
-            MsgKind::Found => format!("🔍  {}", e.text),
-            MsgKind::Info => format!("{EMOJI_INFO}  {}", e.text),
-        };
+        let shown = e.display_text();
         self.entries.push(e);
         let n = self.entries.len();
         if let Some(l) = self.list_mut() {
@@ -595,6 +601,19 @@ impl MessagesWindow {
             l.items = items;
             if follow {
                 l.focus_item(n - 1);
+            }
+        }
+    }
+
+    /// Добавить порцию готовых строк. Прокручивать вниз, пока список уже в хвосте.
+    pub(crate) fn append_prepared(&mut self, entries: Vec<MsgEntry>, shown: Vec<String>) {
+        debug_assert_eq!(entries.len(), shown.len());
+        self.entries.extend(entries);
+        if let Some(list) = self.list_mut() {
+            let follow = list.focused + 1 >= list.items.len();
+            list.items.extend(shown);
+            if follow {
+                list.focus_item(list.items.len().saturating_sub(1));
             }
         }
     }

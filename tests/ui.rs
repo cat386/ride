@@ -50,6 +50,19 @@ impl T {
         self.app.pump(&mut self.ide);
     }
 
+    fn wait_for_message(&mut self, text: &str) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            self.pump();
+            let output = messages(self);
+            if output.iter().any(|line| line.contains(text)) {
+                return;
+            }
+            assert!(std::time::Instant::now() < deadline, "{text}: {output:?}");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
     fn key(&mut self, k: KeyEvent) {
         self.app.put_event(Event::KeyDown(k));
         self.pump();
@@ -387,7 +400,8 @@ fn skip_slow_formatter(name: &str, command: u16) {
     let before_read: BeforeRead = Default::default();
     let mut inner = HeadlessBackend::new(120, 40);
     inner.esc_budget = 0;
-    let mut t = T::with_backend(name, Box::new(Answering { inner, answers: answers.clone(), before_read: Some(before_read.clone()) }));
+    let mut t =
+        T::with_backend(name, Box::new(Answering { inner, answers: answers.clone(), before_read: Some(before_read.clone()), answer_when: None }));
     let src = t.dir.join("src");
     let file = src.join("draft.rs");
     std::fs::write(&file, "").unwrap();
@@ -982,16 +996,17 @@ fn breakpoints_toggle_persist_and_follow_edits() {
 /// редакторе (с отменой), закрытый — на диске.
 #[test]
 fn find_and_replace_in_files() {
-    let mut t = T::new("replace");
+    let answers = std::rc::Rc::new(std::cell::RefCell::new(std::collections::VecDeque::new()));
+    let mut inner = HeadlessBackend::new(120, 40);
+    inner.esc_budget = 0;
+    let backend = Answering { inner, answers: answers.clone(), before_read: None, answer_when: Some("Заменить вхождений") };
+    let mut t = T::with_backend("replace", Box::new(backend));
     let src = t.dir.join("src");
-    std::fs::write(src.join("a.rs"), "fn old_name() {}\nfn run() { old_name(); }\n").unwrap();
+    std::fs::write(src.join("a.rs"), "fn saved() {}\n").unwrap();
     std::fs::write(src.join("b.rs"), "let old_name_x = 1;\nold_name\n").unwrap();
     let a = t.ide.open_file(&mut t.app, &src.join("a.rs"), None).unwrap();
+    t.app.find_mut::<CodeWindow>(a).unwrap().editor_mut().replace_text("fn old_name() {}\nfn run() { old_name(); }\n");
     t.pump();
-    let said = |t: &T, what: &str| {
-        let m = t.app.find::<ride::toolwins::MessagesWindow>(t.ide.messages.unwrap()).unwrap();
-        m.entries.iter().any(|e| e.text.contains(what))
-    };
     let chars = |t: &mut T, s: &str| {
         for c in s.chars() {
             t.app.put_event(Event::KeyDown(KeyEvent::new(Key::Char(c), Mods::NONE)));
@@ -1000,21 +1015,19 @@ fn find_and_replace_in_files() {
     t.app.put_event(Event::command_event(CM_FIND_FILES));
     chars(&mut t, "old_name");
     t.app.put_event(Event::KeyDown(kb::ENTER));
-    t.pump();
-    assert!(said(&t, "— Найдено: 4 в файлах: 2"), "{}", t.screen());
+    t.wait_for_message("— Найдено: 4 в файлах: 2");
 
-    // Текст — из прошлого поиска; Tab — «Заменить на», «Заменить» и «Да» —
-    // командами: Enter на кнопке ставит команду в конец очереди, после «Да». (Регистр и «Целые слова» проверены в тестах textsearch.)
+    // Текст — из прошлого поиска; Tab — «Заменить на».
     t.app.put_event(Event::command_event(CM_REPLACE_FILES));
     t.app.put_event(Event::KeyDown(KeyEvent::new(Key::Tab, Mods::NONE)));
     chars(&mut t, "new_name");
     t.app.put_event(Event::command_event(cm::OK));
-    t.app.put_event(Event::command_event(cm::YES));
-    t.pump();
-    assert!(said(&t, "— Заменено: 4; файлов в редакторе: 1"), "{:?}", messages(&t));
+    answers.borrow_mut().extend([kb::key(Key::Tab), kb::key(Key::Char(' '))]);
+    t.wait_for_message("— Заменено: 4; файлов в редакторе: 1");
     let ed = t.app.find::<CodeWindow>(a).unwrap().editor();
     assert_eq!(ed.fe.editor.text().trim_end(), "fn new_name() {}\nfn run() { new_name(); }");
     assert!(ed.fe.editor.modified, "открытый файл — правка в редакторе, не на диске");
+    assert_eq!(std::fs::read_to_string(src.join("a.rs")).unwrap(), "fn saved() {}\n");
     assert_eq!(std::fs::read_to_string(src.join("b.rs")).unwrap(), "let new_name_x = 1;\nnew_name\n");
 }
 
@@ -1024,17 +1037,25 @@ fn replace_in_files_preserves_external_edits_after_preview() {
     let before_read: BeforeRead = Default::default();
     let mut inner = HeadlessBackend::new(120, 40);
     inner.esc_budget = 0;
-    let mut t = T::with_backend("replace_external", Box::new(Answering { inner, answers: answers.clone(), before_read: Some(before_read.clone()) }));
+    let backend = Answering {
+        inner, answers: answers.clone(), before_read: Some(before_read.clone()), answer_when: Some("Заменить вхождений")
+    };
+    let mut t = T::with_backend("replace_external", Box::new(backend));
     let changed = t.dir.join("src/changed.txt");
     let unchanged = t.dir.join("src/unchanged.txt");
+    let opened = t.dir.join("src/opened.txt");
     std::fs::write(&changed, "old_name\n").unwrap();
     std::fs::write(&unchanged, "old_name\n").unwrap();
+    std::fs::write(&opened, "old_name\n").unwrap();
 
     t.app.put_event(Event::command_event(CM_REPLACE_FILES));
     for key in t.typed("old_name").into_iter().chain([KeyEvent::new(Key::Tab, Mods::NONE)]).chain(t.typed("new_name")) {
         t.app.put_event(Event::KeyDown(key));
     }
     t.app.put_event(Event::command_event(cm::OK));
+    assert!(t.app.step(&mut t.ide)); // Снимки уже сняты, поиск только запущен.
+    let id = t.ide.open_file(&mut t.app, &opened, None).unwrap();
+    t.app.find_mut::<CodeWindow>(id).unwrap().editor_mut().replace_text("editor change\n");
     // Ввод через терминал начинается после событий диалога поиска.
     // Перед ответом на подтверждение проверяем, что предпросмотр уже построен.
     let external = changed.clone();
@@ -1042,14 +1063,58 @@ fn replace_in_files_preserves_external_edits_after_preview() {
         assert!(frame.unwrap().to_text().contains("Заменить вхождений"));
         std::fs::write(external, "external change\n").unwrap();
     }));
-    answers.borrow_mut().push_back(kb::ENTER);
-    t.pump();
+    answers.borrow_mut().extend([kb::key(Key::Tab), kb::key(Key::Char(' '))]);
+    t.wait_for_message("— Заменено: 1;");
 
     assert_eq!(std::fs::read_to_string(changed).unwrap(), "external change\n");
     assert_eq!(std::fs::read_to_string(unchanged).unwrap(), "new_name\n");
+    assert_eq!(std::fs::read_to_string(opened).unwrap(), "old_name\n");
+    assert_eq!(t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor.text().trim_end(), "editor change");
     let output = messages(&t).join("\n");
     assert!(output.contains("файл изменился после предпросмотра"), "{output}");
+    assert!(output.contains("файл открыт после запуска поиска"), "{output}");
     assert!(output.contains("Заменено: 1"), "{output}");
+}
+
+#[test]
+fn cancelled_file_search_cannot_publish_results_or_open_replace_preview() {
+    let mut t = T::new("cancel_search");
+    let path = t.dir.join("src/cancel.txt");
+    std::fs::write(&path, "cancel_needle\n").unwrap();
+    t.app.put_event(Event::command_event(CM_REPLACE_FILES));
+    for key in t.typed("cancel_needle") {
+        t.app.put_event(Event::KeyDown(key));
+    }
+    t.app.put_event(Event::command_event(cm::OK));
+    // Команда уже в очереди до завершения фоновой задачи.
+    t.app.put_event(Event::command_event(CM_CANCEL_SEARCH));
+    t.wait_for_message("— Поиск остановлен.");
+
+    // Новый поиск завершается и видит тот же файл. Отменённый результат не
+    // должен открыть подтверждение замены или затереть новое окно сообщений.
+    t.app.put_event(Event::command_event(CM_FIND_FILES));
+    t.app.put_event(Event::command_event(cm::OK));
+    t.wait_for_message("— Найдено: 1 в файлах: 1");
+    assert!(messages(&t).iter().any(|line| line.contains("Поиск «cancel_needle»")));
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "cancel_needle\n");
+}
+
+#[test]
+fn enter_on_async_replace_preview_keeps_files_unchanged() {
+    let answers = std::rc::Rc::new(std::cell::RefCell::new(std::collections::VecDeque::from([kb::ENTER])));
+    let mut inner = HeadlessBackend::new(120, 40);
+    inner.esc_budget = 0;
+    let backend = Answering { inner, answers, before_read: None, answer_when: Some("Заменить вхождений") };
+    let mut t = T::with_backend("replace_default_no", Box::new(backend));
+    let path = t.dir.join("src/preview.txt");
+    std::fs::write(&path, "preview_needle\n").unwrap();
+    t.app.put_event(Event::command_event(CM_REPLACE_FILES));
+    for key in t.typed("preview_needle") {
+        t.app.put_event(Event::KeyDown(key));
+    }
+    t.app.put_event(Event::command_event(cm::OK));
+    t.wait_for_message("— Замена отменена.");
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "preview_needle\n");
 }
 
 /// Дерево проекта: Ins — новый модуль (объявлен в main.rs), Ctrl+R —
@@ -1284,6 +1349,7 @@ struct Answering {
     inner: HeadlessBackend,
     answers: std::rc::Rc<std::cell::RefCell<std::collections::VecDeque<KeyEvent>>>,
     before_read: Option<BeforeRead>,
+    answer_when: Option<&'static str>,
 }
 
 impl tvision::platform::Backend for Answering {
@@ -1291,6 +1357,9 @@ impl tvision::platform::Backend for Answering {
         self.inner.size()
     }
     fn read(&mut self, timeout: std::time::Duration) -> Option<tvision::platform::RawEvent> {
+        if self.answer_when.is_some_and(|needle| !self.inner.last_frame().is_some_and(|frame| frame.to_text().contains(needle))) {
+            return self.inner.read(timeout);
+        }
         if let Some(callback) = self.before_read.as_ref().and_then(|hook| hook.borrow_mut().take()) {
             callback(self.inner.last_frame());
         }
@@ -1321,7 +1390,7 @@ fn project_tree_context_menu() {
     let mut inner = HeadlessBackend::new(120, 40);
     inner.esc_budget = 0;
     let answers = std::rc::Rc::new(std::cell::RefCell::new(std::collections::VecDeque::new()));
-    let backend = Answering { inner, answers: answers.clone(), before_read: None };
+    let backend = Answering { inner, answers: answers.clone(), before_read: None, answer_when: None };
     let mut app = Program::new(Box::new(backend), Some(menu_bar()), Some(status_line()));
     let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
     ide.startup(&mut app, vec![p.file().display().to_string()]);

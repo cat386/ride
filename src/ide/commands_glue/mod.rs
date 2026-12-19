@@ -10,6 +10,8 @@ mod search;
 mod tree;
 mod ui;
 
+pub(super) use search::SearchTask;
+
 use imports::*;
 
 impl Ide {

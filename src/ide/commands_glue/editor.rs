@@ -8,6 +8,16 @@ impl Ide {
     /// `false` — команда не из этой группы.
     pub(in crate::ide::commands_glue) fn command_editor(&mut self, app: &mut Program, c: u16, info: &Info) -> bool {
         match c {
+            CM_CANCEL_SEARCH => {
+                if self.search.take().is_some() {
+                    self.say(app, "— Поиск остановлен.");
+                }
+                true
+            }
+            CM_SEARCH_READY => {
+                self.poll_search(app);
+                true
+            }
             CM_FIND_FILES => {
                 self.find_in_files(app);
                 true

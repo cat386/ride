@@ -66,6 +66,8 @@ pub struct Ide {
     pub(super) bp_track: HashMap<ViewId, (usize, usize)>,
     /// Последний запрос «Найти / Заменить в файлах».
     pub(super) last_search: crate::textsearch::SearchOptions,
+    /// Фоновый поиск текущего проекта.
+    pub(super) search: Option<super::commands_glue::SearchTask>,
 }
 
 impl Ide {
@@ -100,6 +102,7 @@ impl Ide {
             test_counts: None,
             bp_track: HashMap::new(),
             last_search: Default::default(),
+            search: None,
         }
     }
 }

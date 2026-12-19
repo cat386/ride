@@ -31,3 +31,36 @@ fn formats_and_reports_errors() {
     assert_eq!(out, "fn main() {\n    let x = 1;\n}\n");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn drains_stderr_while_stdout_is_still_open() {
+    let mut cmd = Command::new(std::env::current_exe().unwrap());
+    cmd.args(["--exact", "rustfmt::tests::formatter_with_full_stderr", "--nocapture"]);
+    let result = run_formatter(cmd, "input\n", &AtomicBool::new(false), Duration::from_secs(3)).unwrap();
+    assert!(result.contains("formatted output"), "{result}");
+}
+
+#[test]
+fn formatter_with_full_stderr() {
+    if std::env::args().any(|arg| arg == "--exact") {
+        std::io::stderr().write_all(&vec![b'x'; 512 * 1024]).unwrap();
+        println!("formatted output");
+    }
+}
+
+#[test]
+fn stops_formatter_at_deadline() {
+    let mut cmd = Command::new(std::env::current_exe().unwrap());
+    cmd.args(["--exact", "rustfmt::tests::stalled_formatter", "--nocapture"]);
+    let started = Instant::now();
+    let result = run_formatter(cmd, "", &AtomicBool::new(false), Duration::from_millis(150));
+    assert!(result.unwrap_err().contains("форматтер не завершился"));
+    assert!(started.elapsed() < Duration::from_secs(3));
+}
+
+#[test]
+fn stalled_formatter() {
+    if std::env::args().any(|arg| arg == "--exact") {
+        std::thread::sleep(Duration::from_secs(8));
+    }
+}

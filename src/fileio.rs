@@ -34,6 +34,15 @@ pub(crate) fn entry_is_dir(entry: &fs::DirEntry) -> bool {
 /// поверх старого. Запись через символическую ссылку меняет файл, на который
 /// она указывает.
 pub(crate) fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
+    write_atomic_inner(path, text, None)
+}
+
+/// Сверить исходный текст непосредственно перед установкой подготовленного файла.
+pub(crate) fn write_atomic_if_unchanged(path: &Path, text: &str, original: &str) -> io::Result<()> {
+    write_atomic_inner(path, text, Some(original))
+}
+
+fn write_atomic_inner(path: &Path, text: &str, original: Option<&str>) -> io::Result<()> {
     // Сохраняем поведение записи через символическую ссылку.
     let target = if path.is_symlink() { fs::canonicalize(path)? } else { path.to_path_buf() };
     let parent = target.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
@@ -57,6 +66,11 @@ pub(crate) fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
     file.write_all(text.as_bytes())?;
     file.sync_all()?;
     drop(file);
+    if let Some(original) = original {
+        if fs::read(&target)? != original.as_bytes() {
+            return Err(io::Error::other("файл изменился после предпросмотра, замена пропущена"));
+        }
+    }
     fs::rename(&temp.0, target)
 }
 

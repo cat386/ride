@@ -22,18 +22,43 @@ impl Ide {
     }
 
     /// Сохранить все изменённые окна кода (с форматированием, если оно включено)
-    /// и состояние проекта. Результат — тексты ошибок записи.
+    /// и состояние проекта. Результат — причины, по которым сохранение не завершилось.
     pub fn save_all(&mut self, app: &mut Program) -> Vec<String> {
         let mut errs = Vec::new();
         for id in Self::windows::<CodeWindow>(app) {
-            if let Some(w) = app.find_mut::<CodeWindow>(id) {
-                if w.editor().fe.editor.modified {
-                    w.editor_mut().format_now();
+            let unnamed = app.find::<CodeWindow>(id).is_some_and(|w| w.editor().fe.editor.modified && w.path().as_os_str().is_empty());
+            let path = if unnamed {
+                let d = FileDialog::new("*", "Сохранить файл как", "~И~мя", fd::OK_BUTTON, 101);
+                let (cmd, d) = dialogs::exec(app, d);
+                let path = d.file_name();
+                if cmd == cm::CANCEL || path.as_os_str().is_empty() {
+                    errs.push("Сохранение документа без имени отменено.".into());
+                    return errs;
                 }
+                Some(path)
+            } else {
+                None
+            };
+            let editor_id = if let Some(w) = app.find_mut::<CodeWindow>(id) {
+                if let Some(path) = &path {
+                    w.set_path(path);
+                }
+                w.editor().fe.editor.modified.then_some(w.editor().fe.editor.vs.id)
+            } else {
+                None
+            };
+            if let Some(editor_id) = editor_id {
+                crate::codeedit::CodeEditor::format_in(app, editor_id);
+            }
+            if let Some(w) = app.find_mut::<CodeWindow>(id) {
                 let ed = w.editor_mut();
                 let fe = &mut ed.fe;
-                if fe.editor.modified && !fe.file_name.as_os_str().is_empty() && !fe.save_file() {
-                    errs.push(fe.last_error.take().unwrap_or_default());
+                if fe.editor.modified && !fe.save_file() {
+                    errs.push(fe.last_error.take().unwrap_or_else(|| format!("Не удалось сохранить {}.", fe.file_name.display())));
+                    if path.is_some() {
+                        w.set_path(Path::new(""));
+                    }
+                    continue;
                 }
                 ed.mark_saved();
             }

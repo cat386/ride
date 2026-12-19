@@ -22,6 +22,12 @@ struct T {
 
 impl T {
     fn new(name: &str) -> T {
+        let mut b = HeadlessBackend::new(120, 40);
+        b.esc_budget = 0;
+        Self::with_backend(name, Box::new(b))
+    }
+
+    fn with_backend(name: &str, backend: Box<dyn tvision::platform::Backend>) -> T {
         let base = std::env::temp_dir().join(format!("ride_ui_{}_{}", name, std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
@@ -29,9 +35,7 @@ impl T {
         // Без открытых файлов: тесты сами открывают нужные.
         p.open_files.clear();
         p.save().unwrap();
-        let mut b = HeadlessBackend::new(120, 40);
-        b.esc_budget = 0;
-        let mut app = Program::new(Box::new(b), Some(menu_bar()), Some(status_line()));
+        let mut app = Program::new(backend, Some(menu_bar()), Some(status_line()));
         // Сервер LSP проверяется отдельно (tests/lsp.rs).
         let cfg = Config { lsp_enabled: false, ..Config::default() };
         let mut ide = Ide::new(cfg, true);
@@ -70,6 +74,46 @@ impl T {
     fn screen(&self) -> String {
         self.app.screen_text()
     }
+}
+
+#[test]
+fn closing_project_preserves_untitled_document_when_save_is_cancelled() {
+    let mut t = T::new("close_untitled_cancel");
+    let id = t.ide.open_file(&mut t.app, std::path::Path::new(""), None).unwrap();
+    let text = "// unsaved draft\n";
+    t.app.find_mut::<CodeWindow>(id).unwrap().editor_mut().fe.editor.insert_text(text, false);
+
+    for cmd in [CM_CLOSE_PROJECT, cm::YES, cm::CANCEL, cm::OK] {
+        t.app.put_event(Event::command_event(cmd));
+    }
+    t.pump();
+
+    assert!(t.ide.project.is_some());
+    let editor = t.app.find::<CodeWindow>(id).unwrap().editor();
+    assert!(editor.fe.file_name.as_os_str().is_empty());
+    assert!(editor.fe.editor.modified);
+    assert_eq!(editor.fe.editor.text().trim_end(), text.trim_end());
+}
+
+#[test]
+fn closing_project_saves_untitled_document_to_selected_path() {
+    let mut t = T::new("close_untitled_save");
+    let id = t.ide.open_file(&mut t.app, std::path::Path::new(""), None).unwrap();
+    let text = "unsaved draft";
+    t.app.find_mut::<CodeWindow>(id).unwrap().editor_mut().fe.editor.insert_text(text, false);
+    let path = t.dir.join("draft.txt");
+
+    t.app.put_event(Event::command_event(CM_CLOSE_PROJECT));
+    t.app.put_event(Event::command_event(cm::YES));
+    for key in t.typed(path.to_str().unwrap()) {
+        t.app.put_event(Event::KeyDown(key));
+    }
+    t.app.put_event(Event::command_event(cm::OK));
+    t.pump();
+
+    assert!(t.ide.project.is_none(), "{}", t.screen());
+    assert!(t.app.find::<CodeWindow>(id).is_none());
+    assert_eq!(std::fs::read_to_string(path).unwrap().trim_end(), text);
 }
 
 impl Drop for T {
@@ -292,6 +336,56 @@ fn rustfmt_on_save() {
     let m = t.app.find::<ride::toolwins::MessagesWindow>(t.ide.messages.unwrap()).unwrap();
     assert!(m.entries.iter().any(|e| e.text.contains("rustfmt: src/messy.rs не отформатирован")), "{:?}", m.entries);
     assert!(m.entries.iter().any(|e| e.loc.as_ref().map(|l| l.0.ends_with("messy.rs")).unwrap_or(false)));
+}
+
+#[test]
+fn saving_can_skip_a_slow_formatter_from_the_ui() {
+    skip_slow_formatter("fmt_skip_save", cm::SAVE);
+}
+
+#[test]
+fn closing_can_skip_a_slow_formatter_and_save_the_document() {
+    skip_slow_formatter("fmt_skip_close", cm::CLOSE);
+}
+
+fn skip_slow_formatter(name: &str, command: u16) {
+    let answers = std::rc::Rc::new(std::cell::RefCell::new(std::collections::VecDeque::new()));
+    let before_read: BeforeRead = Default::default();
+    let mut inner = HeadlessBackend::new(120, 40);
+    inner.esc_budget = 0;
+    let mut t = T::with_backend(name, Box::new(Answering { inner, answers: answers.clone(), before_read: Some(before_read.clone()) }));
+    let src = t.dir.join("src");
+    let file = src.join("draft.rs");
+    std::fs::write(&file, "").unwrap();
+    let id = t.ide.open_file(&mut t.app, &file, None).unwrap();
+    let cmd = if cfg!(windows) {
+        std::fs::write(src.join("slow.cmd"), "@powershell -NoProfile -Command Start-Sleep -Seconds 8\r\n").unwrap();
+        "cmd /D /C slow.cmd"
+    } else {
+        std::fs::write(src.join("slow.sh"), "sleep 8\n").unwrap();
+        "sh slow.sh"
+    };
+    let text = "fn  main() {}\n";
+    let editor = t.app.find_mut::<CodeWindow>(id).unwrap().editor_mut();
+    editor.fe.editor.insert_text(text, false);
+    editor.fmt_cmd = Some(cmd.into());
+    *before_read.borrow_mut() = Some(Box::new(|frame| {
+        assert!(frame.unwrap().to_text().contains("Пропустить форматирование"));
+    }));
+    answers.borrow_mut().push_back(kb::key(Key::Esc));
+    if command == cm::CLOSE {
+        answers.borrow_mut().push_back(kb::ENTER);
+    }
+    let started = std::time::Instant::now();
+    t.cmd(command);
+    assert!(started.elapsed() < std::time::Duration::from_secs(3));
+    assert!(before_read.borrow().is_none());
+    assert_eq!(std::fs::read_to_string(file).unwrap().trim_end(), text.trim_end());
+    if command == cm::CLOSE {
+        assert!(t.app.find::<CodeWindow>(id).is_none());
+    } else {
+        assert!(!t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor.modified);
+    }
 }
 
 /// «Новый проект»: каталог с Cargo.toml и main.rs; main.rs открыт слева,
@@ -890,6 +984,40 @@ fn find_and_replace_in_files() {
     assert_eq!(std::fs::read_to_string(src.join("b.rs")).unwrap(), "let new_name_x = 1;\nnew_name\n");
 }
 
+#[test]
+fn replace_in_files_preserves_external_edits_after_preview() {
+    let answers = std::rc::Rc::new(std::cell::RefCell::new(std::collections::VecDeque::new()));
+    let before_read: BeforeRead = Default::default();
+    let mut inner = HeadlessBackend::new(120, 40);
+    inner.esc_budget = 0;
+    let mut t = T::with_backend("replace_external", Box::new(Answering { inner, answers: answers.clone(), before_read: Some(before_read.clone()) }));
+    let changed = t.dir.join("src/changed.txt");
+    let unchanged = t.dir.join("src/unchanged.txt");
+    std::fs::write(&changed, "old_name\n").unwrap();
+    std::fs::write(&unchanged, "old_name\n").unwrap();
+
+    t.app.put_event(Event::command_event(CM_REPLACE_FILES));
+    for key in t.typed("old_name").into_iter().chain([KeyEvent::new(Key::Tab, Mods::NONE)]).chain(t.typed("new_name")) {
+        t.app.put_event(Event::KeyDown(key));
+    }
+    t.app.put_event(Event::command_event(cm::OK));
+    // Ввод через терминал начинается после событий диалога поиска.
+    // Перед ответом на подтверждение проверяем, что предпросмотр уже построен.
+    let external = changed.clone();
+    *before_read.borrow_mut() = Some(Box::new(move |frame| {
+        assert!(frame.unwrap().to_text().contains("Заменить вхождений"));
+        std::fs::write(external, "external change\n").unwrap();
+    }));
+    answers.borrow_mut().push_back(kb::ENTER);
+    t.pump();
+
+    assert_eq!(std::fs::read_to_string(changed).unwrap(), "external change\n");
+    assert_eq!(std::fs::read_to_string(unchanged).unwrap(), "new_name\n");
+    let output = messages(&t).join("\n");
+    assert!(output.contains("файл изменился после предпросмотра"), "{output}");
+    assert!(output.contains("Заменено: 1"), "{output}");
+}
+
 /// Дерево проекта: Ins — новый модуль (объявлен в main.rs), Ctrl+R —
 /// переименование (объявление и окно следом), Del — удаление.
 #[test]
@@ -1116,9 +1244,12 @@ edition = \"2021\"
 /// Терминал теста, который отвечает модальным окнам: клавиши из `answers`
 /// приходят, только когда очередь программы пуста — то есть уже внутри
 /// диалога, открытого командой из этой очереди.
+type BeforeRead = std::rc::Rc<std::cell::RefCell<Option<Box<dyn FnOnce(Option<&tvision::ScreenBuffer>)>>>>;
+
 struct Answering {
     inner: HeadlessBackend,
     answers: std::rc::Rc<std::cell::RefCell<std::collections::VecDeque<KeyEvent>>>,
+    before_read: Option<BeforeRead>,
 }
 
 impl tvision::platform::Backend for Answering {
@@ -1126,6 +1257,9 @@ impl tvision::platform::Backend for Answering {
         self.inner.size()
     }
     fn read(&mut self, timeout: std::time::Duration) -> Option<tvision::platform::RawEvent> {
+        if let Some(callback) = self.before_read.as_ref().and_then(|hook| hook.borrow_mut().take()) {
+            callback(self.inner.last_frame());
+        }
         match self.answers.borrow_mut().pop_front() {
             Some(k) => Some(tvision::platform::RawEvent::Key(k)),
             None => self.inner.read(timeout),
@@ -1153,7 +1287,7 @@ fn project_tree_context_menu() {
     let mut inner = HeadlessBackend::new(120, 40);
     inner.esc_budget = 0;
     let answers = std::rc::Rc::new(std::cell::RefCell::new(std::collections::VecDeque::new()));
-    let backend = Answering { inner, answers: answers.clone() };
+    let backend = Answering { inner, answers: answers.clone(), before_read: None };
     let mut app = Program::new(Box::new(backend), Some(menu_bar()), Some(status_line()));
     let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
     ide.startup(&mut app, vec![p.file().display().to_string()]);

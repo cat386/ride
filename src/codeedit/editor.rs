@@ -4,6 +4,9 @@
 use tvision::*;
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
 
 use crate::cmds::*;
 use crate::highlight::Lang;
@@ -62,6 +65,8 @@ pub struct CodeEditor {
     pub fmt_cmd: Option<String>,
     /// Ошибка последнего форматирования (среда забирает её в окно сообщений).
     pub fmt_error: Option<String>,
+    /// Команда, повторённая после фонового форматирования.
+    pub(super) formatted_command: Option<u16>,
     /// Отпечаток файла на диске, с которым совпадает текст редактора
     /// (`None` — файла нет). Среда сверяет его с диском в простое.
     pub disk: Option<DiskStamp>,
@@ -129,6 +134,7 @@ impl CodeEditor {
             auto_closed: Vec::new(),
             fmt_cmd: None,
             fmt_error: None,
+            formatted_command: None,
             disk: disk_stamp(path),
             hl_cache: Default::default(),
         }
@@ -168,31 +174,76 @@ impl CodeEditor {
         self.completion = None;
     }
 
-    /// Отформатировать текст rustfmt (если включено и это файл .rs).
-    /// Курсор остаётся на той же строке; правка — один шаг отмены.
-    /// `true` — текст изменился. При ошибке текст не трогается, а
-    /// сообщение кладётся в `fmt_error`.
-    pub fn format_now(&mut self) -> bool {
-        let Some(cmd) = self.fmt_cmd.clone() else { return false };
-        let path = self.fe.file_name.clone();
-        if self.lang != Lang::Rust || path.extension().map(|x| x != "rs").unwrap_or(true) {
+    fn should_format(&self) -> bool {
+        self.fmt_cmd.is_some() && self.fe.file_name.extension().is_some_and(|ext| ext == "rs")
+    }
+
+    /// Подготовить сохранение или закрытие из обработчика представления.
+    pub(super) fn defer_format(&mut self, ctx: &mut Ctx, command: u16, target: Option<ViewId>) -> bool {
+        if self.formatted_command == Some(command) {
+            self.formatted_command = None;
             return false;
         }
-        let text = self.fe.editor.text();
-        let new = match crate::rustfmt::format(&text, &path, &cmd) {
-            Ok(t) => t,
-            Err(err) => {
-                self.fmt_error = Some(err);
-                return false;
+        if !self.should_format() {
+            return false;
+        }
+        let id = self.vs().id;
+        ctx.with_program(move |app| {
+            Self::format_in(app, id);
+            if let Some(editor) = app.find_mut::<Self>(id) {
+                editor.formatted_command = Some(command);
+                app.focus(id);
+                app.put_event(Event::Command(Message::with(command, target.map_or(Info::None, Info::Id))));
             }
-        };
-        // Редактор хранит строки без завершающего «\n» у последней:
-        // сравниваем без учёта перевода строки в конце файла.
-        if new.trim_end_matches('\n') == text.trim_end_matches('\n') {
-            return false;
-        }
-        self.replace_text(&new);
+        });
         true
+    }
+
+    /// Дождаться форматтера в отзывчивом диалоге. При пропуске или ошибке
+    /// дальнейшее сохранение использует исходный текст.
+    pub(crate) fn format_in(app: &mut Program, id: ViewId) {
+        let Some(editor) = app.find::<Self>(id).filter(|e| e.should_format()) else { return };
+        let cmd = editor.fmt_cmd.clone().expect("форматирование включено");
+        let path = editor.fe.file_name.clone();
+        let text = editor.fe.editor.text();
+        let input = text.clone();
+        let file = path.clone();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let worker_cancel = cancel.clone();
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = send.send(crate::rustfmt::format_cancellable(&input, &file, &cmd, &worker_cancel));
+        });
+
+        let mut result = None;
+        let mut dialog = Dialog::centered(52, 8, "Форматирование Rust");
+        dialog.add(StaticText::new(Rect::new(3, 2, 49, 4), "Ожидание результата rustfmt…"));
+        let skip = dialog.add(Button::new(Rect::new(7, 5, 45, 7), "~П~ропустить форматирование", cm::CANCEL, bf::NORMAL));
+        dialog.select(skip);
+        let (answer, _) = app.exec_dialog_idle(crate::dialogs::flat(dialog), |_, _| {
+            result = match receive.recv_timeout(Duration::from_millis(5)) {
+                Ok(result) => Some(result),
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Some(Err("поток форматирования завершился без результата".into())),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
+            };
+            result.as_ref().map(|_| cm::OK)
+        });
+        if answer != cm::OK {
+            cancel.store(true, Ordering::Relaxed);
+            return;
+        }
+        let Some(editor) = app.find_mut::<Self>(id) else { return };
+        if editor.fe.file_name != path || editor.fe.editor.text() != text {
+            return;
+        }
+        match result {
+            Some(Ok(new)) if new.trim_end_matches('\n') != text.trim_end_matches('\n') => {
+                editor.replace_text(&new);
+                app.put_event(Event::Broadcast(Message::new(CM_REFRESH)));
+            }
+            Some(Err(err)) => editor.fmt_error = Some(err),
+            _ => {}
+        }
     }
 
     /// Текст строки до только что набранного символа (слева от курсора).

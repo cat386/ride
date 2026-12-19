@@ -32,7 +32,9 @@ fn switcher_lists_files_and_moves_focus() {
     let project = Project::create(&root.join("proj"), "demo").unwrap();
     let main = project.dir.join("src/main.rs");
     let util = project.dir.join("src/util.rs");
-    let outside = root.join("outside.rs");
+    // Такой абсолютный путь длиннее строки списка даже при коротком TEMP.
+    let outside = root.join("external".repeat(12)).join("outside.rs");
+    std::fs::create_dir_all(outside.parent().unwrap()).unwrap();
     std::fs::write(&util, "pub fn util() {}\n").unwrap();
     std::fs::write(&outside, "fn outside() {}\n").unwrap();
 
@@ -58,7 +60,7 @@ fn switcher_lists_files_and_moves_focus() {
     let screen = switch(&mut ide, &mut app, &[Key::Esc]);
     assert!(screen.contains("Открытые окна"), "{screen}");
     let rows: Vec<&str> = screen.lines().filter(|l| l.contains('║')).collect();
-    let row_of = |name: &str| rows.iter().position(|l| l.contains(&format!("║ {name} "))).unwrap_or_else(|| panic!("{name}\n{screen}"));
+    let row_of = |name: &str| rows.iter().position(|l| l.contains(&format!("║   {name} "))).unwrap_or_else(|| panic!("{name}\n{screen}"));
     assert!(row_of("outside.rs") < row_of("util.rs") && row_of("util.rs") < row_of("main.rs"), "{screen}");
     assert_eq!(Ide::current_window(&app), Some(outside_id));
 
@@ -74,16 +76,15 @@ fn switcher_lists_files_and_moves_focus() {
     assert_eq!(top, Some(main_id));
     assert_eq!(names(&ide, &app), ["main.rs", "util.rs", "outside.rs"]);
 
-    // Несохранённые правки — звёздочка в конце строки.
+    // Отметка видна даже рядом со строкой с длинным абсолютным путём.
     app.find_mut::<CodeWindow>(util_id).unwrap().editor_mut().fe.editor.insert_text("// правка\n", false);
     let files = ide.open_files(&app);
     assert_eq!(files.iter().map(|f| f.modified).collect::<Vec<_>>(), [false, true, false]);
     let rows = open_file_rows(&files);
-    assert!(rows[1].ends_with('*') && !rows[0].ends_with('*'), "{rows:?}");
+    assert!(rows[1].starts_with("* util.rs") && rows[0].starts_with("  main.rs"), "{rows:?}");
     let screen = switch(&mut ide, &mut app, &[Key::Esc]);
-    let line = screen.lines().find(|l| l.contains("util.rs")).unwrap();
-    assert!(line.contains("* "), "{line}");
-    assert!(!screen.lines().find(|l| l.contains("main.rs") && l.contains("src")).unwrap().contains("* "));
+    assert!(screen.contains("║ * util.rs"), "{screen}");
+    assert!(screen.contains("║   main.rs"), "{screen}");
     assert_eq!(Ide::current_window(&app), Some(main_id));
 
     let _ = std::fs::remove_dir_all(root);

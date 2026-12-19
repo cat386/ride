@@ -137,11 +137,22 @@ impl View for CodeWindow {
     }
 
     fn handle_event(&mut self, ev: &mut Event, ctx: &mut Ctx) {
+        let id = self.vs().id;
+        if matches!(ev, Event::Command(m) if m.command == cm::CLOSE && (m.info == Info::None || m.info == Info::Id(id)))
+            && self.editor().fe.editor.modified
+            && self.editor_mut().defer_format(ctx, cm::CLOSE, Some(id))
+        {
+            ev.clear();
+            return;
+        }
         self.win.handle_window_event(ev, ctx);
         self.sync();
     }
 
     fn valid(&mut self, command: u16, ctx: &mut Ctx) -> bool {
+        if command == cm::QUIT && self.editor().fe.editor.modified && self.editor_mut().defer_format(ctx, command, None) {
+            return false;
+        }
         self.win.group.valid(command, ctx)
     }
 

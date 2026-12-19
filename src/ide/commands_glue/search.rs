@@ -134,16 +134,28 @@ impl Ide {
         }
         // Открытые файлы меняются в редакторе (правку можно отменить Ctrl+Z,
         // сохранение — за пользователем), закрытые — атомарной записью на диск.
-        let (mut in_editor, mut on_disk, mut errors) = (0, 0, Vec::new());
+        let (mut in_editor, mut on_disk, mut replaced, mut errors) = (0, 0, 0, Vec::new());
         for f in &found {
-            let (text, _) = textsearch::replace_in_text(&f.text, &o);
-            match f.open.and_then(|id| app.find_mut::<CodeWindow>(id)) {
-                Some(w) => {
+            let (text, count) = textsearch::replace_in_text(&f.text, &o);
+            match f.open {
+                Some(id) => {
+                    let Some(w) = app.find_mut::<CodeWindow>(id) else {
+                        errors.push(format!("{}: окно закрыто, замена пропущена", f.path.display()));
+                        continue;
+                    };
+                    if !crate::ide::same_file(&w.path(), &f.path) || w.editor().fe.editor.text() != f.text {
+                        errors.push(format!("{}: документ изменился после предпросмотра, замена пропущена", f.path.display()));
+                        continue;
+                    }
                     w.editor_mut().replace_text(&text);
                     in_editor += 1;
+                    replaced += count;
                 }
-                None => match crate::fileio::write_atomic(&f.path, &text) {
-                    Ok(()) => on_disk += 1,
+                None => match crate::fileio::write_atomic_if_unchanged(&f.path, &text, &f.text) {
+                    Ok(()) => {
+                        on_disk += 1;
+                        replaced += count;
+                    }
                     Err(e) => errors.push(format!("{}: {e}", f.path.display())),
                 },
             }
@@ -154,7 +166,7 @@ impl Ide {
         // Текст правился не из события: CM_REFRESH обновит полосы прокрутки,
         // индикаторы и доступность команд.
         app.put_event(Event::Broadcast(Message::new(CM_REFRESH)));
-        self.say(app, &format!("— Заменено: {n}; файлов в редакторе: {in_editor} (не сохранены — Shift+F2), на диске: {on_disk}."));
+        self.say(app, &format!("— Заменено: {replaced}; файлов в редакторе: {in_editor} (не сохранены — Shift+F2), на диске: {on_disk}."));
     }
 }
 

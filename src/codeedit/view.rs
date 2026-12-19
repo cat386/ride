@@ -330,16 +330,17 @@ impl View for CodeEditor {
             }
         }
         // Сохранение: сначала rustfmt.
-        let saving = focused && matches!(ev.command(), Some(cm::SAVE) | Some(cm::SAVE_AS));
-        if saving && self.format_now() {
-            self.resync(ctx);
+        let save = ev.command().filter(|c| focused && matches!(*c, cm::SAVE | cm::SAVE_AS));
+        if save.is_some_and(|command| self.defer_format(ctx, command, None)) {
+            ev.clear();
+            return;
         }
         let key = match ev {
             Event::KeyDown(k) if focused => Some(k.key),
             _ => None,
         };
         self.fe.handle_event(ev, ctx);
-        if saving {
+        if save.is_some() {
             self.mark_saved();
         }
         if let Some(k) = key {
@@ -358,10 +359,6 @@ impl View for CodeEditor {
     }
 
     fn valid(&mut self, command: u16, ctx: &mut Ctx) -> bool {
-        // Закрытие с вопросом «сохранить?» — сохранится уже отформатированный текст.
-        if matches!(command, cm::CLOSE | cm::QUIT) && self.fe.editor.modified && self.format_now() {
-            self.resync(ctx);
-        }
         self.fe.valid(command, ctx)
     }
 

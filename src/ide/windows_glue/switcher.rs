@@ -30,16 +30,14 @@ impl OpenFile {
     }
 }
 
-/// Строки списка с выровненными столбцами: имя, путь, `*`.
+/// Отметка правок ставится в начале строки, чтобы оставаться видимой при обрезке списка.
 pub fn open_file_rows(files: &[OpenFile]) -> Vec<String> {
-    let width = |s: &str| s.chars().count();
-    let name_w = files.iter().map(|f| width(&f.name)).max().unwrap_or(0);
-    let path_w = files.iter().map(|f| width(&f.path)).max().unwrap_or(0);
+    let name_w = files.iter().map(|f| f.name.chars().count()).max().unwrap_or(0);
     files
         .iter()
         .map(|f| {
             let mark = if f.modified { "*" } else { " " };
-            let row = format!("{:<nw$}  {:<pw$}  {mark}", f.name, f.path, nw = name_w, pw = path_w);
+            let row = format!("{mark} {:<name_w$}  {}", f.name, f.path);
             row.trim_end().to_string()
         })
         .collect()

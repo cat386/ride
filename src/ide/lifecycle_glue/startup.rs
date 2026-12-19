@@ -48,8 +48,8 @@ impl Ide {
 
     /// Завершение: запомнить открытые файлы и настройки.
     pub fn shutdown(&mut self, app: &mut Program) {
-        if let Some(job) = &self.job {
-            job.kill();
+        if let Some(job) = &mut self.job {
+            job.stop_and_wait();
         }
         for c in [self.lsp.take(), self.lsp_toml.take()].into_iter().flatten() {
             c.stop();

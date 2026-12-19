@@ -4,10 +4,14 @@
 
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+pub(crate) mod process;
+use process::ProcessTree;
 
 /// Что прислал фоновый процесс.
 #[derive(Debug, Clone, PartialEq)]
@@ -32,7 +36,7 @@ pub enum After {
 /// Фоновая задача cargo.
 pub struct Job {
     rx: Receiver<JobMsg>,
-    child: Arc<Mutex<Option<Child>>>,
+    worker: Option<std::thread::JoinHandle<()>>,
     /// Описание («Сборка», «Проверка»…).
     pub what: String,
     /// Когда задача запущена (для времени в итоге).
@@ -42,7 +46,7 @@ pub struct Job {
     /// Процесс завершился (сообщение `Done` получено).
     pub finished: bool,
     /// Остановлена пользователем (итог — «остановлено», а не «с ошибками»).
-    stopped: std::cell::Cell<bool>,
+    stopped: Arc<AtomicBool>,
 }
 
 /// Поток чтения вывода процесса: каждая строка (без `\r\n`, с заменой
@@ -73,44 +77,56 @@ impl Job {
         cmd.args(args).current_dir(dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         // Цветной вывод в окно сообщений не нужен.
         cmd.env("CARGO_TERM_COLOR", "never");
-        let mut child = cmd.spawn().map_err(|e| format!("не удалось запустить «{}»: {}", program, e))?;
+        let (mut child, tree) = ProcessTree::spawn(&mut cmd).map_err(|e| format!("не удалось запустить «{}»: {}", program, e))?;
         let (tx, rx) = channel();
         let out = child.stdout.take().map(|o| pump(o, tx.clone()));
         let err = child.stderr.take().map(|e| pump(e, tx.clone()));
-        let child = Arc::new(Mutex::new(Some(child)));
-        let ch = child.clone();
-        std::thread::spawn(move || {
-            // Сначала дочитываем вывод, потом ждём завершения.
-            if let Some(h) = out {
-                let _ = h.join();
-            }
-            if let Some(h) = err {
-                let _ = h.join();
-            }
+        let stopped = Arc::new(AtomicBool::new(false));
+        let stop = stopped.clone();
+        let worker = std::thread::spawn(move || {
             let code = loop {
-                let mut g = ch.lock().unwrap();
-                match g.as_mut() {
-                    None => break None,
-                    Some(c) => match c.try_wait() {
-                        Ok(Some(st)) => break st.code(),
-                        Ok(None) => {}
-                        Err(_) => break None,
-                    },
+                if stop.load(Ordering::Relaxed) {
+                    match tree.terminate(&mut child) {
+                        Ok(()) => {
+                            let _ = child.wait();
+                        }
+                        Err(e) => {
+                            stop.store(false, Ordering::Relaxed);
+                            let _ = tx.send(JobMsg::Line(format!("Не удалось остановить процесс: {e}")));
+                        }
+                    }
+                    // Потомок может удерживать канал даже после выхода cargo.
+                    // Подтверждение остановки не зависит от читателей.
+                    break None;
                 }
-                drop(g);
+                match child.try_wait() {
+                    Ok(Some(st)) if out.as_ref().is_none_or(|h| h.is_finished()) && err.as_ref().is_none_or(|h| h.is_finished()) => {
+                        break st.code();
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        let _ = tx.send(JobMsg::Line(format!("Не удалось дождаться процесса: {e}")));
+                        break None;
+                    }
+                }
                 std::thread::sleep(Duration::from_millis(30));
             };
             let _ = tx.send(JobMsg::Done(code));
         });
-        Ok(Job { rx, child, what: what.into(), started: Instant::now(), after, finished: false, stopped: Default::default() })
+        Ok(Job { rx, worker: Some(worker), what: what.into(), started: Instant::now(), after, finished: false, stopped })
     }
 
     /// Забрать накопившийся вывод.
     pub fn poll(&mut self) -> Vec<JobMsg> {
         let mut v = Vec::new();
+        if self.finished {
+            return v;
+        }
         while let Ok(m) = self.rx.try_recv() {
             if matches!(m, JobMsg::Done(_)) {
                 self.finished = true;
+                v.push(m);
+                break;
             }
             v.push(m);
         }
@@ -119,15 +135,20 @@ impl Job {
 
     /// Остановить процесс.
     pub fn kill(&self) {
-        self.stopped.set(true);
-        if let Some(c) = self.child.lock().unwrap().as_mut() {
-            let _ = c.kill();
+        self.stopped.store(true, Ordering::Relaxed);
+    }
+
+    /// При выходе дождаться отправки сигнала и завершения корневого процесса.
+    pub(crate) fn stop_and_wait(&mut self) {
+        self.kill();
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
         }
     }
 
     /// Была ли задача остановлена через [`Job::kill`].
     pub fn stopped(&self) -> bool {
-        self.stopped.get()
+        self.stopped.load(Ordering::Relaxed)
     }
 
     /// Дождаться завершения (для тестов): весь вывод.

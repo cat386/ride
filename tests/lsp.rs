@@ -253,6 +253,19 @@ fn diagnostics_follow_typing() {
 }
 
 #[test]
+fn diagnostics_follow_buffer_replacement_with_modified_flag_unchanged() {
+    let mut t = T::new("revision_replace");
+    assert!(t.wait(|t| t.ed().diags.len() == 2));
+    assert!(!t.ed().fe.editor.modified);
+
+    let ed = &mut t.app.find_mut::<CodeWindow>(t.win).unwrap().editor_mut().fe.editor;
+    ed.set_text("fn main() {}\n");
+    assert!(!ed.modified);
+    t.ide.sync_docs(&mut t.app, true);
+    assert!(t.wait(|t| t.ed().diags.is_empty()));
+}
+
+#[test]
 fn completion_popup() {
     let mut t = T::new("compl");
     // Само после «.»: строка 7 «    s» → «    s.».

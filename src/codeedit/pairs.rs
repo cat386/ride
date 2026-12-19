@@ -358,7 +358,7 @@ mod tests {
         let text = "fn f() {\n/* (\n  { */\n  g(\"(\");\n}\nlet c = '\"';";
         let lines: Vec<&str> = text.split('\n').collect();
         let mut cache = super::super::hlcache::HlCache::default();
-        cache.sync(text.to_string(), Lang::Rust);
+        cache.sync(Lang::Rust, 0, || text.to_string());
         for (l, line) in lines.iter().enumerate() {
             for col in 0..=line.chars().count() {
                 let mut start = |i| cache.state_at(i);

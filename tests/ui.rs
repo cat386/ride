@@ -279,6 +279,40 @@ fn cursor_line_and_column_highlight() {
 /// Курсор у скобки — обе скобки пары другим цветом; курсор не у скобки —
 /// подсветки нет. Выделение текста при этом не появляется.
 #[test]
+fn horizontal_scroll_limit_tracks_line_width_after_edit_undo_and_redo() {
+    let mut t = T::new("line_width_cache");
+    let path = t.dir.join("src/widths.txt");
+    std::fs::write(&path, format!("\t{}\n{}\n", "界".repeat(90), "x".repeat(140))).unwrap();
+    let id = t.ide.open_file(&mut t.app, &path, None).unwrap();
+    t.pump();
+
+    let assert_width = |t: &T, width: i32| {
+        let e = &t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor;
+        let scrollbar = t.app.find::<ScrollBar>(e.h_scroll.unwrap()).unwrap();
+        assert_eq!(scrollbar.max, (width + 1 - e.vs.size.x).max(0), "{}", e.text());
+    };
+    assert_width(&t, 188);
+
+    let editor = &mut t.app.find_mut::<CodeWindow>(id).unwrap().editor_mut().fe.editor;
+    editor.set_select(Pos::new(0, 0), Pos::new(1, 0));
+    t.cmd(cm::CLEAR);
+    assert_width(&t, 140);
+    t.cmd(cm::UNDO);
+    assert_width(&t, 188);
+    t.cmd(cm::REDO);
+    assert_width(&t, 140);
+
+    let editor = &mut t.app.find_mut::<CodeWindow>(id).unwrap().editor_mut().fe.editor;
+    editor.set_text("short\n");
+    t.key(kb::key(Key::Right));
+    assert_width(&t, 5);
+    let editor = &mut t.app.find_mut::<CodeWindow>(id).unwrap().editor_mut().fe.editor;
+    editor.insert_text(&format!("\n{}\n", "界".repeat(100)), false);
+    t.key(kb::key(Key::Right));
+    assert_width(&t, 200);
+}
+
+#[test]
 fn matching_bracket_highlight() {
     let mut t = T::new("pair");
     let f = t.dir.join("src").join("pair.rs");

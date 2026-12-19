@@ -17,6 +17,7 @@ fn main() -> std::io::Result<()> {
     let mut ide = Ide::new(Config::load(), false);
     let backend = ride::hover::HoverBackend::new(tvision::platform::default_backend()?, ide.lsp_state.pointer.clone());
     let mut app = Program::new(Box::new(backend), Some(menu_bar()), Some(status_line()));
+    app.set_idle_redraw_interval(Some(std::time::Duration::from_millis(500)));
     if tvision::color::color_mode() == tvision::color::ColorMode::Ansi16 {
         app.palette = tvision::color::palettes::APP_COLOR.to_vec();
     }

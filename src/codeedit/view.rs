@@ -59,8 +59,8 @@ impl View for CodeEditor {
         let dx = ed.delta.x.max(0) as usize;
         // Состояние разбора на первой видимой строке. Немного строк выше
         // экрана — прямой разбор (он не дороже сверки кэша с текстом), много —
-        // кэш: он сверяется с текстом и разбирает только строки после первой
-        // изменённой.
+        // кэш: после изменения ревизии сверяет текст и разбирает только
+        // строки после первой изменённой.
         let mut state = State::Normal;
         let mut synced = false;
         if self.lang != Lang::Plain {
@@ -72,7 +72,7 @@ impl View for CodeEditor {
                 }
             } else {
                 let mut cache = self.hl_cache.borrow_mut();
-                cache.sync(ed.text(), self.lang);
+                cache.sync(self.lang, ed.revision(), || ed.text());
                 synced = true;
                 state = cache.state_at(above);
             }
@@ -90,7 +90,7 @@ impl View for CodeEditor {
             let mut cache = self.hl_cache.borrow_mut();
             let mut start = |i| {
                 if !synced {
-                    cache.sync(ed.text(), self.lang);
+                    cache.sync(self.lang, ed.revision(), || ed.text());
                     synced = true;
                 }
                 cache.state_at(i)

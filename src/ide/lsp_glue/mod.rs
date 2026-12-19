@@ -39,10 +39,33 @@ pub const CHANGE_DELAY: Duration = Duration::from_millis(300);
 pub struct DocSync {
     /// Что сервер знает о тексте.
     sent: String,
-    /// Когда текст впервые разошёлся с отправленным.
+    /// Окно и ревизия последнего текста, сверенного с сервером.
+    checked: Option<(ViewId, u64)>,
+    /// Когда обнаружена ещё не сверенная ревизия.
     changed: Option<Instant>,
     /// Флаг «изменён» на прошлой проверке (true → false значит «сохранён»).
     modified: bool,
+}
+
+impl DocSync {
+    fn update_text(&mut self, version: (ViewId, u64), now: Instant, flush: bool, read_text: impl FnOnce() -> String) -> Option<&str> {
+        if self.checked == Some(version) {
+            self.changed = None;
+            return None;
+        }
+        let since = *self.changed.get_or_insert(now);
+        if !flush && now.duration_since(since) < CHANGE_DELAY {
+            return None;
+        }
+        let text = read_text();
+        self.checked = Some(version);
+        self.changed = None;
+        if text == self.sent {
+            return None;
+        }
+        self.sent = text;
+        Some(&self.sent)
+    }
 }
 
 /// Какой сервер отвечает за файл.

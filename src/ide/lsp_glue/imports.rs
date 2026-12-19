@@ -1,6 +1,6 @@
 //! Общие импорты для `impl Ide` в подмодулях LSP.
 
-pub(crate) use super::{apply_text_edits, DocSync, HoverKey, LspState, Srv, Wait, CHANGE_DELAY};
+pub(crate) use super::{apply_text_edits, DocSync, HoverKey, LspState, Srv, Wait};
 pub(crate) use crate::codeedit::CodeWindow;
 pub(crate) use crate::ide::same_file;
 pub(crate) use crate::ide::Ide;

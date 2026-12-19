@@ -44,6 +44,24 @@ fn cargo_lines() {
 }
 
 #[test]
+fn owned_cargo_lines_preserve_buffer_text_and_locations() {
+    let original = String::from("   WARNING: café  \r\n");
+    let ptr = original.as_ptr();
+    let entry = parse_owned_cargo_line(original);
+    assert_eq!(entry.text.as_ptr(), ptr);
+    assert_eq!(entry.text, "   WARNING: café");
+    assert_eq!((entry.kind, entry.loc), (MsgKind::Warning, None));
+
+    let entry = parse_owned_cargo_line(r"--> C:\проект\src\файл.rs:12:34: warning: заметка".into());
+    assert_eq!(entry.kind, MsgKind::Warning);
+    assert_eq!(entry.loc, Some((r"C:\проект\src\файл.rs".into(), 12, 34)));
+    let entry = parse_owned_cargo_line("src/main.rs:99999999999999999999999999999999:7: help: пример".into());
+    assert_eq!(entry.kind, MsgKind::Note);
+    assert_eq!(entry.loc, Some(("src/main.rs".into(), 1, 7)));
+    assert_eq!(parse_owned_cargo_line("status:12:bad: an ordinary line".into()).loc, None);
+}
+
+#[test]
 fn test_failures_and_results_are_parsed() {
     // Новый формат паники (Rust 1.73+): место в конце строки.
     let e = parse_cargo_line("thread 'parser::tests::adds' panicked at src/parser.rs:14:9:");

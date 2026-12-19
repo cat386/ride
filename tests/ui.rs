@@ -1234,7 +1234,7 @@ fn build_output_yields_to_ui_and_keeps_summary_after_last_line() {
     t.app.put_event(Event::command_event(CM_SHOW_PROJECT));
     assert!(!t.app.step(&mut t.ide));
     let first_slice = messages(&t).iter().filter(|line| line.contains("output_slice_")).count();
-    assert!((1..=4096).contains(&first_slice), "{first_slice}");
+    assert!((1..=8192).contains(&first_slice), "{first_slice}");
     assert!(t.ide.job.is_some(), "результат ещё не должен быть показан");
     assert!(t.app.step(&mut t.ide));
     assert_eq!(Ide::current_window(&t.app), t.ide.project_win);

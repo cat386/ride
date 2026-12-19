@@ -4,7 +4,7 @@ use super::imports::*;
 use std::time::{Duration, Instant};
 
 const OUTPUT_TIME_SLICE: Duration = Duration::from_millis(3);
-const OUTPUT_LINES_PER_TURN: usize = 4096;
+const OUTPUT_LINES_PER_TURN: usize = 8192;
 const OUTPUT_POLL_INTERVAL: Duration = Duration::from_millis(2);
 
 impl Ide {
@@ -65,12 +65,14 @@ impl Ide {
                 Some(JobMsg::Line(l)) => {
                     if !l.trim().is_empty() {
                         // Итоги тестов считаются по строкам «test result:» каждого бинарника.
-                        if let (Some(total), Some(add)) = (self.test_counts.as_mut(), crate::toolwins::test_result_counts(&l)) {
-                            total.add(add);
+                        if let Some(total) = self.test_counts.as_mut() {
+                            if let Some(add) = crate::toolwins::test_result_counts(&l) {
+                                total.add(add);
+                            }
                         }
                         // Строка cargo разбирается на место (файл:строка:столбец) и вид; ошибки
                         // с местом запоминаются отдельно — для окна «Ошибки и предупреждения».
-                        let e = parse_cargo_line(&l);
+                        let e = parse_owned_cargo_line(l);
                         if e.loc.is_some() && matches!(e.kind, MsgKind::Error | MsgKind::Warning) {
                             self.build_diags.push(e.clone());
                         }

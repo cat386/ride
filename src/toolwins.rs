@@ -465,7 +465,18 @@ pub fn test_result_counts(line: &str) -> Option<TestCounts> {
 /// `src/main.rs:12:5: error[E0425]: cannot find value`.
 pub fn parse_cargo_line(line: &str) -> MsgEntry {
     let t = line.trim_end();
-    let lower = t.trim_start().to_lowercase();
+    let (kind, loc) = classify_cargo_line(t);
+    MsgEntry { text: t.to_string(), kind, loc }
+}
+
+/// Сохраняет буфер строки, уже выделенный потоком чтения cargo.
+pub(crate) fn parse_owned_cargo_line(mut text: String) -> MsgEntry {
+    text.truncate(text.trim_end().len());
+    let (kind, loc) = classify_cargo_line(&text);
+    MsgEntry { text, kind, loc }
+}
+
+fn classify_cargo_line(t: &str) -> (MsgKind, Option<(String, usize, usize)>) {
     // Падение теста: «thread 'a::b' panicked at src/lib.rs:10:5:» (Rust 1.73+)
     // или «… panicked at 'сообщение', src/lib.rs:10:5» — место с пробелами
     // до пути общий разбор ниже не берёт.
@@ -476,14 +487,14 @@ pub fn parse_cargo_line(line: &str) -> MsgEntry {
         if let (Some(col), Some(line_no), Some(file)) = (it.next(), it.next(), it.next()) {
             if let (Ok(line_no), Ok(col)) = (line_no.parse::<usize>(), col.parse::<usize>()) {
                 if !file.is_empty() && !file.contains(' ') {
-                    return MsgEntry { text: t.to_string(), kind: MsgKind::Error, loc: Some((file.to_string(), line_no, col)) };
+                    return (MsgKind::Error, Some((file.to_string(), line_no, col)));
                 }
             }
         }
     }
     // «test a::b ... FAILED» — упавший тест (место — в строке «panicked at»).
     if t.starts_with("test ") && t.ends_with(" ... FAILED") {
-        return MsgEntry { text: t.to_string(), kind: MsgKind::Error, loc: None };
+        return (MsgKind::Error, None);
     }
     let kind_of = |s: &str| {
         let s = s.trim_start();
@@ -498,43 +509,29 @@ pub fn parse_cargo_line(line: &str) -> MsgEntry {
         }
     };
     // Ищем «:строка:столбец:» — путь может содержать «C:\».
-    let b: Vec<char> = t.chars().collect();
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == ':' {
-            let mut j = i + 1;
-            let ls = j;
-            while j < b.len() && b[j].is_ascii_digit() {
-                j += 1;
-            }
-            if j > ls && j < b.len() && b[j] == ':' {
-                let cs = j + 1;
-                let mut k = cs;
-                while k < b.len() && b[k].is_ascii_digit() {
-                    k += 1;
-                }
-                if k > cs && k < b.len() && b[k] == ':' {
-                    let file: String = b[..i].iter().collect();
-                    let line_no: usize = b[ls..j].iter().collect::<String>().parse().unwrap_or(1);
-                    let col: usize = b[cs..k].iter().collect::<String>().parse().unwrap_or(1);
-                    let rest: String = b[k + 1..].iter().collect();
-                    let file = file.trim().trim_start_matches("--> ").to_string();
-                    if !file.is_empty() && !file.contains(' ') {
-                        return MsgEntry { text: t.to_string(), kind: kind_of(&rest), loc: Some((file, line_no, col)) };
-                    }
-                }
-            }
+    for (i, _) in t.match_indices(':') {
+        let Some((line, tail)) = t[i + 1..].split_once(':') else { break };
+        if line.is_empty() || !line.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
         }
-        i += 1;
+        let Some((col, rest)) = tail.split_once(':') else { break };
+        if col.is_empty() || !col.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let file = t[..i].trim().trim_start_matches("--> ");
+        if !file.is_empty() && !file.contains(' ') {
+            return (kind_of(rest), Some((file.to_string(), line.parse().unwrap_or(1), col.parse().unwrap_or(1))));
+        }
     }
-    let kind = if lower.starts_with("error") {
+    let start = t.trim_start().as_bytes();
+    let kind = if start.get(..5).is_some_and(|p| p.eq_ignore_ascii_case(b"error")) {
         MsgKind::Error
-    } else if lower.starts_with("warning") {
+    } else if start.get(..7).is_some_and(|p| p.eq_ignore_ascii_case(b"warning")) {
         MsgKind::Warning
     } else {
         MsgKind::Info
     };
-    MsgEntry { text: t.to_string(), kind, loc: None }
+    (kind, None)
 }
 
 /// Верхняя координата Y области, куда встаёт панель над «Сообщениями».

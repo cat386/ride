@@ -1,4 +1,4 @@
-//! Запуск cargo в фоне: вывод построчно приходит через канал, среда
+//! Запуск cargo в фоне: вывод приходит порциями через канал, среда
 //! забирает его в простое и показывает в окне сообщений. Интерфейс при
 //! этом не замирает, сборку можно остановить.
 
@@ -22,6 +22,11 @@ pub enum JobMsg {
     Done(Option<i32>),
 }
 
+enum JobBatch {
+    Lines(Vec<String>),
+    Done(Option<i32>),
+}
+
 /// Что делать после успешной сборки.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum After {
@@ -35,7 +40,8 @@ pub enum After {
 
 /// Фоновая задача cargo.
 pub struct Job {
-    rx: Receiver<JobMsg>,
+    rx: Receiver<JobBatch>,
+    lines: std::vec::IntoIter<String>,
     worker: Option<std::thread::JoinHandle<()>>,
     /// Описание («Сборка», «Проверка»…).
     pub what: String,
@@ -49,23 +55,28 @@ pub struct Job {
     stopped: Arc<AtomicBool>,
 }
 
-/// Поток чтения вывода процесса: каждая строка (без `\r\n`, с заменой
-/// неверного UTF-8) уходит в канал как `JobMsg::Line`.
-fn pump<R: Read + Send + 'static>(r: R, tx: Sender<JobMsg>) -> std::thread::JoinHandle<()> {
+/// Поток чтения вывода процесса. Отправляет прочитанные строки до
+/// следующего блокирующего чтения, чтобы редкий вывод не ждал заполнения пачки.
+fn pump<R: Read + Send + 'static>(r: R, tx: Sender<JobBatch>) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let mut br = BufReader::new(r);
         let mut buf = Vec::new();
+        let mut lines = Vec::new();
         loop {
             buf.clear();
             match br.read_until(b'\n', &mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(_) => {
                     let s = String::from_utf8_lossy(&buf).trim_end_matches(['\r', '\n']).to_string();
-                    if tx.send(JobMsg::Line(s)).is_err() {
+                    lines.push(s);
+                    if (lines.len() >= 256 || !br.buffer().contains(&b'\n')) && tx.send(JobBatch::Lines(std::mem::take(&mut lines))).is_err() {
                         break;
                     }
                 }
             }
+        }
+        if !lines.is_empty() {
+            let _ = tx.send(JobBatch::Lines(lines));
         }
     })
 }
@@ -92,7 +103,7 @@ impl Job {
                         }
                         Err(e) => {
                             stop.store(false, Ordering::Relaxed);
-                            let _ = tx.send(JobMsg::Line(format!("Не удалось остановить процесс: {e}")));
+                            let _ = tx.send(JobBatch::Lines(vec![format!("Не удалось остановить процесс: {e}")]));
                         }
                     }
                     // Потомок может удерживать канал даже после выхода cargo.
@@ -105,32 +116,49 @@ impl Job {
                     }
                     Ok(_) => {}
                     Err(e) => {
-                        let _ = tx.send(JobMsg::Line(format!("Не удалось дождаться процесса: {e}")));
+                        let _ = tx.send(JobBatch::Lines(vec![format!("Не удалось дождаться процесса: {e}")]));
                         break None;
                     }
                 }
                 std::thread::sleep(Duration::from_millis(30));
             };
-            let _ = tx.send(JobMsg::Done(code));
+            let _ = tx.send(JobBatch::Done(code));
         });
-        Ok(Job { rx, worker: Some(worker), what: what.into(), started: Instant::now(), after, finished: false, stopped })
+        Ok(Job {
+            rx,
+            lines: Vec::new().into_iter(),
+            worker: Some(worker),
+            what: what.into(),
+            started: Instant::now(),
+            after,
+            finished: false,
+            stopped,
+        })
     }
 
     /// Забрать накопившийся вывод.
     pub fn poll(&mut self) -> Vec<JobMsg> {
-        let mut v = Vec::new();
+        std::iter::from_fn(|| self.next_message()).collect()
+    }
+
+    /// Взять одну строку без ожидания, сохранив остаток порции до следующего вызова.
+    pub(crate) fn next_message(&mut self) -> Option<JobMsg> {
         if self.finished {
-            return v;
+            return None;
         }
-        while let Ok(m) = self.rx.try_recv() {
-            if matches!(m, JobMsg::Done(_)) {
-                self.finished = true;
-                v.push(m);
-                break;
+        if let Some(line) = self.lines.next() {
+            return Some(JobMsg::Line(line));
+        }
+        match self.rx.try_recv().ok()? {
+            JobBatch::Lines(lines) => {
+                self.lines = lines.into_iter();
+                self.lines.next().map(JobMsg::Line)
             }
-            v.push(m);
+            JobBatch::Done(code) => {
+                self.finished = true;
+                Some(JobMsg::Done(code))
+            }
         }
-        v
     }
 
     /// Остановить процесс.

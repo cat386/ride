@@ -293,11 +293,57 @@ fn file_search() {
     println!("{{\"scenario\":\"file_search\",\"files\":1600,\"matches\":4,\"dispatch_ms\":{dispatch_ms:.3},\"ui_ms\":{ui_ms:.3},\"search_ms\":{search_ms:.3}}}");
 }
 
+fn job_output_latency() {
+    fn start(e: &mut Env, exe: &Path, marker: Option<&str>) {
+        let mut args = vec!["--print-job-rows", "100000"];
+        args.extend(marker);
+        e.ide.job = Some(ride::runner::Job::start(&e.dir, exe.to_str().unwrap(), &args, "Вывод", ride::runner::After::Nothing).unwrap());
+    }
+
+    fn finish(e: &mut Env, started: Instant) -> f64 {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while e.ide.job.is_some() {
+            assert!(Instant::now() < deadline, "output did not finish");
+            if !e.app.step(&mut e.ide) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        let millis = started.elapsed().as_secs_f64() * 1000.0;
+        let messages = e.app.find::<MessagesWindow>(e.ide.messages.unwrap()).unwrap();
+        assert_eq!(messages.entries.iter().filter(|e| e.text.contains("job_probe_")).count(), 100_000);
+        millis
+    }
+
+    let exe = std::env::current_exe().unwrap();
+    let mut timed = env("job_output_total", no_lsp(), |_| {});
+    let started = Instant::now();
+    start(&mut timed, &exe, None);
+    let total_ms = finish(&mut timed, started);
+
+    let mut queued = env("job_output_queued", no_lsp(), |_| {});
+    start(&mut queued, &exe, Some("writer-ready"));
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !queued.dir.join("writer-ready").exists() {
+        assert!(Instant::now() < deadline, "output producer did not finish");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    queued.app.put_event(Event::Nothing);
+    queued.app.put_event(Event::command_event(ride::cmds::CM_SHOW_PROJECT));
+    let started = Instant::now();
+    queued.app.step(&mut queued.ide);
+    queued.app.step(&mut queued.ide);
+    assert_eq!(Ide::current_window(&queued.app), queued.ide.project_win);
+    let ui_ms = started.elapsed().as_secs_f64() * 1000.0;
+    finish(&mut queued, started);
+    println!("{{\"scenario\":\"job_output_latency\",\"lines\":100000,\"ui_ms\":{ui_ms:.3},\"total_ms\":{total_ms:.3}}}");
+}
+
 // ---------------------------------------------------------------- сценарии
 
 fn run(scenario: &str) {
     match scenario {
         "file_search" => file_search(),
+        "job_output_latency" => job_output_latency(),
         // Полная перерисовка экрана с большим файлом: курсор вверху / внизу.
         "draw_top" | "draw_bottom" => {
             let mut e = env(scenario, no_lsp(), |_| {});
@@ -546,6 +592,23 @@ fn run(scenario: &str) {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--print-job-rows") {
+        use std::io::Write;
+        let n: usize = args[2].parse().unwrap();
+        let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+        for i in 0..n {
+            if i % 10 == 0 {
+                writeln!(out, "warning: unused variable `job_probe_{i}`").unwrap();
+            } else {
+                writeln!(out, "   Compiling job_probe_{i} v0.1.{} (registry)", i % 50).unwrap();
+            }
+        }
+        out.flush().unwrap();
+        if let Some(marker) = args.get(3) {
+            std::fs::write(marker, []).unwrap();
+        }
+        return;
+    }
     if args.get(1).map(String::as_str) == Some("--print") {
         use std::io::Write;
         let n: usize = args[2].parse().unwrap();

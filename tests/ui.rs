@@ -1213,6 +1213,41 @@ fn messages(t: &T) -> Vec<String> {
     t.app.find::<ride::toolwins::MessagesWindow>(t.ide.messages.unwrap()).unwrap().entries.iter().map(|e| e.text.clone()).collect()
 }
 
+#[test]
+fn build_output_yields_to_ui_and_keeps_summary_after_last_line() {
+    let mut t = T::new("build_output_slices");
+    let lines: Vec<_> = (0..20_000).map(|i| format!("   Compiling output_slice_{i:05}")).collect();
+    std::fs::write(t.dir.join("output.txt"), lines.join("\n") + "\n").unwrap();
+    let (program, args): (&str, &[&str]) = if cfg!(windows) {
+        ("cmd", &["/D", "/C", "type output.txt && echo ready>writer-ready"])
+    } else {
+        ("sh", &["-c", "cat output.txt && : >writer-ready"])
+    };
+    t.ide.job = Some(ride::runner::Job::start(&t.dir, program, args, "Проверка вывода", ride::runner::After::Nothing).unwrap());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !t.dir.join("writer-ready").exists() {
+        assert!(std::time::Instant::now() < deadline, "процесс не закончил запись");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+
+    t.app.put_event(Event::Nothing);
+    t.app.put_event(Event::command_event(CM_SHOW_PROJECT));
+    assert!(!t.app.step(&mut t.ide));
+    let first_slice = messages(&t).iter().filter(|line| line.contains("output_slice_")).count();
+    assert!((1..=4096).contains(&first_slice), "{first_slice}");
+    assert!(t.ide.job.is_some(), "результат ещё не должен быть показан");
+    assert!(t.app.step(&mut t.ide));
+    assert_eq!(Ide::current_window(&t.app), t.ide.project_win);
+
+    t.wait_for_message("— Проверка вывода: успешно");
+    assert!(t.ide.job.is_none());
+    let output = messages(&t);
+    assert!(output.last().unwrap().starts_with("— Проверка вывода: успешно"));
+    let actual: Vec<_> = output.iter().filter(|line| line.contains("output_slice_")).map(|line| line.trim()).collect();
+    assert_eq!(actual.len(), lines.len());
+    assert!(actual.iter().zip(&lines).all(|(actual, expected)| *actual == expected.trim()), "вывод потерян или переставлен");
+}
+
 /// «Запуск в окне сообщений»: Ctrl+F9 — cargo run в фоне, вывод программы
 /// и паника с местом — в сообщениях.
 #[test]

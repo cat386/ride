@@ -1,6 +1,11 @@
 //! Запуск cargo и опрос фоновой задачи.
 
 use super::imports::*;
+use std::time::{Duration, Instant};
+
+const OUTPUT_TIME_SLICE: Duration = Duration::from_millis(3);
+const OUTPUT_LINES_PER_TURN: usize = 4096;
+const OUTPUT_POLL_INTERVAL: Duration = Duration::from_millis(2);
 
 impl Ide {
     /// Запустить cargo с аргументами.
@@ -46,22 +51,18 @@ impl Ide {
     /// мест ошибок и подсчётом тестов), по завершении — итог, пометки и, при
     /// успехе, запуск или отладка.
     pub(in crate::ide) fn poll_job(&mut self, app: &mut Program) {
-        let Some(job) = &mut self.job else { return };
-        let msgs = job.poll();
-        if msgs.is_empty() {
+        let Some(job) = &mut self.job else {
+            self.schedule_job_output(app, false);
             return;
-        }
-        // Сведения о задаче копируются заранее: дальше `self` нужен целиком
-        // (окно сообщений, пометки), а `job` его заимствует.
-        let finished = job.finished;
-        let what = job.what.clone();
-        let after = job.after;
-        let stopped = job.stopped();
-        let secs = job.started.elapsed().as_secs_f32();
+        };
+        let deadline = Instant::now() + OUTPUT_TIME_SLICE;
+        let mut entries = Vec::new();
+        let mut shown = Vec::new();
         let mut code_done = None;
-        for m in msgs {
-            match m {
-                JobMsg::Line(l) => {
+        let mut continue_soon = true;
+        for _ in 0..OUTPUT_LINES_PER_TURN {
+            match job.next_message() {
+                Some(JobMsg::Line(l)) => {
                     if !l.trim().is_empty() {
                         // Итоги тестов считаются по строкам «test result:» каждого бинарника.
                         if let (Some(total), Some(add)) = (self.test_counts.as_mut(), crate::toolwins::test_result_counts(&l)) {
@@ -73,18 +74,36 @@ impl Ide {
                         if e.loc.is_some() && matches!(e.kind, MsgKind::Error | MsgKind::Warning) {
                             self.build_diags.push(e.clone());
                         }
-                        self.msgs(app).push(e);
+                        shown.push(e.display_text());
+                        entries.push(e);
                     }
                 }
-                JobMsg::Done(c) => code_done = Some(c),
+                Some(JobMsg::Done(c)) => {
+                    code_done = Some(c);
+                    continue_soon = false;
+                    break;
+                }
+                None => {
+                    continue_soon = false;
+                    break;
+                }
+            }
+            if Instant::now() >= deadline {
+                break;
             }
         }
-        // Процесс ещё работает: итог подводится, когда придёт `Done`.
-        if !finished {
-            return;
+        if !entries.is_empty() {
+            self.msgs(app).append_prepared(entries, shown);
+            app.request_redraw();
         }
-        self.job = None;
-        let code = code_done.flatten();
+        self.schedule_job_output(app, continue_soon);
+
+        // Подводим итог только после всех строк, предшествовавших Done.
+        let Some(code) = code_done else { return };
+        let job = self.job.take().expect("фоновая задача передала код завершения");
+        let stopped = job.stopped();
+        let secs = job.started.elapsed().as_secs_f32();
+        let (what, after) = (job.what, job.after);
         let (errs, warns) = self.msgs(app).counts();
         let ok = code == Some(0) && !stopped;
         // «Сборка», «Тесты», «Очистка» — разного рода, поэтому итог отдельным словом.
@@ -190,6 +209,18 @@ impl Ide {
                     }
                 }
             }
+        }
+    }
+
+    fn schedule_job_output(&mut self, app: &mut Program, continue_soon: bool) {
+        // Таймер сокращает ожидание терминала, сохраняя приоритет клавиш
+        // и мыши. Цепочка команд в очереди отложила бы считывание ввода.
+        if continue_soon {
+            if self.job_output_timer.is_none() {
+                self.job_output_timer = Some(app.ctx.start_repeating_timer(app.desktop_id, OUTPUT_POLL_INTERVAL));
+            }
+        } else if let Some(timer) = self.job_output_timer.take() {
+            app.ctx.stop_timer(timer);
         }
     }
 

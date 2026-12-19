@@ -25,6 +25,8 @@ pub struct Ide {
     pub cfg: Config,
     /// Идущая или последняя фоновая задача cargo.
     pub job: Option<Job>,
+    /// Ускоряет опрос терминала, пока остались необработанные строки сборки.
+    pub(super) job_output_timer: Option<tvision::TimerId>,
     pub(super) git: git_glue::State,
     /// Справка: тема «Клавиши» собирается из [`crate::ui_commands`].
     pub help: Rc<HelpFile>,
@@ -81,6 +83,7 @@ impl Ide {
             project: None,
             cfg,
             job: None,
+            job_output_timer: None,
             git: git_glue::State::default(),
             help: Rc::new(help),
             headless,

@@ -19,6 +19,59 @@ fn captures_output() {
 }
 
 #[test]
+fn output_does_not_wait_for_a_full_batch_or_stream_close() {
+    struct PausedReader {
+        first: bool,
+        gate: Receiver<()>,
+    }
+
+    impl Read for PausedReader {
+        fn read(&mut self, dst: &mut [u8]) -> std::io::Result<usize> {
+            if self.first {
+                self.first = false;
+                let text = b"first\r\nsecond\n";
+                dst[..text.len()].copy_from_slice(text);
+                return Ok(text.len());
+            }
+            let _ = self.gate.recv();
+            Ok(0)
+        }
+    }
+
+    let (release, gate) = channel();
+    let (tx, rx) = channel();
+    let reader = pump(PausedReader { first: true, gate }, tx);
+    let output = rx.recv_timeout(Duration::from_secs(2));
+    let _ = release.send(());
+    reader.join().unwrap();
+    let JobBatch::Lines(lines) = output.unwrap() else { panic!("ожидались строки") };
+    assert_eq!(lines, ["first", "second"]);
+}
+
+#[test]
+fn reading_part_of_a_batch_preserves_order_and_done() {
+    let (send, rx) = channel();
+    send.send(JobBatch::Lines(vec!["first".into(), "second".into()])).unwrap();
+    send.send(JobBatch::Lines(vec!["third".into()])).unwrap();
+    send.send(JobBatch::Done(Some(0))).unwrap();
+    let mut job = Job {
+        rx,
+        lines: Vec::new().into_iter(),
+        worker: None,
+        what: "test".into(),
+        started: Instant::now(),
+        after: After::Nothing,
+        finished: false,
+        stopped: Arc::new(AtomicBool::new(false)),
+    };
+    assert_eq!(job.next_message(), Some(JobMsg::Line("first".into())));
+    assert!(!job.finished);
+    assert_eq!(job.poll(), [JobMsg::Line("second".into()), JobMsg::Line("third".into()), JobMsg::Done(Some(0))]);
+    assert!(job.finished);
+    assert_eq!(job.next_message(), None);
+}
+
+#[test]
 fn stops_after_parent_exits_with_inherited_output_open() {
     let exe = std::env::current_exe().unwrap();
     let args = ["--exact", "runner::tests::spawn_output_holder", "--nocapture"];

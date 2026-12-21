@@ -8,6 +8,8 @@ use emojis_rs::{EMOJI_ERROR, EMOJI_FILE, EMOJI_FOLDER, EMOJI_INFO, EMOJI_RUST, E
 use tvision::event::{MB_LEFT, MB_RIGHT};
 use tvision::*;
 
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+
 use crate::cmds::*;
 use crate::model::{cargo_layout, Project};
 
@@ -16,26 +18,47 @@ pub fn tool_palette() -> &'static [u8] {
     tvision::color::palettes::CYAN_DIALOG
 }
 
-/// Часы в свободной правой части строки меню.
+/// Память процесса, раскладка и часы в правой части строки меню.
 pub(crate) struct MenuClock {
     vs: ViewState,
     menu_end: i32,
     keyboard: RefCell<crate::keyboard_layout::KeyboardLayout>,
+    system: System,
+    memory: Option<u64>,
+    memory_timer: TimerId,
 }
 
 impl MenuClock {
+    const MEMORY_WIDTH: i32 = 12;
     const CLOCK_WIDTH: i32 = 9; // ЧЧ:ММ:СС и один пробел у края.
     const LAYOUT_WIDTH: i32 = 5; // До трёх букв и два пробела.
-    const WIDTH: i32 = Self::CLOCK_WIDTH + Self::LAYOUT_WIDTH;
+    const CLOCK_START: i32 = Self::MEMORY_WIDTH + Self::LAYOUT_WIDTH;
+    const WIDTH: i32 = Self::CLOCK_WIDTH + Self::CLOCK_START;
 
-    /// Добавить часы в правый край строки меню.
+    /// Добавить индикаторы в правый край строки меню.
     pub(crate) fn install(app: &mut Program) {
         let Some(bar) = app.menu_bar_id.and_then(|id| app.find::<MenuBar>(id)) else { return };
         let menu_end = bar.menu.bar_positions().last().map_or(0, |(x, width)| x + width);
         let width = bar.vs.size.x;
         let mut vs = ViewState::new(Rect::new(width - Self::WIDTH, 0, width, 1));
         vs.grow_mode = gf::GROW_LO_X | gf::GROW_HI_X;
-        app.group.add(Self { vs, menu_end, keyboard: RefCell::new(crate::keyboard_layout::KeyboardLayout::new()) });
+        let memory_timer = app.ctx.start_repeating_timer(vs.id, std::time::Duration::from_secs(1));
+        let mut clock = Self {
+            vs,
+            menu_end,
+            keyboard: RefCell::new(crate::keyboard_layout::KeyboardLayout::new()),
+            system: System::new(),
+            memory: None,
+            memory_timer,
+        };
+        clock.refresh_memory();
+        app.group.add(clock);
+    }
+
+    fn refresh_memory(&mut self) {
+        let pid = Pid::from_u32(std::process::id());
+        self.system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, ProcessRefreshKind::nothing().with_memory());
+        self.memory = self.system.process(pid).map(|p| p.memory());
     }
 }
 
@@ -46,28 +69,41 @@ impl View for MenuClock {
         color::palettes::MENU_VIEW
     }
 
+    fn handle_event(&mut self, ev: &mut Event, _ctx: &mut Ctx) {
+        if matches!(ev, Event::Broadcast(m) if m.command == cm::TIMER && m.info == Info::Int(self.memory_timer.0 as i64)) {
+            self.refresh_memory();
+        }
+    }
+
     fn draw(&self, dc: &mut DrawCtx) {
         // На узком терминале приоритет у пунктов меню. Положение
         // представления меняется вместе с правым краем экрана.
-        let clock_x = self.vs.origin.x + Self::LAYOUT_WIDTH;
+        let clock_x = self.vs.origin.x + Self::CLOCK_START;
         if clock_x < self.menu_end {
             return;
         }
-        // Цикл tvision-rs перерисовывает экран и в простое, поэтому часы
-        // обновляются без отдельного таймера или фонового потока.
         let now = platform::time::now();
         let text = format!("{:02}:{:02}:{:02} ", now.hour, now.minute, now.second);
         let attr = dc.color(1);
         let mut row = DrawBuffer::new(Self::CLOCK_WIDTH as usize);
         row.move_str(0, &text, attr);
-        dc.write_line(Self::LAYOUT_WIDTH, 0, Self::CLOCK_WIDTH, 1, &row);
+        dc.write_line(Self::CLOCK_START, 0, Self::CLOCK_WIDTH, 1, &row);
 
-        if self.vs.origin.x >= self.menu_end {
+        if self.vs.origin.x + Self::MEMORY_WIDTH >= self.menu_end {
             let mut keyboard = self.keyboard.borrow_mut();
             if let Some(label) = keyboard.label() {
                 let mut row = DrawBuffer::new(Self::LAYOUT_WIDTH as usize);
                 row.move_str(0, &format!("{label:>3}  "), attr);
-                dc.write_line(0, 0, Self::LAYOUT_WIDTH, 1, &row);
+                dc.write_line(Self::MEMORY_WIDTH, 0, Self::LAYOUT_WIDTH, 1, &row);
+            }
+        }
+        if self.vs.origin.x >= self.menu_end {
+            if let Some(bytes) = self.memory {
+                let mib = bytes as f64 / 1_048_576.0;
+                let text = if mib >= 1024.0 { format!("{:.2} GiB", mib / 1024.0) } else { format!("{mib:.2} MiB") };
+                let mut row = DrawBuffer::new(Self::MEMORY_WIDTH as usize);
+                row.move_str(0, &text, attr);
+                dc.write_line(0, 0, Self::MEMORY_WIDTH, 1, &row);
             }
         }
     }

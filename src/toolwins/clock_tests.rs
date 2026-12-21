@@ -21,13 +21,16 @@ fn menu_clock_follows_resize_without_covering_items() {
     MenuClock::install(&mut app);
     let clock = app.group.children.iter_mut().find_map(|view| view.as_any_mut().downcast_mut::<MenuClock>()).unwrap();
     clock.keyboard.get_mut().set_test_label("РУС");
+    clock.memory = Some(42 * 1_048_576);
     app.redraw();
     assert!(clock_at_right(&app));
     assert!(app.screen_text().lines().next().unwrap().contains("РУС  "));
+    assert!(app.screen_text().lines().next().unwrap().contains("42.00 MiB"));
     app.step(&mut NoHandler {});
     app.redraw();
     assert!(clock_at_right(&app));
     assert!(!app.screen_text().lines().next().unwrap().contains("РУС"));
+    assert!(!app.screen_text().lines().next().unwrap().contains("MiB"));
     app.step(&mut NoHandler {});
     app.redraw();
     assert!(!clock_at_right(&app));

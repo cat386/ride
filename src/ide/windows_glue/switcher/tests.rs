@@ -25,6 +25,33 @@ fn names(ide: &Ide, app: &Program) -> Vec<String> {
 }
 
 #[test]
+fn switcher_lists_search_results_until_closed() {
+    let mut app = app();
+    let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+    ide.startup(&mut app, vec![]);
+    let editor = ide.open_file(&mut app, Path::new(""), None).unwrap();
+    let results = dialogs::insert(&mut app, SearchResultsWindow::new(tvision::Rect::new(0, 10, 70, 24)));
+    ide.search_results = Some(results);
+    app.focus(editor);
+
+    let screen = switch(&mut ide, &mut app, &[Key::Esc]);
+    assert!(screen.contains("║   Результаты поиска "), "{screen}");
+    switch(&mut ide, &mut app, &[Key::Enter]);
+    assert_eq!(Ide::current_window(&app), Some(results));
+    switch(&mut ide, &mut app, &[Key::Enter]);
+    assert_eq!(Ide::current_window(&app), Some(editor));
+    switch(&mut ide, &mut app, &[Key::Enter]);
+    assert_eq!(Ide::current_window(&app), Some(results));
+
+    app.put_event(Event::command_event(tvision::cm::CLOSE));
+    app.pump(&mut ide);
+    assert!(app.find::<SearchResultsWindow>(results).is_none());
+    let screen = switch(&mut ide, &mut app, &[Key::Esc]);
+    assert!(screen.contains("Открытые окна"), "{screen}");
+    assert!(!screen.contains("Результаты поиска"), "{screen}");
+}
+
+#[test]
 fn switcher_lists_files_and_moves_focus() {
     let root = std::env::temp_dir().join(format!("ride-switcher-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);

@@ -666,6 +666,49 @@ impl View for MessagesWindow {
     }
 }
 
+/// Результаты поиска. Строка файла ведёт к его первому совпадению.
+pub struct SearchResultsWindow {
+    pub win: Window,
+    pub list_id: ViewId,
+    pub entries: Vec<MsgEntry>,
+}
+
+impl SearchResultsWindow {
+    pub(crate) fn new(bounds: Rect) -> Self {
+        let mut win = Window::new(bounds, "Результаты поиска", 0);
+        win.palette = tool_palette();
+        let scroll = win.standard_scroll_bar(true);
+        let mut list = ListBox::new(win.interior(), 1, Some(scroll));
+        list.vs.grow_mode = gf::GROW_HI_X | gf::GROW_HI_Y;
+        let list_id = win.add(list);
+        win.add(Relay::new(list_id, CM_SEARCH_GOTO));
+        Self { win, list_id, entries: Vec::new() }
+    }
+
+    pub(crate) fn set_results(&mut self, entries: Vec<MsgEntry>, shown: Vec<String>) {
+        let first = entries.iter().position(|row| row.loc.is_some()).unwrap_or(0);
+        self.entries = entries;
+        if let Some(list) = self.win.group.find_mut::<ListBox>(self.list_id) {
+            list.set_items(shown);
+            list.focus_item(first);
+        }
+    }
+
+    pub(crate) fn selected(&self) -> Option<&(String, usize, usize)> {
+        let list = self.win.group.find::<ListBox>(self.list_id)?;
+        self.entries.get(list.focused)?.loc.as_ref()
+    }
+}
+
+impl View for SearchResultsWindow {
+    tool_window_view!();
+
+    fn handle_event(&mut self, ev: &mut Event, ctx: &mut Ctx) {
+        enter_to_command(&self.win, self.list_id, ev, ctx, CM_SEARCH_GOTO);
+        self.win.handle_window_event(ev, ctx);
+    }
+}
+
 // ======================================================================
 // Ошибки и предупреждения
 // ======================================================================

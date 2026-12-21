@@ -1,7 +1,7 @@
-//! Переключатель открытых файлов (Окно → Открытые окна, Alt+W): список
-//! окон редакторов кода, Enter — перейти к выбранному.
+//! Переключатель открытых окон (Окно → Открытые окна, Alt+W).
 
 use super::imports::*;
+use crate::toolwins::SearchResultsWindow;
 
 /// Строка списка открытых файлов.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,6 +47,10 @@ impl Ide {
     /// Открытые файлы — как окна лежат на рабочем столе (верхнее первым),
     /// текущее окно в начале. Окна инструментов в список не попадают.
     pub fn open_files(&self, app: &Program) -> Vec<OpenFile> {
+        self.switcher_rows(app, false)
+    }
+
+    fn switcher_rows(&self, app: &Program, include_search: bool) -> Vec<OpenFile> {
         let base = self.base_dir();
         let mut files: Vec<OpenFile> = app
             .desktop()
@@ -56,7 +60,18 @@ impl Ide {
             .rev()
             .filter_map(|c| {
                 let id = c.vs().id;
-                c.as_any().downcast_ref::<CodeWindow>().map(|w| OpenFile::new(id, &w.path(), base.as_deref(), w.editor().fe.editor.modified))
+                if let Some(w) = c.as_any().downcast_ref::<CodeWindow>() {
+                    Some(OpenFile::new(id, &w.path(), base.as_deref(), w.editor().fe.editor.modified))
+                } else if include_search {
+                    c.as_any().downcast_ref::<SearchResultsWindow>().map(|w| OpenFile {
+                        id,
+                        name: w.win.title.clone(),
+                        path: String::new(),
+                        modified: false,
+                    })
+                } else {
+                    None
+                }
             })
             .collect();
         if let Some(i) = Self::current_window(app).and_then(|cur| files.iter().position(|f| f.id == cur)) {
@@ -66,16 +81,15 @@ impl Ide {
         files
     }
 
-    /// Окно-список открытых файлов. Сразу выбрано предыдущее окно (вторая
-    /// строка), если текущее — файл; иначе — первое.
+    /// Сразу выбрать предыдущее окно, если текущее есть в списке.
     pub(in crate::ide) fn goto_open_window(&mut self, app: &mut Program) {
-        let files = self.open_files(app);
+        let files = self.switcher_rows(app, true);
         if files.is_empty() {
             Self::info_box(app, "\x03Открытых файлов нет.");
             return;
         }
-        let current_is_file = Self::current_window(app) == Some(files[0].id);
-        let selected = if current_is_file && files.len() > 1 { 1 } else { 0 };
+        let current_listed = Self::current_window(app) == Some(files[0].id);
+        let selected = if current_listed && files.len() > 1 { 1 } else { 0 };
         if let Some(i) = dialogs::choose_indexed(app, "Открытые окна", open_file_rows(&files), selected) {
             app.focus(files[i].id);
         }

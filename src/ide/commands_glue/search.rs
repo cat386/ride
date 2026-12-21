@@ -10,6 +10,7 @@ use super::imports::*;
 use crate::fileio::FileWalk;
 use crate::ide::paths::file_key;
 use crate::textsearch::{self, SearchOptions};
+use crate::toolwins::SearchResultsWindow;
 use tvision::View;
 
 struct Replacement {
@@ -28,6 +29,7 @@ struct SearchResult {
 pub(in crate::ide) struct SearchTask {
     dir: PathBuf,
     options: SearchOptions,
+    replace: bool,
     receive: Receiver<SearchResult>,
     cancelled: Arc<AtomicBool>,
 }
@@ -91,11 +93,13 @@ fn search_project(dir: &Path, o: &SearchOptions, replace: bool, snapshots: Vec<R
                     return None;
                 }
                 let col = text[..col].chars().count() + 1;
-                messages.push(MsgEntry {
-                    text: format!("{}:{}:{col}: {}", rel, line + 1, text.trim()),
-                    kind: MsgKind::Found,
-                    loc: Some((rel.clone(), line + 1, col)),
-                });
+                let loc = Some((rel.clone(), line + 1, col));
+                if !replace && matches == before {
+                    messages.push(MsgEntry { text: rel.clone(), kind: MsgKind::Found, loc: loc.clone() });
+                }
+                let text =
+                    if replace { format!("{}:{}:{col}: {}", rel, line + 1, text.trim()) } else { format!("  {}:{col}  {}", line + 1, text.trim()) };
+                messages.push(MsgEntry { text, kind: MsgKind::Found, loc });
                 matches += 1;
             }
         }
@@ -107,7 +111,7 @@ fn search_project(dir: &Path, o: &SearchOptions, replace: bool, snapshots: Vec<R
         }
     }
     messages.push(MsgEntry { text: format!("— Найдено: {matches} в файлах: {matching_files}"), kind: MsgKind::Info, loc: None });
-    let shown = messages.iter().take_while(|_| !stop()).map(MsgEntry::display_text).collect();
+    let shown = messages.iter().take_while(|_| !stop()).map(|entry| if replace { entry.display_text() } else { entry.text.clone() }).collect();
     (!stop()).then_some(SearchResult { messages, shown, found, matches })
 }
 
@@ -135,9 +139,13 @@ impl Ide {
         });
         match worker {
             Ok(_) => {
-                self.search = Some(SearchTask { dir, options, receive, cancelled });
+                self.search = Some(SearchTask { dir, options, replace, receive, cancelled });
                 app.enable_command(CM_CANCEL_SEARCH);
-                self.msgs(app).clear();
+                if replace {
+                    self.msgs(app).clear();
+                } else if let Some(window) = self.search_results.and_then(|id| app.find_mut::<SearchResultsWindow>(id)) {
+                    window.set_results(Vec::new(), vec![]);
+                }
                 self.say(app, "— Поиск в файлах… Код → Остановить поиск");
             }
             Err(e) => self.say(app, &format!("Не удалось запустить поиск: {e}")),
@@ -159,6 +167,23 @@ impl Ide {
         if self.base_dir().as_ref() != Some(&task.dir) {
             return;
         }
+        if !task.replace {
+            let id = if let Some(id) = self.search_results.filter(|id| Self::alive(app, Some(*id))) {
+                id
+            } else {
+                let area = self.layout(app)[2];
+                let bounds = tvision::Rect::new(area.a.x, area.a.y + area.height() / 2, area.b.x, area.b.y);
+                let id = dialogs::insert(app, SearchResultsWindow::new(bounds));
+                self.search_results = Some(id);
+                id
+            };
+            if let Some(window) = app.find_mut::<SearchResultsWindow>(id) {
+                window.set_results(result.messages, result.shown);
+            }
+            app.focus(id);
+            app.request_redraw();
+            return;
+        }
         self.msgs(app).append_prepared(result.messages, result.shown);
         app.request_redraw();
         if !result.found.is_empty() {
@@ -167,6 +192,20 @@ impl Ide {
             }
             self.confirm_replace(app, &task.options, result.found, result.matches);
         }
+    }
+
+    pub(super) fn goto_search_result(&mut self, app: &mut Program, list: tvision::ViewId) {
+        let Some(dir) = self.base_dir() else { return };
+        let Some((file, line, col)) = self
+            .search_results
+            .and_then(|id| app.find::<SearchResultsWindow>(id))
+            .filter(|window| window.list_id == list)
+            .and_then(SearchResultsWindow::selected)
+            .cloned()
+        else {
+            return;
+        };
+        self.open_file(app, &dir.join(file), Some((line, col)));
     }
 
     /// Код → Найти в файлах: текст, маска файлов, регистр, целые слова.

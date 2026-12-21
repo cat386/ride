@@ -36,6 +36,8 @@ pub struct Ide {
     pub project_win: Option<ViewId>,
     /// Окно «Сообщения».
     pub messages: Option<ViewId>,
+    /// Окно «Результаты поиска».
+    pub search_results: Option<ViewId>,
     /// Окно «Ошибки и предупреждения».
     pub problems: Option<ViewId>,
     /// Замечания с местом из вывода последней сборки.
@@ -89,6 +91,7 @@ impl Ide {
             headless,
             project_win: None,
             messages: None,
+            search_results: None,
             problems: None,
             build_diags: Vec::new(),
             problems_dirty: true,

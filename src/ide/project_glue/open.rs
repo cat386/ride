@@ -22,6 +22,9 @@ impl Ide {
         }
         self.save_open_files(app);
         self.search = None;
+        if let Some(id) = self.search_results.take() {
+            app.desktop_mut().group.remove(id);
+        }
         for id in Self::windows::<CodeWindow>(app) {
             app.desktop_mut().group.remove(id);
         }

@@ -18,6 +18,12 @@ impl Ide {
                 self.poll_search(app);
                 true
             }
+            CM_SEARCH_GOTO => {
+                if let Info::Id(list) = info {
+                    self.goto_search_result(app, *list);
+                }
+                true
+            }
             CM_FIND_FILES => {
                 self.find_in_files(app);
                 true

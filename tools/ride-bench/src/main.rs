@@ -280,8 +280,11 @@ fn file_search() {
     assert_eq!(Ide::current_window(&e.app), e.ide.project_win);
     let ui_ms = start.elapsed().as_secs_f64() * 1000.0;
     loop {
-        let messages = e.app.find::<MessagesWindow>(e.ide.messages.unwrap()).unwrap();
-        if messages.entries.iter().any(|entry| entry.text == "— Найдено: 4 в файлах: 4") {
+        if e.ide
+            .search_results
+            .and_then(|id| e.app.find::<ride::toolwins::SearchResultsWindow>(id))
+            .is_some_and(|window| window.entries.iter().any(|entry| entry.text == "— Найдено: 4 в файлах: 4"))
+        {
             break;
         }
         assert!(start.elapsed() < Duration::from_secs(30), "search did not finish");

@@ -63,6 +63,20 @@ impl T {
         }
     }
 
+    fn wait_for_search_results(&mut self, text: &str) -> ViewId {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            self.pump();
+            if let Some(id) = self.ide.search_results {
+                if self.app.find::<ride::toolwins::SearchResultsWindow>(id).is_some_and(|w| w.entries.iter().any(|e| e.text == text)) {
+                    return id;
+                }
+            }
+            assert!(std::time::Instant::now() < deadline, "{}", self.screen());
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
     fn key(&mut self, k: KeyEvent) {
         self.app.put_event(Event::KeyDown(k));
         self.pump();
@@ -1015,7 +1029,7 @@ fn find_and_replace_in_files() {
     t.app.put_event(Event::command_event(CM_FIND_FILES));
     chars(&mut t, "old_name");
     t.app.put_event(Event::KeyDown(kb::ENTER));
-    t.wait_for_message("— Найдено: 4 в файлах: 2");
+    t.wait_for_search_results("— Найдено: 4 в файлах: 2");
 
     // Текст — из прошлого поиска; Tab — «Заменить на».
     t.app.put_event(Event::command_event(CM_REPLACE_FILES));
@@ -1094,9 +1108,82 @@ fn cancelled_file_search_cannot_publish_results_or_open_replace_preview() {
     // должен открыть подтверждение замены или затереть новое окно сообщений.
     t.app.put_event(Event::command_event(CM_FIND_FILES));
     t.app.put_event(Event::command_event(cm::OK));
-    t.wait_for_message("— Найдено: 1 в файлах: 1");
-    assert!(messages(&t).iter().any(|line| line.contains("Поиск «cancel_needle»")));
+    let id = t.wait_for_search_results("— Найдено: 1 в файлах: 1");
+    let window = t.app.find::<ride::toolwins::SearchResultsWindow>(id).unwrap();
+    assert!(window.entries[0].text.contains("Поиск «cancel_needle»"));
     assert_eq!(std::fs::read_to_string(path).unwrap(), "cancel_needle\n");
+}
+
+#[test]
+fn search_results_group_files_and_navigate_by_enter_and_double_click() {
+    let mut t = T::new("search_results");
+    let a = t.dir.join("src/a.txt");
+    let b = t.dir.join("src/b.txt");
+    std::fs::write(&a, "saved version\n").unwrap();
+    std::fs::write(&b, "prefix needle\n").unwrap();
+    let a_id = t.ide.open_file(&mut t.app, &a, None).unwrap();
+    t.app.find_mut::<CodeWindow>(a_id).unwrap().editor_mut().replace_text("я needle и needle\n");
+    t.pump();
+    t.app.put_event(Event::command_event(CM_FIND_FILES));
+    for key in t.typed("needle") {
+        t.app.put_event(Event::KeyDown(key));
+    }
+    t.app.put_event(Event::command_event(cm::OK));
+    let id = t.wait_for_search_results("— Найдено: 3 в файлах: 2");
+    let window = t.app.find::<ride::toolwins::SearchResultsWindow>(id).unwrap();
+    let rows: Vec<_> = window.entries[1..6].iter().map(|e| e.text.as_str()).collect();
+    let sep = std::path::MAIN_SEPARATOR;
+    assert_eq!(
+        rows,
+        [
+            format!("src{sep}a.txt").as_str(),
+            "  1:3  я needle и needle",
+            "  1:12  я needle и needle",
+            format!("src{sep}b.txt").as_str(),
+            "  1:8  prefix needle"
+        ]
+    );
+
+    t.key(kb::ENTER); // Заголовок первого файла.
+    assert_eq!(Ide::current_window(&t.app), Some(a_id));
+    assert_eq!(t.app.find::<CodeWindow>(a_id).unwrap().editor().fe.editor.cursor(), Pos::new(0, 2));
+    t.app.focus(id);
+    t.keys(&[kb::key(Key::Down), kb::key(Key::Down), kb::ENTER]);
+    assert_eq!(Ide::current_window(&t.app), Some(a_id));
+    assert_eq!(t.app.find::<CodeWindow>(a_id).unwrap().editor().fe.editor.cursor(), Pos::new(0, 11));
+
+    t.app.focus(id);
+    t.pump();
+    let y = t.screen().lines().position(|line| line.contains("1:8  prefix needle")).unwrap() as i32;
+    let x = t.app.find::<ride::toolwins::SearchResultsWindow>(id).unwrap().win.group.vs.bounds().a.x + 5;
+    t.app.put_event(Event::MouseDown(MouseEvent {
+        pos: Point::new(x, y),
+        buttons: tvision::event::MB_LEFT,
+        double: true,
+        mods: Mods::NONE,
+        wheel: 0,
+    }));
+    t.pump();
+    let current = Ide::current_window(&t.app).unwrap();
+    let editor = t.app.find::<CodeWindow>(current).unwrap();
+    assert_eq!(editor.path(), b);
+    assert_eq!(editor.editor().fe.editor.cursor(), Pos::new(0, 7));
+}
+
+#[test]
+fn empty_search_shows_a_result_without_clearing_build_messages() {
+    let mut t = T::new("search_empty");
+    t.ide.say(&mut t.app, "build output to preserve");
+    t.app.put_event(Event::command_event(CM_FIND_FILES));
+    for key in t.typed("needle_not_present") {
+        t.app.put_event(Event::KeyDown(key));
+    }
+    t.app.put_event(Event::command_event(cm::OK));
+    let id = t.wait_for_search_results("— Найдено: 0 в файлах: 0");
+    t.key(kb::ENTER);
+    assert_eq!(Ide::current_window(&t.app), Some(id));
+    assert!(Ide::windows::<CodeWindow>(&t.app).is_empty());
+    assert!(messages(&t).iter().any(|message| message == "build output to preserve"));
 }
 
 #[test]
@@ -1517,5 +1604,5 @@ fn project_tree_context_menu() {
     reply.push(kb::ENTER);
     choose(&mut t, 'ф', &reply);
     assert!(!menu_shown(&t));
-    assert!(messages(&t).iter().any(|m| m.contains("— Найдено: 1 в файлах: 1")), "{:?}", messages(&t));
+    t.wait_for_search_results("— Найдено: 1 в файлах: 1");
 }

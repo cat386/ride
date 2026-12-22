@@ -40,7 +40,8 @@ fn hover_preserves_format_and_legacy_code() {
 fn hover_symbol_hit_test_handles_tabs_unicode_and_scroll() {
     let mut ed = CodeEditor::new(Rect::new(0, 0, 30, 8), None, None, None, std::path::Path::new(""));
     ed.fe.editor.insert_text("\t变量 foo\n\nbar", false);
-    let tab = tvision::widgets::editor::TAB_SIZE as i32;
+    ed.fe.editor.set_tab_width(6);
+    let tab = 6;
     assert_eq!(symbol_at(&ed, Point::new(0, 0)), None);
     assert_eq!(symbol_at(&ed, Point::new(tab + 1, 0)), Some(Pos::new(0, 1)));
     assert_eq!(symbol_at(&ed, Point::new(tab + 4, 0)), None);
@@ -196,7 +197,8 @@ fn diag(start: (usize, usize), end: (usize, usize), severity: Severity, message:
 fn diagnostics_hit_whitespace_unicode_eol_and_multiline() {
     let mut ed = CodeEditor::new(Rect::new(0, 0, 40, 8), None, None, None, std::path::Path::new(""));
     ed.fe.editor.insert_text("\t😀 x\n\nend", false);
-    let tab = tvision::widgets::editor::TAB_SIZE as i32;
+    ed.fe.editor.set_tab_width(6);
+    let tab = 6;
     for d in [
         diag((0, 0), (0, 1), Severity::Warning, "tab"),
         diag((0, 1), (0, 3), Severity::Error, "emoji"),

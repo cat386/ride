@@ -55,6 +55,8 @@ pub struct CodeEditor {
     pub auto_close: bool,
     /// Список дополнения сам при наборе имени (от двух букв, файлы .rs).
     pub auto_complete: bool,
+    /// Вставлять пробелы по Tab.
+    pub tab_to_spaces: bool,
     /// Выбранный вариант с дополнительными правками (`use` …) — среда
     /// забирает его и применяет правки (или сначала догружает их у сервера).
     pub accepted: Option<CompletionItem>,
@@ -117,7 +119,8 @@ impl CodeEditor {
     pub fn new(bounds: Rect, h: Option<ViewId>, v: Option<ViewId>, ind: Option<ViewId>, path: &Path) -> Self {
         let mut fe = FileEditor::new(bounds, h, v, ind, path);
         fe.editor.vs.help_ctx = HC_EDITOR;
-        // Отступы в Rust — 4 пробела; табуляции в файле тоже показываются.
+        // Настройки среды применяются и к уже открытым редакторам.
+        fe.editor.set_tab_width(crate::dialogs::DEFAULT_TAB_WIDTH);
         CodeEditor {
             fe,
             lang: Lang::from_path(path),
@@ -130,6 +133,7 @@ impl CodeEditor {
             hl_col: true,
             auto_close: true,
             auto_complete: true,
+            tab_to_spaces: true,
             accepted: None,
             auto_closed: Vec::new(),
             fmt_cmd: None,

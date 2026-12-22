@@ -10,6 +10,8 @@ impl Ide {
         e.hl_col = self.cfg.hl_col;
         e.auto_close = self.cfg.auto_close;
         e.auto_complete = self.cfg.auto_complete;
+        e.tab_to_spaces = self.cfg.tab_to_spaces;
+        e.fe.editor.set_tab_width(self.cfg.tab_width);
         e.fmt_cmd = if self.cfg.fmt_on_save { Some(self.cfg.rustfmt.clone()) } else { None };
     }
 

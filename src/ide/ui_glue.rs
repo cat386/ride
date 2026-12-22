@@ -43,6 +43,7 @@ impl Ide {
                 self.editor_cfg(w.editor_mut());
             }
         }
+        app.put_event(tvision::Event::Broadcast(tvision::Message::new(crate::cmds::CM_REFRESH)));
         if before != (self.cfg.lsp_enabled, self.cfg.lsp_command.clone(), self.cfg.toml_lsp_command.clone()) {
             if self.cfg.lsp_enabled && self.project.is_some() {
                 self.lsp_restart(app);

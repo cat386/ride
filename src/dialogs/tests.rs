@@ -27,6 +27,8 @@ fn options_dialog_round_trip() {
             hl_col: false,
             auto_close: false,
             auto_complete: false,
+            tab_to_spaces: false,
+            tab_width: 13,
             theme: 1,
             ..Config::default()
         };
@@ -34,6 +36,18 @@ fn options_dialog_round_trip() {
         let mut back = Config::default();
         read_options(&mut back, &d.get_data());
         assert_eq!(back, cfg);
+    }
+}
+
+#[test]
+fn tab_settings_round_trip_json_and_default_for_invalid_width() {
+    let cfg = Config { tab_to_spaces: false, tab_width: 16, ..Config::default() };
+    let saved = json::parse(&cfg.to_json().to_pretty()).unwrap();
+    assert_eq!(Config::from_json(&saved), cfg);
+    for raw in ["{}", r#"{"tab_width":0}"#, r#"{"tab_width":17}"#, r#"{"tab_width":3.5}"#, r#"{"tab_width":"8"}"#] {
+        let legacy = Config::from_json(&json::parse(raw).unwrap());
+        assert!(legacy.tab_to_spaces);
+        assert_eq!(legacy.tab_width, DEFAULT_TAB_WIDTH);
     }
 }
 

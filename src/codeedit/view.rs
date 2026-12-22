@@ -2,7 +2,6 @@
 
 use tvision::color::{attr, attr256, is_bg256, is_fg256, shade_bg, with_back, with_bg256, with_fg256, with_fore};
 use tvision::event::MB_RIGHT;
-use tvision::widgets::editor::TAB_SIZE;
 use tvision::*;
 
 use crate::cmds::*;
@@ -34,6 +33,7 @@ impl View for CodeEditor {
 
     fn draw(&self, dc: &mut DrawCtx) {
         let ed = &self.fe.editor;
+        let tab_width = ed.tab_width();
         let normal = dc.color(1);
         let selected = dc.color(2);
         let size = ed.vs.size;
@@ -134,7 +134,7 @@ impl View for CodeEditor {
                 };
                 let mut x = 0usize;
                 for (ci, &c) in line.iter().enumerate() {
-                    let cw = if c == '\t' { TAB_SIZE - x % TAB_SIZE } else { tvision::text::char_width(c).max(1) };
+                    let cw = if c == '\t' { tab_width - x % tab_width } else { tvision::text::char_width(c).max(1) };
                     let mut attr = if in_sel(ci) { selected } else { class_attr(normal, classes.get(ci).copied().unwrap_or(Class::Normal)) };
                     if !in_sel(ci) {
                         match diag_at(ci) {
@@ -316,12 +316,14 @@ impl View for CodeEditor {
                 return;
             }
         }
-        // Tab в коде — четыре пробела до ближайшей кратной позиции.
+        // В режиме пробелов шаг считается в экранных ячейках от начала строки.
         if let Event::KeyDown(k) = ev {
-            if k.key == Key::Tab && k.mods == Mods::NONE && self.fe.editor.vs.is_focused() && self.fe.editor.selection().is_none() {
-                let col = self.fe.editor.cursor().col;
-                let n = 4 - col % 4;
-                self.fe.editor.insert_text(&" ".repeat(n), false);
+            if self.tab_to_spaces && k.key == Key::Tab && k.mods == Mods::NONE && focused {
+                let ed = &mut self.fe.editor;
+                let at = ed.selection().map_or_else(|| ed.cursor(), |(start, _)| start);
+                let x = ed.col_to_x(at.line, at.col);
+                let width = ed.tab_width();
+                ed.insert_text(&" ".repeat(width - x % width), false);
                 self.fe.editor.track_cursor(false);
                 ev.clear();
                 // Обновить полосы и индикатор — обработкой «пустого» события.

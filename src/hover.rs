@@ -370,14 +370,10 @@ pub fn position_at(ed: &CodeEditor, local: Point) -> Option<Pos> {
     // chars() даёт индекс Unicode-символа, а left считает экранные ячейки.
     // Это разные величины для табуляции и широких символов, например иероглифов.
     for (col, ch) in e.line(line).chars().enumerate() {
-        // Табуляция идёт до следующей позиции TAB_SIZE от начала строки,
+        // Табуляция идёт до следующей позиции от начала строки,
         // а не от левого края экрана. Минимум одна ячейка согласован
         // с отрисовкой редактора; полноценный разбор графем здесь не выполняется.
-        let width = if ch == '\t' {
-            tvision::widgets::editor::TAB_SIZE - left % tvision::widgets::editor::TAB_SIZE
-        } else {
-            tvision::text::char_width(ch).max(1)
-        };
+        let width = if ch == '\t' { e.tab_width() - left % e.tab_width() } else { tvision::text::char_width(ch).max(1) };
         // Попадание в любую ячейку широкого символа возвращает один и тот же
         // индекс. Пробелы и табуляция сохраняют собственную позицию диагностики.
         if x < left + width {

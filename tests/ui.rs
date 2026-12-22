@@ -318,14 +318,14 @@ fn horizontal_scroll_limit_tracks_line_width_after_edit_undo_and_redo() {
         let scrollbar = t.app.find::<ScrollBar>(e.h_scroll.unwrap()).unwrap();
         assert_eq!(scrollbar.max, (width + 1 - e.vs.size.x).max(0), "{}", e.text());
     };
-    assert_width(&t, 188);
+    assert_width(&t, 184);
 
     let editor = &mut t.app.find_mut::<CodeWindow>(id).unwrap().editor_mut().fe.editor;
     editor.set_select(Pos::new(0, 0), Pos::new(1, 0));
     t.cmd(cm::CLEAR);
     assert_width(&t, 140);
     t.cmd(cm::UNDO);
-    assert_width(&t, 188);
+    assert_width(&t, 184);
     t.cmd(cm::REDO);
     assert_width(&t, 140);
 
@@ -337,6 +337,69 @@ fn horizontal_scroll_limit_tracks_line_width_after_edit_undo_and_redo() {
     editor.insert_text(&format!("\n{}\n", "界".repeat(100)), false);
     t.key(kb::key(Key::Right));
     assert_width(&t, 200);
+}
+
+#[test]
+fn tab_options_apply_to_open_and_new_editors_without_touching_text() {
+    let mut t = T::new("tab_options");
+    let path = t.dir.join("src/tabs.txt");
+    let original = "界x\n\tline\n";
+    std::fs::write(&path, original).unwrap();
+    let id = t.ide.open_file(&mut t.app, &path, None).unwrap();
+    t.app.find_mut::<CodeWindow>(id).unwrap().goto(1, 2);
+    t.key(kb::key(Key::Tab));
+    let editor = |t: &T| t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor.text();
+    assert!(editor(&t).starts_with("界  x\n\tline"));
+    t.cmd(cm::UNDO);
+    let before = editor(&t);
+    let ed = &t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor;
+    let revision = ed.revision();
+    let modified = ed.modified;
+    assert_eq!(ed.col_to_x(1, 1), 4);
+
+    t.app.put_event(Event::command_event(CM_OPTIONS));
+    let keys = [KeyEvent::new(Key::PgUp, Mods::CTRL)].into_iter().chain(std::iter::repeat_n(kb::key(Key::Down), 5)).chain([
+        kb::key(Key::Char(' ')),
+        kb::key(Key::Tab),
+        kb::key(Key::Up),
+        kb::key(Key::Up),
+        kb::ENTER,
+    ]);
+    for key in keys {
+        t.app.put_event(Event::KeyDown(key));
+    }
+    t.pump();
+    assert_eq!(t.ide.cfg.tab_width, 6);
+    assert!(!t.ide.cfg.tab_to_spaces);
+    let ed = &t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor;
+    assert_eq!(ed.col_to_x(1, 1), 6);
+    assert_eq!(ed.revision(), revision);
+    assert_eq!(ed.modified, modified);
+    assert_eq!(ed.text(), before);
+    assert_eq!(std::fs::read_to_string(path).unwrap(), original);
+
+    t.app.find_mut::<CodeWindow>(id).unwrap().goto(1, 2);
+    t.key(kb::key(Key::Tab));
+    assert!(editor(&t).starts_with("界\tx\n\tline"));
+    let new = t.ide.open_file(&mut t.app, std::path::Path::new(""), None).unwrap();
+    t.key(kb::key(Key::Tab));
+    let ed = &t.app.find::<CodeWindow>(new).unwrap().editor().fe.editor;
+    assert_eq!(ed.tab_width(), 6);
+    assert_eq!(ed.text(), "\t");
+}
+
+#[test]
+fn tab_to_spaces_uses_configured_screen_columns() {
+    let mut t = T::new("tab_screen_columns");
+    t.ide.cfg.tab_width = 5;
+    let path = t.dir.join("src/columns.txt");
+    std::fs::write(&path, "\t界x\n").unwrap();
+    let id = t.ide.open_file(&mut t.app, &path, None).unwrap();
+    t.app.find_mut::<CodeWindow>(id).unwrap().goto(1, 3);
+    t.key(kb::key(Key::Tab));
+    let ed = &t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor;
+    assert_eq!(ed.line(0), "\t界   x");
+    assert_eq!(ed.col_to_x(0, ed.cursor().col), 10);
 }
 
 #[test]

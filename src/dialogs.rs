@@ -361,6 +361,7 @@ pub fn read_search_options(v: &Value, replace: bool) -> crate::textsearch::Searc
 /// Сервер LSP для Cargo.toml по умолчанию: crates-lsp (версии и features
 /// зависимостей). Установка: `cargo install --locked crates-lsp`.
 pub const TOML_LSP_DEFAULT: &str = "crates-lsp";
+pub(crate) const DEFAULT_TAB_WIDTH: usize = 4;
 
 /// Настройки среды (файл `ride.json` в каталоге настроек пользователя).
 #[derive(Clone, Debug, PartialEq)]
@@ -390,6 +391,10 @@ pub struct Config {
     pub auto_close: bool,
     /// Список дополнения сам при наборе имени.
     pub auto_complete: bool,
+    /// Клавиша Tab вставляет пробелы до следующей позиции табуляции.
+    pub tab_to_spaces: bool,
+    /// Шаг табуляции в экранных ячейках (1–16).
+    pub tab_width: usize,
     /// Форматировать файлы .rs программой rustfmt при сохранении.
     pub fmt_on_save: bool,
     /// Команда rustfmt.
@@ -413,6 +418,8 @@ impl Default for Config {
             hl_col: true,
             auto_close: true,
             auto_complete: true,
+            tab_to_spaces: true,
+            tab_width: DEFAULT_TAB_WIDTH,
             fmt_on_save: true,
             rustfmt: "rustfmt".into(),
             debugger: String::new(),
@@ -456,6 +463,12 @@ impl Config {
         c.hl_col = j.bool("hl_col", true);
         c.auto_close = j.bool("auto_close", true);
         c.auto_complete = j.bool("auto_complete", true);
+        c.tab_to_spaces = j.bool("tab_to_spaces", true);
+        if let Some(Json::Num(width)) = j.get("tab_width") {
+            if (1.0..=16.0).contains(width) && width.fract() == 0.0 {
+                c.tab_width = *width as usize;
+            }
+        }
         c.fmt_on_save = j.bool("fmt_on_save", true);
         c.rustfmt = Some(j.str("rustfmt")).filter(|s| !s.trim().is_empty()).unwrap_or(c.rustfmt);
         if let Some(crate::json::Json::Str(s)) = j.get("debugger") {
@@ -476,7 +489,11 @@ impl Config {
         if let Some(d) = p.parent() {
             let _ = std::fs::create_dir_all(d);
         }
-        let j = Json::obj(vec![
+        let _ = std::fs::write(p, self.to_json().to_pretty());
+    }
+
+    fn to_json(&self) -> Json {
+        Json::obj(vec![
             ("theme", Json::i(self.theme as i64)),
             ("autosave", Json::Bool(self.autosave)),
             ("cargo", Json::s(&self.cargo)),
@@ -489,11 +506,12 @@ impl Config {
             ("hl_col", Json::Bool(self.hl_col)),
             ("auto_close", Json::Bool(self.auto_close)),
             ("auto_complete", Json::Bool(self.auto_complete)),
+            ("tab_to_spaces", Json::Bool(self.tab_to_spaces)),
+            ("tab_width", Json::i(self.tab_width as i64)),
             ("fmt_on_save", Json::Bool(self.fmt_on_save)),
             ("rustfmt", Json::s(&self.rustfmt)),
             ("debugger", Json::s(&self.debugger)),
-        ]);
-        let _ = std::fs::write(p, j.to_pretty());
+        ])
     }
 
     /// Каталог для нового проекта: рядом с последним проектом, иначе —
@@ -579,21 +597,25 @@ pub fn options_dialog(cfg: &Config) -> PagedDialog {
 
     let start = d.win.group.children.len();
     let mut editor = CheckBoxes::check_boxes(
-        Rect::new(2, 4, 63, 9),
+        Rect::new(2, 4, 63, 10),
         &[
             "Подсвечивать ~с~троку курсора",
             "Подсвечивать с~т~олбец курсора",
             "~r~ustfmt при сохранении (.rs)",
             "~З~акрывать скобки и кавычки",
             "~П~одсказки при наборе",
+            "Вставлять пробелы вместо ~T~ab",
         ],
     );
     editor.value = u32::from(cfg.hl_line)
         | (u32::from(cfg.hl_col) << 1)
         | (u32::from(cfg.fmt_on_save) << 2)
         | (u32::from(cfg.auto_close) << 3)
-        | (u32::from(cfg.auto_complete) << 4);
+        | (u32::from(cfg.auto_complete) << 4)
+        | (u32::from(cfg.tab_to_spaces) << 5);
     d.add(editor);
+    let width = d.add(SpinBox::new(Rect::new(27, 11, 35, 12), 1, 16).with_value(cfg.tab_width as i64));
+    d.add(Label::new(Rect::new(2, 11, 27, 12), "~Ш~ирина табуляции", Some(width)));
     groups.push(pages::ids_since(&d, start));
     d.add(StaticText::new(Rect::new(3, 17, 63, 18), "Ctrl+PgUp/PgDn — разделы. F1 — справка."));
     action_cancel(&mut d, 19, "Со~х~ранить");
@@ -619,12 +641,16 @@ pub fn read_options(cfg: &mut Config, v: &Value) {
     }
     // Сервер Cargo.toml (crates-lsp): пустое поле — выключен.
     cfg.toml_lsp_command = s_at(&v, 6).trim().to_string();
-    let hl = v.get(7).and_then(|x| x.as_u32()).unwrap_or(31);
+    let hl = v.get(7).and_then(|x| x.as_u32()).unwrap_or(63);
     cfg.hl_line = hl & 1 != 0;
     cfg.hl_col = hl & 2 != 0;
     cfg.fmt_on_save = hl & 4 != 0;
     cfg.auto_close = hl & 8 != 0;
     cfg.auto_complete = hl & 16 != 0;
+    cfg.tab_to_spaces = hl & 32 != 0;
+    if let Some(width) = v.get(8).and_then(Value::as_int) {
+        cfg.tab_width = width.clamp(1, 16) as usize;
+    }
 }
 
 // ======================================================================

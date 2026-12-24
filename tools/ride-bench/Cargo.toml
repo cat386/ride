@@ -6,7 +6,7 @@ publish = false
 
 [dependencies]
 ride = { path = "../.." }
-tvision-rs = { git = "https://github.com/cat386/tvision-rs", rev = "6cdfb6c731e1d4c9b95cd0fbd86bf7e101c44a36" }
+tvision-rs = { git = "https://github.com/cat386/tvision-rs", rev = "22054d3ea81c176e0f98d34c5a3f184fa469872f" }
 
 [profile.release]
 debug = 1

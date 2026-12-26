@@ -56,6 +56,7 @@ fn tab_settings_round_trip_json_and_default_for_invalid_width() {
 #[test]
 fn build_options_dialog_roundtrip() {
     let o = BuildOptions {
+        cargo_target: "bin:tool".into(),
         profile: "bench-fast".into(),
         features: "a, b".into(),
         all_features: false,
@@ -67,7 +68,7 @@ fn build_options_dialog_roundtrip() {
         clippy: true,
         run_in_messages: true,
     };
-    let d = build_options_dialog(&o, &["app".into(), "lib".into()]);
+    let d = build_options_dialog(&o, &["app".into(), "lib".into()], &["bin:tool".into()]);
     let r = read_build_options(&d.get_data()).unwrap();
     assert_eq!(r, BuildOptions { features: "a, b".into(), ..o.clone() });
     // Release и Debug — переключателем; пустое имя своего профиля — ошибка.

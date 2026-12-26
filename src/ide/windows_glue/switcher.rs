@@ -1,7 +1,7 @@
 //! Переключатель открытых окон (Окно → Открытые окна, Alt+W).
 
 use super::imports::*;
-use crate::toolwins::SearchResultsWindow;
+use crate::toolwins::{DebugWindow, SearchResultsWindow, TestResultsWindow};
 
 /// Строка списка открытых файлов.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,7 +50,7 @@ impl Ide {
         self.switcher_rows(app, false)
     }
 
-    fn switcher_rows(&self, app: &Program, include_search: bool) -> Vec<OpenFile> {
+    fn switcher_rows(&self, app: &Program, include_tools: bool) -> Vec<OpenFile> {
         let base = self.base_dir();
         let mut files: Vec<OpenFile> = app
             .desktop()
@@ -62,13 +62,13 @@ impl Ide {
                 let id = c.vs().id;
                 if let Some(w) = c.as_any().downcast_ref::<CodeWindow>() {
                     Some(OpenFile::new(id, &w.path(), base.as_deref(), w.editor().fe.editor.modified))
-                } else if include_search {
-                    c.as_any().downcast_ref::<SearchResultsWindow>().map(|w| OpenFile {
-                        id,
-                        name: w.win.title.clone(),
-                        path: String::new(),
-                        modified: false,
-                    })
+                } else if include_tools {
+                    c.as_any()
+                        .downcast_ref::<SearchResultsWindow>()
+                        .map(|w| &w.win.title)
+                        .or_else(|| c.as_any().downcast_ref::<TestResultsWindow>().map(|w| &w.win.title))
+                        .or_else(|| c.as_any().downcast_ref::<DebugWindow>().map(|w| &w.win.title))
+                        .map(|title| OpenFile { id, name: title.clone(), path: String::new(), modified: false })
                 } else {
                     None
                 }

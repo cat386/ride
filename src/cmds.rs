@@ -200,6 +200,19 @@ pub const CM_CANCEL_SEARCH: u16 = 1290;
 pub(crate) const CM_SEARCH_READY: u16 = 1291;
 /// Открыть совпадение, выбранное в окне результатов поиска.
 pub(crate) const CM_SEARCH_GOTO: u16 = 1292;
+/// Открыть окно последнего прогона тестов.
+pub const CM_TEST_RESULTS: u16 = 224;
+/// Запустить только тесты, упавшие в последнем прогоне.
+pub const CM_TEST_FAILED: u16 = 225;
+pub const CM_DEBUG_WINDOW: u16 = 226;
+pub const CM_DEBUG_CONTINUE: u16 = 227;
+pub const CM_DEBUG_NEXT: u16 = 228;
+pub const CM_DEBUG_STEP_IN: u16 = 229;
+pub const CM_DEBUG_STEP_OUT: u16 = 230;
+pub const CM_DEBUG_PAUSE: u16 = 231;
+pub const CM_DEBUG_STOP: u16 = 232;
+pub(crate) const CM_DEBUG_FRAME: u16 = 1294;
+pub(crate) const CM_TEST_GOTO: u16 = 1293;
 
 /// «Пустое» оповещение: его никто не обрабатывает, но после любого события
 /// tvision обновляет полосы прокрутки, индикатор и доступность команд —

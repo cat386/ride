@@ -18,6 +18,8 @@ pub struct BuildOptions {
     pub target: String,
     /// Пакет workspace (`-p`), пусто — как выберет среда.
     pub package: String,
+    /// Цель Cargo внутри пакета, например bin:server или lib.
+    pub cargo_target: String,
     /// Дополнительные аргументы cargo (как в командной строке).
     pub extra: String,
     /// Аргументы программы при запуске (`cargo run … -- аргументы`).
@@ -95,6 +97,7 @@ impl BuildOptions {
         s("features", &self.features);
         s("target", &self.target);
         s("package", &self.package);
+        s("cargo_target", &self.cargo_target);
         s("extra", &self.extra);
         s("run_args", &self.run_args);
         if self.all_features {
@@ -121,6 +124,7 @@ impl BuildOptions {
             no_default_features: j.bool("no_default_features", false),
             target: j.str("target"),
             package: j.str("package"),
+            cargo_target: j.str("cargo_target"),
             extra: j.str("extra"),
             run_args: j.str("run_args"),
             clippy: j.bool("clippy", false),

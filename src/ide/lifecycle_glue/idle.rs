@@ -7,11 +7,13 @@ impl Ide {
     pub(in crate::ide) fn idle(&mut self, app: &mut Program) {
         MenuClock::sync(app);
         self.poll_job(app);
+        self.poll_metadata(app);
         self.poll_git(app);
         self.poll_search(app);
         self.collect_fmt_errors(app);
         self.check_disk(app, false);
         self.sync_breakpoints(app);
+        self.poll_debugger(app);
         self.lsp_idle(app);
         self.sync_windows(app);
         self.update_problems(app);

@@ -38,6 +38,7 @@ fn build_options_args() {
         no_default_features: true,
         target: "x86_64-unknown-linux-musl".into(),
         package: "app".into(),
+        cargo_target: "bin:server".into(),
         extra: "--locked -j 4".into(),
         run_args: "--file \"мой файл.txt\" -v".into(),
         clippy: false,

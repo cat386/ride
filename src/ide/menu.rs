@@ -92,7 +92,9 @@ pub fn menu_bar() -> Menu {
                 .command(CM_BREAKPOINT)
                 .item("~У~брать точки останова", CM_BREAKPOINTS_CLEAR)
                 .item("Параметры с~б~орки...", CM_BUILD_OPTS)
-                .item("~Т~есты", CM_TEST)
+                .item("Запустить ~т~есты", CM_TEST)
+                .item("Ок~н~о «Тесты»", CM_TEST_RESULTS)
+                .item("Повтор~и~ть упавшие тесты", CM_TEST_FAILED)
                 .command(CM_TEST_HERE)
                 .command(CM_TEST_AGAIN)
                 .item("О~ч~истить сборку", CM_CLEAN)
@@ -100,6 +102,19 @@ pub fn menu_bar() -> Menu {
                 .command(CM_SHOW_PROBLEMS)
                 .separator()
                 .item("Остано~в~ить", CM_STOP),
+        )
+        .submenu(
+            "Отла~д~ка",
+            Menu::new()
+                .command(CM_DEBUG)
+                .item("О~к~но отладки", CM_DEBUG_WINDOW)
+                .separator()
+                .command(CM_DEBUG_CONTINUE)
+                .command(CM_DEBUG_NEXT)
+                .command(CM_DEBUG_STEP_IN)
+                .command(CM_DEBUG_STEP_OUT)
+                .item("Приос~т~ановить", CM_DEBUG_PAUSE)
+                .item("Завершить ~с~ессию", CM_DEBUG_STOP),
         )
         .submenu(
             "~О~кно",

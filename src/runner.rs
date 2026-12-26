@@ -84,13 +84,31 @@ fn pump<R: Read + Send + 'static>(r: R, tx: Sender<JobBatch>) -> std::thread::Jo
 impl Job {
     /// Запустить `program args…` в каталоге `dir`.
     pub fn start(dir: &Path, program: &str, args: &[&str], what: &str, after: After) -> Result<Job, String> {
+        Self::start_job(dir, program, args, what, after, false)
+    }
+
+    pub(crate) fn start_test(dir: &Path, program: &str, args: &[&str]) -> Result<Job, String> {
+        Self::start_job(dir, program, args, "Тесты", After::Nothing, true)
+    }
+
+    fn start_job(dir: &Path, program: &str, args: &[&str], what: &str, after: After, merged: bool) -> Result<Job, String> {
         let mut cmd = Command::new(program);
-        cmd.args(args).current_dir(dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        cmd.args(args).current_dir(dir).stdin(Stdio::null());
+        // Cargo пишет название цели в stderr, а libtest — результаты в stdout.
+        let reader = if merged {
+            let (reader, writer) = std::io::pipe().map_err(|e| e.to_string())?;
+            cmd.stdout(writer.try_clone().map_err(|e| e.to_string())?).stderr(writer);
+            Some(reader)
+        } else {
+            cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+            None
+        };
         // Цветной вывод в окно сообщений не нужен.
         cmd.env("CARGO_TERM_COLOR", "never");
         let (mut child, tree) = ProcessTree::spawn(&mut cmd).map_err(|e| format!("не удалось запустить «{}»: {}", program, e))?;
+        drop(cmd);
         let (tx, rx) = channel();
-        let out = child.stdout.take().map(|o| pump(o, tx.clone()));
+        let out = if let Some(reader) = reader { Some(pump(reader, tx.clone())) } else { child.stdout.take().map(|o| pump(o, tx.clone())) };
         let err = child.stderr.take().map(|e| pump(e, tx.clone()));
         let stopped = Arc::new(AtomicBool::new(false));
         let stop = stopped.clone();

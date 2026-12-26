@@ -15,8 +15,10 @@
 //! | [`names`] | имена Rust |
 //! | [`ide`] | среда: меню, [`ide::Ide`], glue-модули (проект, git, сборка, LSP…) |
 
+mod cargo_metadata;
 pub mod cmds;
 pub mod codeedit;
+mod dap;
 pub mod debug;
 pub mod dialogs;
 mod fileio;
@@ -35,6 +37,7 @@ pub mod runner;
 pub mod rustfmt;
 mod start_page;
 pub mod testpick;
+mod testresults;
 pub mod textsearch;
 pub mod toml;
 pub mod toolwins;

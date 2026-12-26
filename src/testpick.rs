@@ -144,6 +144,10 @@ enum Scope {
 /// `None` — файл не относится к целям cargo (например, `build.rs`).
 pub fn test_at(rel: &Path, text: &str, line: usize) -> Option<TestTarget> {
     let (target, base) = target_of(rel)?;
+    Some(test_in_target(target, base, text, line))
+}
+
+pub(crate) fn test_in_target(target: Vec<String>, base: Vec<String>, text: &str, line: usize) -> TestTarget {
     let mut stack: Vec<Scope> = Vec::new();
     let mut at_cursor: Vec<Scope> = Vec::new();
     let mut in_block = false;
@@ -209,7 +213,7 @@ pub fn test_at(rel: &Path, text: &str, line: usize) -> Option<TestTarget> {
     } else {
         "все тесты".to_string()
     };
-    Some(TestTarget { args, label })
+    TestTarget { args, label }
 }
 
 #[cfg(test)]

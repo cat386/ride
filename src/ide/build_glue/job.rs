@@ -7,6 +7,46 @@ const OUTPUT_TIME_SLICE: Duration = Duration::from_millis(3);
 const OUTPUT_LINES_PER_TURN: usize = 8192;
 const OUTPUT_POLL_INTERVAL: Duration = Duration::from_millis(2);
 
+pub(in crate::ide) struct Launch {
+    args: Vec<String>,
+    program_args: Vec<String>,
+    executable: Option<PathBuf>,
+    debug_target: Option<(String, String, String)>,
+}
+
+fn append_build_line(
+    line: String,
+    diagnostics: &mut Vec<crate::toolwins::MsgEntry>,
+    entries: &mut Vec<crate::toolwins::MsgEntry>,
+    shown: &mut Vec<String>,
+) {
+    let entry = parse_owned_cargo_line(line);
+    if entry.loc.is_some() && matches!(entry.kind, MsgKind::Error | MsgKind::Warning) {
+        diagnostics.push(entry.clone());
+    }
+    shown.push(entry.display_text());
+    entries.push(entry);
+}
+
+fn debug_output(line: String, launch: &mut Launch) -> Option<String> {
+    let Ok(value) = crate::json::parse(&line) else { return Some(line) };
+    match value.str("reason").as_str() {
+        "compiler-artifact" => {
+            if let (Some((package, kind, name)), Some(target), Some(path)) =
+                (&launch.debug_target, value.get("target"), value.get("executable").and_then(crate::json::Json::as_str))
+            {
+                if value.str("package_id") == *package && target.str("name") == *name && target.strings("kind").contains(kind) {
+                    launch.executable = Some(PathBuf::from(path));
+                }
+            }
+            None
+        }
+        "compiler-message" => value.get("message").map(|msg| msg.str("rendered")),
+        "build-script-executed" | "build-finished" => None,
+        _ => Some(line),
+    }
+}
+
 impl Ide {
     /// Запустить cargo с аргументами.
     pub fn cargo(&mut self, app: &mut Program, args: &[&str], what: &str, after: After) {
@@ -20,9 +60,57 @@ impl Ide {
                 return Self::error(app, &errs.join("\n"));
             }
         }
-        let opts = self.project.as_ref().map(|p| p.build.clone()).unwrap_or_default();
+        let mut opts = self.project.as_ref().map(|p| p.build.clone()).unwrap_or_default();
+        let mut selection = Vec::new();
+        let mut debug_target = None;
+        if after != After::Nothing || args.first() == Some(&"run") {
+            let legacy = model::split_args(&opts.extra);
+            let legacy_target = legacy.iter().enumerate().find_map(|(index, arg)| {
+                let (flag, name) = arg.split_once('=').or_else(|| Some((arg.as_str(), legacy.get(index + 1)?.as_str())))?;
+                match flag {
+                    "--bin" => Some(format!("bin:{name}")),
+                    "--example" => Some(format!("example:{name}")),
+                    _ => None,
+                }
+            });
+            let selector = if opts.cargo_target.trim().is_empty() { legacy_target.as_deref().unwrap_or("") } else { opts.cargo_target.trim() };
+            if legacy_target.as_deref().is_some_and(|legacy| legacy != selector) {
+                return Self::error(app, "Цель Cargo и цель в дополнительных аргументах различаются.");
+            }
+            let file = Self::current_window(app).and_then(|id| app.find::<CodeWindow>(id)).map(|w| w.path());
+            let Some(workspace) = self.require_metadata(app) else { return };
+            let member_manifest =
+                (model::cargo_path(&dir.to_string_lossy()) != model::cargo_path(&workspace.root.to_string_lossy())).then(|| dir.join("Cargo.toml"));
+            let Some((package, target)) = workspace.runnable(opts.package.trim(), selector, file.as_deref().or(member_manifest.as_deref())) else {
+                return Self::error(app, "В выбранном пакете нет подходящей программы Cargo.");
+            };
+            opts.package.clone_from(&package.name);
+            // В старых настройках цель может быть задана в дополнительных аргументах.
+            if legacy_target.as_deref() != Some(&target.selector()) {
+                selection = target.args();
+            }
+            if after == After::Debug {
+                debug_target = Some((package.id.clone(), target.kind.clone(), target.name.clone()));
+            }
+        } else if matches!(args.first(), Some(&("build" | "check" | "clippy" | "test")))
+            && !opts.cargo_target.trim().is_empty()
+            && !args.contains(&"-p")
+        {
+            let Some(workspace) = self.require_metadata(app) else { return };
+            let mut candidates = workspace
+                .packages
+                .iter()
+                .filter(|p| opts.package.trim().is_empty() || p.name == opts.package.trim())
+                .flat_map(|p| p.targets.iter().map(move |t| (p, t)))
+                .filter(|(_, t)| t.selector() == opts.cargo_target.trim());
+            let Some((package, target)) = candidates.next().filter(|_| candidates.next().is_none()) else {
+                return Self::error(app, "Укажите пакет и существующую цель Cargo в параметрах сборки.");
+            };
+            opts.package.clone_from(&package.name);
+            selection = target.args();
+        }
         let mut all: Vec<String> = args.iter().map(|s| s.to_string()).collect();
-        let extra = match args.first() {
+        let mut extra = match args.first() {
             Some(&"clean") => opts.profile_args(),
             // Правка Cargo.toml: из параметров сборки годится только пакет.
             Some(&("add" | "remove" | "update")) if !opts.package.trim().is_empty() => vec!["-p".to_string(), opts.package.trim().to_string()],
@@ -30,6 +118,35 @@ impl Ide {
             Some(_) => opts.cargo_args(),
             None => Vec::new(),
         };
+        if args.contains(&"-p") && !opts.package.trim().is_empty() {
+            if let Some(index) = extra.iter().position(|arg| arg == "-p") {
+                extra.drain(index..index + 2);
+            }
+        }
+        extra.extend(selection);
+        let tests = if args.first() == Some(&"test") {
+            let cargo = self.cfg.cargo.clone();
+            let Some(workspace) = self.require_metadata(app) else { return };
+            Some(crate::testresults::TestRun::new(workspace, dir.clone(), cargo, extra.clone()))
+        } else {
+            None
+        };
+        let launch = (after != After::Nothing).then(|| {
+            let program_args = opts.program_args();
+            let mut args = extra.clone();
+            if !program_args.is_empty() {
+                args.push("--".into());
+                args.extend(program_args.iter().cloned());
+            }
+            Launch { args, program_args, executable: None, debug_target }
+        });
+        if after == After::Debug || tests.is_some() {
+            all.retain(|arg| arg != "--message-format=short");
+            extra.push("--message-format=json-diagnostic-short".into());
+            if tests.is_some() && !extra.iter().any(|arg| arg == "--no-fail-fast") {
+                extra.push("--no-fail-fast".into());
+            }
+        }
         // Параметры cargo — до «--»: после него аргументы программы тестов.
         let at = all.iter().position(|a| a == "--").unwrap_or(all.len());
         all.splice(at..at, extra);
@@ -38,8 +155,17 @@ impl Ide {
         self.build_diags.clear();
         self.problems_dirty = true;
         self.say(app, &format!("— {} ({}): {} {}", what, opts.profile_title(), self.cfg.cargo, args.join(" ")));
-        match Job::start(&dir, &self.cfg.cargo.clone(), &args, what, after) {
-            Ok(j) => self.job = Some(j),
+        let job = if tests.is_some() { Job::start_test(&dir, &self.cfg.cargo, &args) } else { Job::start(&dir, &self.cfg.cargo, &args, what, after) };
+        match job {
+            Ok(j) => {
+                self.job = Some(j);
+                self.launch = launch;
+                if let Some(tests) = tests {
+                    self.test_run = Some(tests);
+                    self.test_counts = Some(Default::default());
+                    self.refresh_test_window(app);
+                }
+            }
             Err(e) => {
                 self.say(app, &e);
                 Self::error(app, &e);
@@ -63,6 +189,14 @@ impl Ide {
         for _ in 0..OUTPUT_LINES_PER_TURN {
             match job.next_message() {
                 Some(JobMsg::Line(l)) => {
+                    let testing = self.test_counts.is_some();
+                    let l = if testing {
+                        self.test_run.as_mut().and_then(|run| run.consume(l)).unwrap_or_default()
+                    } else if job.after == After::Debug && l.starts_with('{') {
+                        self.launch.as_mut().and_then(|launch| debug_output(l, launch)).unwrap_or_default()
+                    } else {
+                        l
+                    };
                     if !l.trim().is_empty() {
                         // Итоги тестов считаются по строкам «test result:» каждого бинарника.
                         if let Some(total) = self.test_counts.as_mut() {
@@ -72,12 +206,13 @@ impl Ide {
                         }
                         // Строка cargo разбирается на место (файл:строка:столбец) и вид; ошибки
                         // с местом запоминаются отдельно — для окна «Ошибки и предупреждения».
-                        let e = parse_owned_cargo_line(l);
-                        if e.loc.is_some() && matches!(e.kind, MsgKind::Error | MsgKind::Warning) {
-                            self.build_diags.push(e.clone());
+                        if job.after != After::Debug && !testing {
+                            append_build_line(l, &mut self.build_diags, &mut entries, &mut shown);
+                        } else {
+                            for line in l.lines() {
+                                append_build_line(line.to_owned(), &mut self.build_diags, &mut entries, &mut shown);
+                            }
                         }
-                        shown.push(e.display_text());
-                        entries.push(e);
                     }
                 }
                 Some(JobMsg::Done(c)) => {
@@ -104,10 +239,42 @@ impl Ide {
         let Some(code) = code_done else { return };
         let job = self.job.take().expect("фоновая задача передала код завершения");
         let stopped = job.stopped();
-        let secs = job.started.elapsed().as_secs_f32();
+        let secs = if self.test_counts.is_some() {
+            self.test_run.as_ref().and_then(|run| run.started).unwrap_or(job.started).elapsed().as_secs_f32()
+        } else {
+            job.started.elapsed().as_secs_f32()
+        };
         let (what, after) = (job.what, job.after);
         let (errs, warns) = self.msgs(app).counts();
-        let ok = code == Some(0) && !stopped;
+        let mut ok = code == Some(0) && !stopped;
+        if self.test_counts.is_some() {
+            let missing = self.test_run.as_mut().and_then(|run| {
+                let retry = run.active_retry.take()?;
+                (ok && !run.retry_matched).then_some(retry.name)
+            });
+            if let Some(name) = missing {
+                self.say(app, &format!("— Тест не найден при повторе: {name}"));
+                ok = false;
+            }
+            if let Some(run) = &mut self.test_run {
+                run.failed_job |= !ok;
+                if !stopped && !run.remaining.is_empty() {
+                    match self.start_next_failed_test(app) {
+                        Ok(()) => return,
+                        Err(error) => {
+                            self.say(app, &error);
+                            ok = false;
+                        }
+                    }
+                }
+                if let Some(run) = &mut self.test_run {
+                    run.remaining.clear();
+                    run.finished = true;
+                    run.stopped = stopped;
+                    ok &= !run.failed_job;
+                }
+            }
+        }
         // «Сборка», «Тесты», «Очистка» — разного рода, поэтому итог отдельным словом.
         let result = if ok {
             "успешно"
@@ -147,67 +314,23 @@ impl Ide {
                 }
             }
         }
-        // Запуск и отладка забирают терминал: интерфейс приостанавливается
-        // (`suspended`) и восстанавливается, когда программа завершится.
-        if ok && !self.headless {
-            if after == After::Run {
-                if let Some(dir) = self.base_dir() {
-                    let cargo = self.cfg.cargo.clone();
-                    let opts = self.project.as_ref().map(|p| p.build.clone()).unwrap_or_default();
-                    let mut extra = opts.cargo_args();
-                    // Пакет не задан в параметрах: в workspace — участник, чей файл открыт
-                    // последним (если у него есть программа).
-                    if opts.package.trim().is_empty() {
-                        let file = Self::windows::<CodeWindow>(app).last().and_then(|&id| app.find::<CodeWindow>(id)).map(|w| w.path());
-                        if let Some(p) = model::cargo_layout(&dir).run_package(file.as_deref()) {
-                            self.say(app, &format!("— Запуск пакета {} (cargo run -p {})", p, p));
-                            extra.extend(["-p".to_string(), p]);
-                        }
+        if what == "Тесты" && self.test_run.is_some() {
+            self.show_test_results(app);
+        }
+        let launch = self.launch.take();
+        if ok {
+            if let Some(launch) = launch {
+                if after == After::Run && !self.headless {
+                    if let Some(dir) = self.base_dir() {
+                        let args: Vec<_> = launch.args.iter().map(String::as_str).collect();
+                        let code = app.suspended(|| crate::runner::run_foreground(&dir, &self.cfg.cargo, &args));
+                        self.say(app, &format!("— Программа завершилась, код {}", code.map_or("?".into(), |code| code.to_string())));
                     }
-                    let prog = opts.program_args();
-                    if !prog.is_empty() {
-                        extra.push("--".into());
-                        extra.extend(prog);
-                    }
-                    let extra: Vec<&str> = extra.iter().map(|s| s.as_str()).collect();
-                    let code = app.suspended(|| crate::runner::run_foreground(&dir, &cargo, &extra));
-                    self.say(app, &format!("— Программа завершилась, код {}", code.map(|c| c.to_string()).unwrap_or("?".into())));
-                }
-            } else if after == After::Debug {
-                if let Some(dir) = self.base_dir() {
-                    let Some(dbg) = debug::resolve(&self.cfg.debugger) else {
-                        let msg = if self.cfg.debugger.trim().is_empty() {
-                            "Не найден отладчик (rust-lldb, rust-gdb, lldb или gdb в PATH).\nУстановите инструменты Rust или укажите путь в Параметрах среды."
-                        } else {
-                            "Указанный отладчик недоступен — проверьте путь в Параметрах среды."
-                        };
-                        self.say(app, &format!("— {msg}"));
-                        Self::error(app, msg);
-                        return;
-                    };
-                    let mut opts = self.project.as_ref().map(|p| p.build.clone()).unwrap_or_default();
-                    if opts.package.trim().is_empty() {
-                        let file = Self::windows::<CodeWindow>(app).last().and_then(|&id| app.find::<CodeWindow>(id)).map(|w| w.path());
-                        if let Some(p) = model::cargo_layout(&dir).run_package(file.as_deref()) {
-                            opts.package = p;
-                        }
-                    }
-                    let prog = opts.program_args();
-                    let file = Self::windows::<CodeWindow>(app).last().and_then(|&id| app.find::<CodeWindow>(id)).map(|w| w.path());
-                    let dbg_name = dbg.program.clone();
-                    let breakpoints = self.breakpoint_list();
-                    let points = match breakpoints.len() {
-                        0 => "без точек останова (Ctrl+B — поставить)".to_string(),
-                        n => format!("точек останова: {n}"),
-                    };
-                    self.say(app, &format!("— Отладка через {dbg_name}, {points}"));
-                    let r = app.suspended(|| debug::debug_foreground(&dir, &dbg, &opts, &prog, file.as_deref(), &breakpoints));
-                    match r {
-                        Ok(code) => self.say(app, &format!("— Отладчик завершился, код {}", code.map(|c| c.to_string()).unwrap_or("?".into()))),
-                        Err(e) => {
-                            self.say(app, &format!("— {e}"));
-                            Self::error(app, &e);
-                        }
+                } else if after == After::Debug && (!self.headless || !self.cfg.debugger.trim().is_empty()) {
+                    if let Some(binary) = launch.executable {
+                        self.start_debugger(app, &binary, &launch.program_args);
+                    } else {
+                        Self::error(app, "Cargo не сообщил путь к исполняемому файлу.");
                     }
                 }
             }
@@ -229,5 +352,30 @@ impl Ide {
     /// Собрать отладочную версию; после успешной сборки запустить отладчик.
     pub fn debug_build(&mut self, app: &mut Program) {
         self.cargo(app, &["build", "--message-format=short"], "Сборка для отладки", After::Debug);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cargo_metadata_debug_uses_only_the_selected_executable() {
+        let mut launch = Launch {
+            args: Vec::new(),
+            program_args: Vec::new(),
+            executable: None,
+            debug_target: Some(("workspace-package".into(), "bin".into(), "console".into())),
+        };
+        let artifact = |package: &str, kind: &str, path: &str| {
+            format!(
+                r#"{{"reason":"compiler-artifact","package_id":"{package}","target":{{"name":"console","kind":["{kind}"]}},"executable":"{path}"}}"#
+            )
+        };
+        assert!(debug_output(artifact("dependency", "bin", "wrong/console"), &mut launch).is_none());
+        assert!(debug_output(artifact("workspace-package", "example", "wrong/example"), &mut launch).is_none());
+        assert!(launch.executable.is_none());
+        assert!(debug_output(artifact("workspace-package", "bin", "custom-output/debug/console"), &mut launch).is_none());
+        assert_eq!(launch.executable, Some(PathBuf::from("custom-output/debug/console")));
     }
 }

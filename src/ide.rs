@@ -9,12 +9,14 @@
 
 mod build_glue;
 mod commands_glue;
+mod dap_glue;
 mod git_glue;
 mod handler;
 mod help;
 mod lifecycle_glue;
 mod lsp_glue;
 mod menu;
+mod metadata;
 mod paths;
 mod prelude;
 mod project_glue;

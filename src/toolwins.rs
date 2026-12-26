@@ -786,6 +786,121 @@ impl View for SearchResultsWindow {
     }
 }
 
+/// Результаты последнего прогона тестов.
+pub struct TestResultsWindow {
+    pub win: Window,
+    pub list_id: ViewId,
+    pub rows: Vec<(String, Option<(String, usize, usize)>)>,
+}
+
+impl TestResultsWindow {
+    pub(crate) fn new(bounds: Rect) -> Self {
+        let mut win = Window::new(bounds, "Тесты", 0);
+        win.palette = tool_palette();
+        let scroll = win.standard_scroll_bar(true);
+        let mut interior = win.interior();
+        interior.b.y -= 2;
+        let mut list = ListBox::new(interior, 1, Some(scroll));
+        list.vs.grow_mode = gf::GROW_HI_X | gf::GROW_HI_Y;
+        let list_id = win.add(list);
+        win.add(Relay::new(list_id, CM_TEST_GOTO));
+        let y = interior.b.y;
+        let mut retry = Button::new(Rect::new(1, y + 1, (interior.b.x - 1).clamp(2, 24), y + 2), "Повторить упавшие", CM_TEST_FAILED, bf::COMPACT);
+        retry.vs.grow_mode = gf::GROW_LO_Y | gf::GROW_HI_Y;
+        win.add(retry);
+        win.select(list_id);
+        Self { win, list_id, rows: Vec::new() }
+    }
+
+    pub(crate) fn set_results(&mut self, rows: Vec<(String, Option<(String, usize, usize)>)>) {
+        let first = rows.iter().position(|row| row.1.is_some()).unwrap_or(0);
+        if let Some(list) = self.win.group.find_mut::<ListBox>(self.list_id) {
+            list.set_items(rows.iter().map(|(text, _)| text.clone()).collect());
+            list.focus_item(first);
+        }
+        self.rows = rows;
+    }
+
+    pub(crate) fn selected(&self) -> Option<&(String, usize, usize)> {
+        let list = self.win.group.find::<ListBox>(self.list_id)?;
+        self.rows.get(list.focused)?.1.as_ref()
+    }
+}
+
+impl View for TestResultsWindow {
+    tool_window_view!();
+
+    fn handle_event(&mut self, ev: &mut Event, ctx: &mut Ctx) {
+        enter_to_command(&self.win, self.list_id, ev, ctx, CM_TEST_GOTO);
+        self.win.handle_window_event(ev, ctx);
+    }
+}
+
+/// Стек и локальные переменные выбранного кадра DAP.
+pub struct DebugWindow {
+    pub win: Window,
+    pub list_id: ViewId,
+    pub rows: Vec<String>,
+    frames: usize,
+}
+
+impl DebugWindow {
+    pub(crate) fn new(bounds: Rect) -> Self {
+        let mut win = Window::new(bounds, "Отладка", 0);
+        win.palette = tool_palette();
+        let scroll = win.standard_scroll_bar(true);
+        let mut list = ListBox::new(win.interior(), 1, Some(scroll));
+        list.vs.grow_mode = gf::GROW_HI_X | gf::GROW_HI_Y;
+        let list_id = win.add(list);
+        win.add(Relay::new(list_id, CM_DEBUG_FRAME));
+        Self { win, list_id, rows: Vec::new(), frames: 0 }
+    }
+
+    pub(crate) fn update(&mut self, status: &str, session: Option<&crate::dap::Session>) {
+        self.rows.clear();
+        let status = if status.is_empty() { "Shift+F5 — начать отладку" } else { status };
+        self.rows.push(crate::dap::safe_text(status));
+        self.rows.push("Стек вызовов".into());
+        self.frames = 0;
+        if let Some(session) = session {
+            self.frames = session.frames.len();
+            for (index, frame) in session.frames.iter().enumerate() {
+                let name = crate::dap::safe_text(&frame.name);
+                let current = if index == session.selected { ">" } else { " " };
+                let location = frame
+                    .location
+                    .as_ref()
+                    .map(|(file, line, _)| format!(" · {}:{line}", file.file_name().unwrap_or(file.as_os_str()).to_string_lossy()))
+                    .unwrap_or_default();
+                self.rows.push(format!("{current} {name}{location}"));
+            }
+            self.rows.push("Локальные переменные".into());
+            for (scope, vars) in &session.locals {
+                self.rows.push(format!("  {}", crate::dap::safe_text(scope)));
+                self.rows.extend(vars.iter().map(|var| format!("    {var}")));
+            }
+        }
+        if let Some(list) = self.win.group.find_mut::<ListBox>(self.list_id) {
+            let focus = if self.frames > 0 { session.map_or(2, |s| s.selected + 2) } else { 0 };
+            list.set_items(self.rows.clone());
+            list.focus_item(focus);
+        }
+    }
+
+    pub(crate) fn selected_frame(&self) -> Option<usize> {
+        self.win.group.find::<ListBox>(self.list_id)?.focused.checked_sub(2).filter(|i| *i < self.frames)
+    }
+}
+
+impl View for DebugWindow {
+    tool_window_view!();
+
+    fn handle_event(&mut self, ev: &mut Event, ctx: &mut Ctx) {
+        enter_to_command(&self.win, self.list_id, ev, ctx, CM_DEBUG_FRAME);
+        self.win.handle_window_event(ev, ctx);
+    }
+}
+
 // ======================================================================
 // Ошибки и предупреждения
 // ======================================================================

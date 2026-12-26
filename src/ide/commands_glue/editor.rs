@@ -18,6 +18,18 @@ impl Ide {
                 self.poll_search(app);
                 true
             }
+            CM_DEBUG_FRAME => {
+                if let Info::Id(list) = info {
+                    self.goto_debug_frame(app, *list);
+                }
+                true
+            }
+            CM_TEST_GOTO => {
+                if let Info::Id(list) = info {
+                    self.goto_test_result(app, *list);
+                }
+                true
+            }
             CM_SEARCH_GOTO => {
                 if let Info::Id(list) = info {
                     self.goto_search_result(app, *list);

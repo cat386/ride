@@ -23,6 +23,7 @@ impl Ide {
         if self.command_project(app, c, info)
             || self.command_files(app, c, info)
             || self.command_editor(app, c, info)
+            || self.debug_command(app, c)
             || self.command_build(app, c)
             || self.command_ui(app, c)
         {

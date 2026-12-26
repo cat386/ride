@@ -6,9 +6,13 @@ impl Ide {
     /// Диалог «Параметры сборки» проекта: прочитать, проверить и сохранить
     /// в `project.yaml`.
     pub(in crate::ide) fn build_options(&mut self, app: &mut Program) {
-        let Some(p) = &self.project else { return };
-        let packages: Vec<String> = model::cargo_layout(&p.dir).members.iter().map(|m| m.name.clone()).collect();
-        let (cmd, d) = dialogs::exec(app, dialogs::build_options_dialog(&p.build, &packages));
+        let Some(opts) = self.project.as_ref().map(|p| p.build.clone()) else { return };
+        let Some(workspace) = self.require_metadata(app) else { return };
+        let packages: Vec<_> = workspace.packages.iter().map(|p| p.name.clone()).collect();
+        let mut targets: Vec<_> = workspace.packages.iter().flat_map(|p| p.targets.iter().map(|t| t.selector())).collect();
+        targets.sort();
+        targets.dedup();
+        let (cmd, d) = dialogs::exec(app, dialogs::build_options_dialog(&opts, &packages, &targets));
         if cmd != cm::OK && cmd != cm::YES {
             return;
         }

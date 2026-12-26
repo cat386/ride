@@ -243,8 +243,8 @@ const TARGETS: &[&str] = &[
 
 /// Диалог «Параметры сборки»: OK — сохранить и собрать, `cm::YES` —
 /// только сохранить. `packages` — участники workspace (для списка «Пакет»).
-pub fn build_options_dialog(o: &BuildOptions, packages: &[String]) -> Dialog {
-    let mut d = Dialog::centered(70, 22, "Параметры сборки");
+pub fn build_options_dialog(o: &BuildOptions, packages: &[String], targets: &[String]) -> Dialog {
+    let mut d = Dialog::centered(70, 23, "Параметры сборки");
     let x = 24;
     let (sel, custom) = match o.profile.trim() {
         "" | "dev" | "debug" => (0, ""),
@@ -271,13 +271,15 @@ pub fn build_options_dialog(o: &BuildOptions, packages: &[String]) -> Dialog {
     d.add(lint);
     field(&mut d, x, 14, "~Д~оп. аргументы cargo", &o.extra, 44, None);
     field(&mut d, x, 15, "Ар~г~ументы программы", &o.run_args, 44, None);
+    let targets: Vec<_> = targets.iter().map(String::as_str).collect();
+    field(&mut d, x, 16, "Цель Cargo", &o.cargo_target, 44, Some(&targets));
     d.add(StaticText::new(
-        Rect::new(3, 16, 68, 18),
+        Rect::new(3, 17, 68, 19),
         "Для Alt+F9, F9, Ctrl+F9 и тестов (очистка: профиль и цель).\nАргументы программы получает запуск: cargo run … -- аргументы.",
     ));
-    d.add(Button::new(Rect::new(5, 19, 30, 21), "Сохранить и ~с~обрать", cm::OK, bf::DEFAULT));
-    d.add(Button::new(Rect::new(31, 19, 47, 21), "Со~х~ранить", cm::YES, bf::NORMAL));
-    d.add(Button::new(Rect::new(48, 19, 63, 21), "Отмена", cm::CANCEL, bf::NORMAL));
+    d.add(Button::new(Rect::new(5, 20, 30, 22), "Сохранить и ~с~обрать", cm::OK, bf::DEFAULT));
+    d.add(Button::new(Rect::new(31, 20, 47, 22), "Со~х~ранить", cm::YES, bf::NORMAL));
+    d.add(Button::new(Rect::new(48, 20, 63, 22), "Отмена", cm::CANCEL, bf::NORMAL));
     d.select(prof);
     d
 }
@@ -309,6 +311,7 @@ pub fn read_build_options(v: &Value) -> Result<BuildOptions, String> {
         run_in_messages: u(6) & 2 != 0,
         extra: s_at(&v, 7).trim().to_string(),
         run_args: s_at(&v, 8).trim().to_string(),
+        cargo_target: s_at(&v, 9).trim().to_string(),
     })
 }
 
@@ -399,7 +402,7 @@ pub struct Config {
     pub fmt_on_save: bool,
     /// Команда rustfmt.
     pub rustfmt: String,
-    /// Отладчик: пусто — rust-lldb/rust-gdb/lldb/gdb из PATH.
+    /// Отладчик: пусто — lldb-dap из PATH.
     pub debugger: String,
 }
 

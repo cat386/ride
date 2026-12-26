@@ -29,7 +29,21 @@ impl Ide {
             app.desktop_mut().group.remove(id);
         }
         self.lsp_stop(app);
+        self.close_debugger(app);
         self.project = None;
+        self.metadata = Default::default();
+        self.launch = None;
+        self.last_test = None;
+        self.test_counts = None;
+        if self.test_run.as_ref().is_some_and(|run| !run.finished) {
+            if let Some(job) = &self.job {
+                job.kill();
+            }
+        }
+        self.test_run = None;
+        if let Some(id) = self.test_results.take() {
+            app.desktop_mut().group.remove(id);
+        }
         self.git.reset_panel(app);
         self.marks.clear();
         self.tree_dirty = true;
@@ -50,6 +64,7 @@ impl Ide {
                 let name = p.name.clone();
                 self.git.reset_panel(app);
                 self.project = Some(p);
+                self.poll_metadata(app);
                 self.cfg.add_recent(&f);
                 if !self.headless {
                     self.cfg.save();

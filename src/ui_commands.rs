@@ -49,7 +49,11 @@ pub fn commands() -> Vec<CommandSpec> {
     add(CM_CHECK, "~П~роверить код", kb::alt_f(9), "Alt+F9", "");
     add(CM_BUILD, "~С~обрать", kb::f(9), "F9", "");
     add(CM_RUN, "~З~апустить приложение", kb::ctrl_f(9), "Ctrl+F9", "");
-    add(CM_DEBUG, "~О~тладка", kb::shift_f(5), "Shift+F5", "");
+    add(CM_DEBUG, "Начать ~о~тладку", kb::shift_f(5), "Shift+F5", "");
+    add(CM_DEBUG_CONTINUE, "~П~родолжить", kb::ctrl_f(11), "Ctrl+F11", "");
+    add(CM_DEBUG_NEXT, "Шаг ~ч~ерез", kb::alt_f(11), "Alt+F11", "");
+    add(CM_DEBUG_STEP_IN, "Шаг ~в~нутрь", kb::f(11), "F11", "");
+    add(CM_DEBUG_STEP_OUT, "Шаг ~н~аружу", kb::shift_f(11), "Shift+F11", "");
     add(CM_BREAKPOINT, "Точка ост~а~нова", ctrl('B'), "Ctrl+B", "");
     add(CM_TEST_HERE, "Тест под ~к~урсором", kb::f(7), "F7", "");
     add(CM_TEST_AGAIN, "Повторить т~е~сты", kb::shift_f(7), "Shift+F7", "");

@@ -4,7 +4,22 @@ use super::imports::*;
 
 impl Ide {
     /// Команды сборки, запуска, тестов и отладки. `false` — команда не из этой группы.
-    pub(in crate::ide::commands_glue) fn command_build(&mut self, app: &mut Program, c: u16) -> bool {
+    pub(in crate::ide) fn command_build(&mut self, app: &mut Program, c: u16) -> bool {
+        let selected_target = self.project.as_ref().is_some_and(|p| !p.build.cargo_target.trim().is_empty());
+        let needs_metadata = matches!(c, CM_RUN | CM_DEBUG | CM_TEST | CM_TEST_HERE | CM_TEST_AGAIN | CM_BUILD_OPTS)
+            || selected_target && matches!(c, CM_BUILD | CM_CHECK);
+        if needs_metadata && self.project.is_some() {
+            if self.cfg.autosave && c != CM_BUILD_OPTS && self.job.is_none() {
+                let errors = self.save_all(app);
+                if !errors.is_empty() {
+                    Self::error(app, &errors.join("\n"));
+                    return true;
+                }
+            }
+            if self.defer_until_metadata(app, c) {
+                return true;
+            }
+        }
         match c {
             CM_CHECK => {
                 let clippy = self.project.as_ref().is_some_and(|p| p.build.clippy);
@@ -25,7 +40,9 @@ impl Ide {
                 true
             }
             CM_DEBUG => {
-                self.debug_build(app);
+                if self.debug_session.is_none() {
+                    self.debug_build(app);
+                }
                 true
             }
             CM_BREAKPOINT => {
@@ -44,6 +61,14 @@ impl Ide {
                 self.test_here(app);
                 true
             }
+            CM_TEST_RESULTS => {
+                self.show_test_results(app);
+                true
+            }
+            CM_TEST_FAILED => {
+                self.retry_failed_tests(app);
+                true
+            }
             CM_TEST_AGAIN => {
                 let (args, label) = self.last_test.clone().unwrap_or_else(|| (Vec::new(), "все тесты".into()));
                 self.run_tests(app, args, label);
@@ -58,6 +83,7 @@ impl Ide {
                 true
             }
             CM_STOP => {
+                self.metadata.command = None;
                 if let Some(j) = &self.job {
                     j.kill();
                 }

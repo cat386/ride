@@ -7,3 +7,4 @@ mod marks;
 mod options;
 mod problems;
 mod testing;
+pub(super) use job::Launch;

@@ -25,6 +25,11 @@ pub struct Ide {
     pub cfg: Config,
     /// Идущая или последняя фоновая задача cargo.
     pub job: Option<Job>,
+    pub debug_window: Option<ViewId>,
+    pub(super) debug_session: Option<crate::dap::Session>,
+    pub(super) debug_status: String,
+    pub(super) metadata: super::metadata::Metadata,
+    pub(super) launch: Option<super::build_glue::Launch>,
     /// Ускоряет опрос терминала, пока остались необработанные строки сборки.
     pub(super) job_output_timer: Option<tvision::TimerId>,
     pub(super) git: git_glue::State,
@@ -38,6 +43,8 @@ pub struct Ide {
     pub messages: Option<ViewId>,
     /// Окно «Результаты поиска».
     pub search_results: Option<ViewId>,
+    pub test_results: Option<ViewId>,
+    pub(super) test_run: Option<crate::testresults::TestRun>,
     /// Окно «Ошибки и предупреждения».
     pub problems: Option<ViewId>,
     /// Замечания с местом из вывода последней сборки.
@@ -85,6 +92,11 @@ impl Ide {
             project: None,
             cfg,
             job: None,
+            debug_window: None,
+            debug_session: None,
+            debug_status: String::new(),
+            metadata: Default::default(),
+            launch: None,
             job_output_timer: None,
             git: git_glue::State::default(),
             help: Rc::new(help),
@@ -92,6 +104,8 @@ impl Ide {
             project_win: None,
             messages: None,
             search_results: None,
+            test_results: None,
+            test_run: None,
             problems: None,
             build_diags: Vec::new(),
             problems_dirty: true,

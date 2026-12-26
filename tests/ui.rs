@@ -182,6 +182,11 @@ fn delete_in_code_and_alt_f3_close_keep_their_native_meaning() {
 #[test]
 fn build_options_dialog_sets_release() {
     let mut t = T::new("buildopts");
+    // Run a selected target so metadata is ready before handing keys to the modal dialog.
+    t.ide.project.as_mut().unwrap().build.cargo_target = "bin:demo".into();
+    t.cmd(CM_CHECK);
+    t.wait_for_message("Проверка: успешно");
+    t.ide.project.as_mut().unwrap().build.cargo_target.clear();
     t.app.put_event(Event::command_event(CM_BUILD_OPTS));
     // Переключатель профиля в фокусе: ↓ — Release; Enter — «Собрать».
     t.app.put_event(Event::KeyDown(KeyEvent::new(Key::Down, Mods::NONE)));
@@ -201,7 +206,6 @@ fn build_options_dialog_sets_release() {
 #[test]
 fn build_finds_error_and_jumps() {
     let mut t = T::new("build");
-    std::env::set_var("CARGO_TARGET_DIR", std::env::temp_dir().join("ride_ui_target"));
     let main = t.dir.join("src/main.rs");
     let mut src = std::fs::read_to_string(&main).unwrap();
     src.push_str("\nfn broken() -> u32 {\n    \"не число\"\n}\n");
@@ -945,7 +949,7 @@ fn test_under_cursor_runs_and_reports_failures() {
         t.app.focus(id);
         t.key(key);
         let t0 = std::time::Instant::now();
-        while t.ide.job.is_some() {
+        while t.ide.job.is_some() || !msgs(t).iter().any(|e| e.text.starts_with("— Тесты:")) {
             assert!(t0.elapsed().as_secs() < 240, "cargo test не завершился");
             std::thread::sleep(std::time::Duration::from_millis(50));
             t.pump();
@@ -962,7 +966,7 @@ fn test_under_cursor_runs_and_reports_failures() {
     // Итог — и всплывающим уведомлением (окно сообщений может быть закрыто).
     let toast = t.app.toasts().last().cloned().expect("уведомление об итоге тестов");
     assert_eq!((toast.level, toast.title.as_str()), (ToastLevel::Error, "Тесты"));
-    assert!(toast.text.contains("упало 1"), "{}", toast.text);
+    assert!(toast.text.contains("упало 1"), "{}; {:?}", toast.text, m);
     assert!(summary(&t).contains("с ошибками") && summary(&t).contains("прошло 0, упало 1, пропущено 0"), "{}", summary(&t));
     let panic = m.iter().find(|e| e.text.contains("panicked at")).expect("строка паники");
     assert_eq!(panic.kind, ride::toolwins::MsgKind::Error);
@@ -1405,7 +1409,7 @@ fn run_in_messages_shows_program_output() {
     let src = "fn main() {\n    println!(\"привет из программы\");\n    let v: Vec<i32> = Vec::new();\n    println!(\"{}\", v[1]);\n}\n";
     let (mut t, base) = plain_project("runmsg", src, |b| b.run_in_messages = true);
     t.key(kb::ctrl_f(9));
-    wait_job(&mut t);
+    t.wait_for_message("Запуск: с ошибками");
     let m = messages(&t);
     assert!(m.iter().any(|e| e.contains("привет из программы")), "{m:?}");
     assert!(m.iter().any(|e| e.starts_with("— Запуск: с ошибками")), "{m:?}");
@@ -1668,4 +1672,227 @@ fn project_tree_context_menu() {
     choose(&mut t, 'ф', &reply);
     assert!(!menu_shown(&t));
     t.wait_for_search_results("— Найдено: 1 в файлах: 1");
+}
+
+#[test]
+fn cargo_metadata_build_test_and_debug_custom_targets() {
+    let mut t = T::new("cargo_metadata_targets");
+    let manifest = t.dir.join("Cargo.toml");
+    let src = t.dir.join("custom");
+    std::fs::create_dir_all(&src).unwrap();
+    let main = src.join("start.rs");
+    let test = src.join("smoke.rs");
+    std::fs::write(&main, "fn main() {}\n").unwrap();
+    std::fs::write(&test, "#[test]\nfn only_this_test() {}\n\n#[test]\nfn must_not_run() { panic!() }\n").unwrap();
+    std::fs::write(&manifest, "[package]\nname = 'demo'\nversion = '0.1.0'\nedition = '2021'\nautobins = false\n[[bin]]\nname = 'console'\npath = 'custom/start.rs'\n[[test]]\nname = 'smoke'\npath = 'custom/smoke.rs'\n").unwrap();
+    let output = t.dir.join("custom-output");
+    let opts = &mut t.ide.project.as_mut().unwrap().build;
+    opts.cargo_target = "bin:console".into();
+    opts.extra = format!("--target-dir \"{}\"", output.display());
+
+    t.cmd(CM_BUILD);
+    t.wait_for_message("Сборка: успешно");
+    assert!(messages(&t).iter().any(|line| line.contains("-p demo --target-dir") && line.contains("--bin console")));
+    let binary = output.join("debug").join(format!("console{}", std::env::consts::EXE_SUFFIX));
+    assert!(binary.is_file(), "{binary:?}");
+    std::fs::remove_file(&binary).unwrap();
+
+    t.cmd(CM_DEBUG);
+    t.wait_for_message("Сборка для отладки: успешно");
+    assert!(messages(&t).iter().any(|line| line.contains("--message-format=json-diagnostic-short") && line.contains("--bin console")));
+    assert!(!messages(&t).iter().any(|line| line.contains("\"reason\":\"compiler-artifact\"")));
+    assert!(binary.is_file(), "{binary:?}");
+
+    t.ide.project.as_mut().unwrap().build.cargo_target.clear();
+    let id = t.ide.open_file(&mut t.app, &test, None).unwrap();
+    t.app.focus(id);
+    t.app.find_mut::<CodeWindow>(id).unwrap().goto(2, 1);
+    t.cmd(CM_TEST_HERE);
+    t.wait_for_message("Тесты: успешно");
+    let output = messages(&t);
+    assert!(output.iter().any(|line| line.contains("-p demo --test smoke only_this_test") && line.contains("--exact")));
+    assert!(output.iter().any(|line| line.contains("прошло 1, упало 0")));
+}
+
+#[test]
+fn test_results_group_packages_jump_and_retry_only_failures() {
+    use ride::toolwins::TestResultsWindow;
+
+    let mut t = T::new("workspace_results");
+    std::fs::write(t.dir.join("Cargo.toml"), "[workspace]\nmembers = ['alpha', 'beta']\nresolver = '2'\n").unwrap();
+    let root = t.dir.clone();
+    for package in ["alpha", "beta"] {
+        let dir = root.join(package);
+        std::fs::create_dir_all(dir.join("custom")).unwrap();
+        let manifest = format!("[package]\nname = '{package}'\nversion = '0.1.0'\nedition = '2021'\n[features]\ndiag = []\n[[test]]\nname = 'checks'\npath = 'custom/entry.rs'\n");
+        std::fs::write(dir.join("Cargo.toml"), manifest).unwrap();
+        std::fs::write(dir.join("custom/entry.rs"),
+            "#[cfg(feature = \"diag\")]\n#[test]\nfn same_name() { assert!(std::path::Path::new(\"fixed\").is_file()); }\n\n#[test]\nfn same_name_extra() {}\n\n#[test]\n#[ignore = \"for this regression\"]\nfn skipped() {}\n").unwrap();
+    }
+    let opts = &mut t.ide.project.as_mut().unwrap().build;
+    opts.features = "alpha/diag,beta/diag".into();
+    opts.profile = "release".into();
+    opts.extra = format!("--target-dir \"{}\"", root.join("output").display());
+    t.cmd(CM_TEST);
+    t.wait_for_message("Тесты: с ошибками");
+    let id = t.ide.test_results.expect("окно тестов");
+    let window = t.app.find::<TestResultsWindow>(id).unwrap();
+    let rows = &window.rows;
+    let labels: Vec<_> = rows.iter().map(|(text, _)| text.as_str()).collect();
+    assert_eq!(
+        &labels[1..],
+        &[
+            "alpha",
+            "  test · checks",
+            "    same_name [упал]",
+            "    same_name_extra [прошёл]",
+            "    skipped [пропущен]",
+            "beta",
+            "  test · checks",
+            "    same_name [упал]",
+            "    same_name_extra [прошёл]",
+            "    skipped [пропущен]",
+        ],
+        "{:?}",
+        messages(&t)
+    );
+    let list_id = window.list_id;
+    let expected = root.join("beta/custom/entry.rs");
+    assert!(rows[8].1.as_ref().is_some_and(|(path, line, _)| ride::ide::same_file(std::path::Path::new(path), &expected) && *line == 3), "{rows:?}");
+    t.app.find_mut::<TestResultsWindow>(id).unwrap().win.group.find_mut::<ListBox>(list_id).unwrap().focus_item(8);
+    t.app.focus(id);
+    t.key(kb::ENTER);
+    let editor = Ide::current_window(&t.app).and_then(|id| t.app.find::<CodeWindow>(id)).unwrap();
+    assert!(ride::ide::same_file(&editor.path(), &expected));
+    assert_eq!(editor.editor().fe.editor.cursor().line, 2);
+
+    for package in ["alpha", "beta"] {
+        std::fs::write(root.join(package).join("fixed"), "").unwrap();
+    }
+    // Повтор использует профиль и features исходного прогона.
+    t.ide.project.as_mut().unwrap().build.features.clear();
+    t.ide.project.as_mut().unwrap().build.profile.clear();
+    t.app.focus(id);
+    t.pump();
+    let x = t.app.find::<TestResultsWindow>(id).unwrap().win.vs().bounds().a.x + 5;
+    let y = t.screen().lines().position(|line| line.contains("Повторить упавшие")).unwrap() as i32;
+    assert!(t.app.command_enabled(CM_TEST_FAILED));
+    let click = MouseEvent { pos: Point::new(x, y), buttons: tvision::event::MB_LEFT, double: false, mods: Mods::NONE, wheel: 0 };
+    t.app.put_event(Event::MouseDown(click));
+    t.app.put_event(Event::MouseUp(click));
+    t.pump();
+    t.wait_for_message("Тесты: успешно");
+    let output = messages(&t);
+    for package in ["alpha", "beta"] {
+        assert!(
+            output.iter().any(|line| line.contains(&format!("-p {package} --test checks"))
+                && line.contains("--release")
+                && line.contains(&format!("--features {package}/diag"))
+                && line.ends_with("same_name -- --exact")),
+            "{output:?}"
+        );
+    }
+    assert_eq!(output.iter().filter(|line| line.as_str() == "test same_name ... ok").count(), 2);
+    assert!(!output.iter().any(|line| line.starts_with("test same_name_extra") || line.starts_with("test skipped")));
+    let rows = &t.app.find::<TestResultsWindow>(id).unwrap().rows;
+    assert_eq!(rows.iter().filter(|(row, _)| row.contains("same_name [прошёл]")).count(), 2);
+    assert!(!t.app.command_enabled(CM_TEST_FAILED));
+}
+
+#[test]
+fn test_results_stop_cancels_the_active_test_run() {
+    let source = "#[test]\nfn slow() { std::thread::sleep(std::time::Duration::from_secs(30)); }\nfn main() {}\n";
+    let (mut t, base) = plain_project("cancel_test_results", source, |_| {});
+    t.cmd(CM_TEST);
+    t.wait_for_message("Running unittests");
+    t.cmd(CM_STOP);
+    t.wait_for_message("Тесты: остановлено");
+    let results = t.app.find::<ride::toolwins::TestResultsWindow>(t.ide.test_results.unwrap()).unwrap();
+    assert_eq!(results.rows[0].0, "Прогон остановлен");
+    assert!(t.ide.job.is_none());
+    assert!(!t.app.command_enabled(CM_TEST_FAILED));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn test_results_show_doctest_location_without_inexact_retry() {
+    let mut t = T::new("doc_results");
+    let lib = t.dir.join("src/lib.rs");
+    std::fs::write(&lib, "//! Example\n//! ```\n//! assert!(std::path::Path::new(\"fixed_doc\").exists());\n//! ```\n").unwrap();
+    t.cmd(CM_TEST);
+    t.wait_for_message("Тесты: с ошибками");
+    let results = t.app.find::<ride::toolwins::TestResultsWindow>(t.ide.test_results.unwrap()).unwrap();
+    assert!(results.rows.iter().any(|(row, _)| row == "  doc · demo"), "{:?}", messages(&t));
+    assert!(
+        results
+            .rows
+            .iter()
+            .any(|(row, loc)| row.ends_with("[упал]")
+                && loc.as_ref().is_some_and(|(path, _, _)| ride::ide::same_file(std::path::Path::new(path), &lib))),
+        "{:?}",
+        results.rows
+    );
+
+    assert!(!t.app.command_enabled(CM_TEST_FAILED));
+    t.cmd(CM_TEST_FAILED);
+    assert!(t.ide.job.is_none());
+}
+
+/// Проверка с установленным LLVM: cargo test --test ui dap_real -- --ignored.
+#[test]
+#[ignore = "requires lldb-dap in PATH and permission to debug child processes"]
+fn dap_real_breakpoint_step_stack_locals_and_stop() {
+    use ride::toolwins::DebugWindow;
+
+    let source = "fn increment(value: u32) -> u32 {\n    let next = value + 1;\n    std::hint::black_box(next)\n}\nfn main() {\n    std::fs::write(\"debuggee.pid\", std::process::id().to_string()).unwrap();\n    let caller = 41_u32;\n    std::hint::black_box(caller);\n    let result = increment(caller);\n    std::hint::black_box(result);\n    std::thread::sleep(std::time::Duration::from_secs(30));\n}\n";
+    let (mut t, base) = plain_project("dap_real", source, |_| {});
+    t.ide.cfg.debugger = "lldb-dap".into();
+    let main = t.dir.join("src/main.rs");
+    let editor = t.ide.open_file(&mut t.app, &main, None).unwrap();
+    t.app.focus(editor);
+    t.app.find_mut::<CodeWindow>(editor).unwrap().goto(8, 1);
+    t.cmd(CM_BREAKPOINT);
+    t.cmd(CM_DEBUG);
+    let wait = |t: &mut T, text: &str| {
+        let start = std::time::Instant::now();
+        loop {
+            t.pump();
+            let rows = t.ide.debug_window.and_then(|id| t.app.find::<DebugWindow>(id)).map(|window| window.rows.as_slice()).unwrap_or_default();
+            if rows.iter().any(|row| row.contains(text)) {
+                break;
+            }
+            assert!(start.elapsed().as_secs() < 15, "waiting for {text}; {rows:?}; {:?}", messages(t));
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    };
+    wait(&mut t, "caller");
+    assert_eq!(t.app.find::<CodeWindow>(editor).unwrap().editor().fe.editor.cursor().line, 7);
+    t.key(kb::alt_f(11));
+    wait(&mut t, "main.rs:9");
+    t.cmd(CM_DEBUG_STEP_IN);
+    wait(&mut t, "increment");
+    wait(&mut t, "value");
+    assert!(t.app.find::<DebugWindow>(t.ide.debug_window.unwrap()).unwrap().rows.iter().any(|row| row.contains("main.rs:9")));
+
+    t.cmd(CM_DEBUG_STEP_OUT);
+    wait(&mut t, "> demo::main");
+    t.key(kb::ctrl_f(11));
+    wait(&mut t, "Программа выполняется");
+    t.cmd(CM_DEBUG_PAUSE);
+    wait(&mut t, "Остановлено:");
+    t.cmd(CM_DEBUG_STOP);
+    wait(&mut t, "Сессия завершена");
+    let pid: usize = std::fs::read_to_string(t.dir.join("debuggee.pid")).unwrap().parse().unwrap();
+    let pid = sysinfo::Pid::from(pid);
+    let mut system = sysinfo::System::new();
+    let start = std::time::Instant::now();
+    loop {
+        system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
+        if system.process(pid).is_none() {
+            break;
+        }
+        assert!(start.elapsed().as_secs() < 3, "debuggee still running: {pid}");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let _ = std::fs::remove_dir_all(&base);
 }

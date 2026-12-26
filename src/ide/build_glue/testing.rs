@@ -1,7 +1,8 @@
 //! Запуск тестов: все, под курсором (F7) и повтор последнего (Shift+F7).
 
 use super::imports::*;
-use crate::testpick;
+use crate::{testpick, toolwins::TestResultsWindow};
+use tvision::{Rect, ViewId};
 
 impl Ide {
     /// `cargo test` с аргументами `args` (цель, фильтр, `-- --exact`);
@@ -16,24 +17,91 @@ impl Ide {
         if busy || self.job.is_none() {
             return;
         }
-        self.test_counts = Some(Default::default());
         self.say(app, &format!("— Запуск: {label}"));
         self.last_test = Some((args, label));
+    }
+
+    pub(in crate::ide) fn show_test_results(&mut self, app: &mut Program) {
+        let Some(_) = self.base_dir() else { return };
+        let id = self.test_results.filter(|id| app.find::<TestResultsWindow>(*id).is_some()).unwrap_or_else(|| {
+            let area = self.layout(app)[2];
+            let bounds = Rect::new(area.a.x, area.a.y + area.height() / 2, area.b.x, area.b.y);
+            dialogs::insert(app, TestResultsWindow::new(bounds))
+        });
+        self.test_results = Some(id);
+        self.refresh_test_window(app);
+        app.focus(id);
+        app.request_redraw();
+    }
+
+    pub(super) fn refresh_test_window(&self, app: &mut Program) {
+        let Some(window) = self.test_results.and_then(|id| app.find_mut::<TestResultsWindow>(id)) else { return };
+        let rows = self.test_run.as_ref().map_or_else(|| vec![("Запустите тесты из меню «Сборка».".into(), None)], |run| run.rows());
+        window.set_results(rows);
+        app.request_redraw();
+    }
+
+    pub(in crate::ide) fn goto_test_result(&mut self, app: &mut Program, list: ViewId) {
+        let Some((file, row, column)) = self
+            .test_results
+            .and_then(|id| app.find::<TestResultsWindow>(id))
+            .filter(|window| window.list_id == list)
+            .and_then(TestResultsWindow::selected)
+            .cloned()
+        else {
+            return;
+        };
+        self.open_file(app, &PathBuf::from(file), Some((row, column)));
+    }
+
+    pub(in crate::ide) fn retry_failed_tests(&mut self, app: &mut Program) {
+        if self.job.is_some() {
+            return;
+        }
+        let Some(previous) = self.test_run.as_ref().filter(|run| run.can_retry()) else { return };
+        let next = previous.restart();
+        if self.cfg.autosave {
+            let errors = self.save_all(app);
+            if !errors.is_empty() {
+                return Self::error(app, &errors.join("\n"));
+            }
+        }
+        let previous = self.test_run.replace(next);
+        self.msgs(app).clear();
+        self.build_diags.clear();
+        self.problems_dirty = true;
+        self.say(app, "— Повтор упавших тестов");
+        match self.start_next_failed_test(app) {
+            Ok(()) => {
+                self.test_counts = Some(Default::default());
+                self.refresh_test_window(app);
+            }
+            Err(error) => {
+                self.test_run = previous;
+                Self::error(app, &error);
+            }
+        }
+    }
+
+    pub(super) fn start_next_failed_test(&mut self, app: &mut Program) -> Result<(), String> {
+        let run = self.test_run.as_mut().expect("test run");
+        let retry = run.remaining.pop_front().expect("pending test");
+        let refs: Vec<_> = retry.args.iter().map(String::as_str).collect();
+        let job = Job::start_test(&run.dir, &run.cargo, &refs)?;
+        let line = format!("— Повтор: {} {}", run.cargo, retry.args.join(" "));
+        run.active_retry = Some(retry);
+        run.retry_matched = false;
+        self.job = Some(job);
+        self.say(app, &line);
+        Ok(())
     }
 
     /// Ctrl+F9 в режиме «Запуск в окне сообщений»: `cargo run` в фоне, вывод
     /// программы — в сообщениях (паники с местом — ошибки, F8 к ним),
     /// «Сборка → Остановить» прерывает. Ввода с клавиатуры у программы нет.
     pub(in crate::ide) fn run_in_messages(&mut self, app: &mut Program) {
-        let Some(dir) = self.base_dir() else { return };
         let opts = self.project.as_ref().map(|p| p.build.clone()).unwrap_or_default();
         let mut args = vec!["run".to_string(), "--message-format=short".to_string()];
-        if opts.package.trim().is_empty() {
-            let file = Self::windows::<CodeWindow>(app).last().and_then(|&id| app.find::<CodeWindow>(id)).map(|w| w.path());
-            if let Some(p) = model::cargo_layout(&dir).run_package(file.as_deref()) {
-                args.extend(["-p".to_string(), p]);
-            }
-        }
         args.push("--".into());
         args.extend(opts.program_args());
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -43,7 +111,6 @@ impl Ide {
     /// Тест под курсором: функция `#[test]` — она одна, иначе тесты модуля
     /// под курсором (или все тесты цели).
     pub(in crate::ide) fn test_here(&mut self, app: &mut Program) {
-        let Some(dir) = self.base_dir() else { return };
         let Some(w) = Self::current_window(app).and_then(|id| app.find::<CodeWindow>(id)) else {
             self.say(app, "Тест под курсором: перейдите в окно с кодом теста (F7 работает в редакторе).");
             return;
@@ -51,21 +118,15 @@ impl Ide {
         let path = model::normalize(&w.path());
         let text = w.editor().fe.editor.text();
         let line = w.editor().fe.editor.cursor().line;
-        let layout = model::cargo_layout(&dir);
-        let pkg_dir = layout.member_dir_for_file(&dir, &path);
-        let target = path.strip_prefix(&pkg_dir).ok().and_then(|rel| testpick::test_at(rel, &text, line));
-        let Some(target) = target else {
-            self.say(app, "Тест под курсором: файл не относится к целям cargo — тесты ищутся в src/, tests/ и examples/.");
+        let selector = self.project.as_ref().map(|p| p.build.cargo_target.clone()).unwrap_or_default();
+        let Some(workspace) = self.require_metadata(app) else { return };
+        let Some((package, target, modules)) = workspace.test_target(&path, &selector) else {
+            self.say(app, "Тест под курсором: файл не относится к тестируемой цели Cargo.");
             return;
         };
-        let mut args = target.args;
-        // Файл участника workspace — его пакет (если пакет не задан в параметрах сборки).
-        let package_set = self.project.as_ref().is_some_and(|p| !p.build.package.trim().is_empty());
-        if !package_set {
-            if let Some(m) = layout.members.iter().find(|m| m.dir == pkg_dir) {
-                args.splice(0..0, ["-p".to_string(), m.name.clone()]);
-            }
-        }
-        self.run_tests(app, args, target.label);
+        let mut args = vec!["-p".into(), package.name.clone()];
+        args.extend(target.args());
+        let target = testpick::test_in_target(args, modules, &text, line);
+        self.run_tests(app, target.args, target.label);
     }
 }

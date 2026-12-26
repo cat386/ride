@@ -224,7 +224,17 @@ pub fn debug_foreground(
 ) -> Result<Option<i32>, String> {
     let bin = binary_path(workspace, opts, file)
         .ok_or_else(|| format!("не найден исполняемый файл в {} — сначала соберите проект (F9)", target_exe_dir(workspace, opts).display()))?;
-    let args = debugger_args(gdb_like(&dbg.program), &bin, prog_args, breakpoints);
+    debug_binary_foreground(workspace, dbg, &bin, prog_args, breakpoints)
+}
+
+pub(crate) fn debug_binary_foreground(
+    workspace: &Path,
+    dbg: &Debugger,
+    binary: &Path,
+    prog_args: &[String],
+    breakpoints: &[(PathBuf, usize)],
+) -> Result<Option<i32>, String> {
+    let args = debugger_args(gdb_like(&dbg.program), binary, prog_args, breakpoints);
     let st =
         Command::new(&dbg.program).args(&args).current_dir(workspace).status().map_err(|e| format!("не удалось запустить {}: {}", dbg.program, e))?;
     Ok(pause_return(st.code()))

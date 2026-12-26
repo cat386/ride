@@ -15,10 +15,20 @@ impl Ide {
                 app.disable_command(c)
             }
         };
-        for c in [CM_CHECK, CM_BUILD, CM_RUN, CM_DEBUG, CM_TEST, CM_TEST_HERE, CM_TEST_AGAIN, CM_CLEAN, CM_BUILD_OPTS] {
+        for c in [CM_CHECK, CM_BUILD, CM_RUN, CM_TEST, CM_TEST_HERE, CM_TEST_AGAIN, CM_CLEAN, CM_BUILD_OPTS] {
             set(app, c, has_p && !running);
         }
-        set(app, CM_STOP, running);
+        set(app, CM_DEBUG, has_p && !running && self.debug_session.is_none());
+        let stopped = self.debug_session.as_ref().is_some_and(|session| session.can_step());
+        for command in [CM_DEBUG_CONTINUE, CM_DEBUG_NEXT, CM_DEBUG_STEP_IN, CM_DEBUG_STEP_OUT] {
+            set(app, command, stopped);
+        }
+        set(app, CM_DEBUG_WINDOW, has_p);
+        set(app, CM_DEBUG_PAUSE, self.debug_session.as_ref().is_some_and(|session| session.can_pause()));
+        set(app, CM_DEBUG_STOP, self.debug_session.as_ref().is_some_and(|session| session.state != crate::dap::State::Closing));
+        set(app, CM_TEST_RESULTS, has_p);
+        set(app, CM_TEST_FAILED, !running && self.test_run.as_ref().is_some_and(|run| run.can_retry()));
+        set(app, CM_STOP, running || self.metadata.command.is_some());
         set(app, CM_CANCEL_SEARCH, self.search.is_some());
         for c in [CM_CLOSE_PROJECT, CM_FIND_FILES, CM_REPLACE_FILES, CM_GOTO_FILE, CM_DEPENDENCIES] {
             set(app, c, has_p);

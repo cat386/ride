@@ -227,3 +227,7 @@ pub const CM_REFRESH: u16 = 0xFFFE;
 pub const HC_DIALOG: u16 = 1010;
 /// Контекст справки и строки состояния: диалог со страницами (параметры среды).
 pub const HC_PAGED_DIALOG: u16 = 1011;
+pub(crate) const HC_SEARCH_RESULTS: u16 = 1012;
+pub(crate) const HC_TEST_RESULTS: u16 = 1013;
+pub(crate) const HC_DEBUG_WINDOW: u16 = 1014;
+pub(crate) const HC_QUICK_SEARCH: u16 = 1015;

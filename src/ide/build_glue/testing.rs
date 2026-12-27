@@ -22,17 +22,33 @@ impl Ide {
     }
 
     pub(in crate::ide) fn show_test_results(&mut self, app: &mut Program) {
-        let Some(_) = self.base_dir() else { return };
-        let id = if let Some(id) = self.test_results.filter(|id| Self::alive(app, Some(*id))) {
-            id
-        } else {
-            let id = dialogs::insert(app, TestResultsWindow::new(self.result_bounds(app)));
-            self.test_results = Some(id);
+        if let Some(id) = self.ensure_test_window(app) {
+            app.focus(id);
+            app.request_redraw();
+        }
+    }
+
+    fn ensure_test_window(&mut self, app: &mut Program) -> Option<ViewId> {
+        self.project.as_ref()?;
+        if let Some(id) = self.test_results.filter(|id| Self::alive(app, Some(*id))) {
+            return Some(id);
+        }
+        let current = Self::current_window(app);
+        let id = dialogs::insert(app, TestResultsWindow::new(self.result_bounds(app)));
+        self.test_results = Some(id);
+        self.refresh_test_window(app);
+        if let Some(current) = current {
+            app.focus(current);
+        }
+        Some(id)
+    }
+
+    pub(super) fn publish_test_results(&mut self, app: &mut Program) {
+        if Self::alive(app, self.test_results) {
             self.refresh_test_window(app);
-            id
-        };
-        app.focus(id);
-        app.request_redraw();
+        } else {
+            self.ensure_test_window(app);
+        }
     }
 
     pub(super) fn refresh_test_window(&self, app: &mut Program) {

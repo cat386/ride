@@ -177,7 +177,11 @@ impl TestRun {
         } else if !self.finished {
             "Тесты выполняются…"
         } else if self.suites.is_empty() {
-            "Нет результатов тестов. Подробности в «Сообщениях»."
+            if self.failed_job {
+                "Сбой запуска тестов · Ctrl+Alt+2 — сообщения"
+            } else {
+                "Тесты не найдены"
+            }
         } else {
             "Прогон завершён"
         };
@@ -209,7 +213,7 @@ impl TestRun {
                     let path = if root_path.is_file() { root_path } else { suite.dir.join(file) };
                     path.is_file().then(|| (path.to_string_lossy().into_owned(), row, 1))
                 });
-                rows.push((format!("    {name} [{status}]"), location));
+                rows.push((format!("    [{status}] {name}"), location));
             }
         }
         rows

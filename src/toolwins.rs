@@ -805,9 +805,11 @@ pub struct SearchResultsWindow {
 impl SearchResultsWindow {
     pub(crate) fn new(bounds: Rect) -> Self {
         let mut win = Window::new(bounds, "Результаты поиска", 0);
+        win.group.vs.help_ctx = HC_SEARCH_RESULTS;
         win.palette = tool_palette();
         let scroll = win.standard_scroll_bar(true);
         let mut list = ListBox::new(win.interior(), 1, Some(scroll));
+        list.vs.help_ctx = HC_SEARCH_RESULTS;
         list.vs.grow_mode = gf::GROW_HI_X | gf::GROW_HI_Y;
         let list_id = win.add(list);
         win.add(Relay::new(list_id, CM_SEARCH_GOTO));
@@ -848,11 +850,13 @@ pub struct TestResultsWindow {
 impl TestResultsWindow {
     pub(crate) fn new(bounds: Rect) -> Self {
         let mut win = Window::new(bounds, "Тесты", 0);
+        win.group.vs.help_ctx = HC_TEST_RESULTS;
         win.palette = tool_palette();
         let scroll = win.standard_scroll_bar(true);
         let mut interior = win.interior();
         interior.b.y -= 2;
         let mut list = ListBox::new(interior, 1, Some(scroll));
+        list.vs.help_ctx = HC_TEST_RESULTS;
         list.vs.grow_mode = gf::GROW_HI_X | gf::GROW_HI_Y;
         let list_id = win.add(list);
         win.add(Relay::new(list_id, CM_TEST_GOTO));
@@ -867,7 +871,8 @@ impl TestResultsWindow {
     pub(crate) fn set_results(&mut self, rows: Vec<(String, Option<(String, usize, usize)>)>) {
         let first = rows.iter().position(|row| row.1.is_some()).unwrap_or(0);
         if let Some(list) = self.win.group.find_mut::<ListBox>(self.list_id) {
-            list.set_items(rows.iter().map(|(text, _)| text.clone()).collect());
+            let width = list.vs.size.x.saturating_sub(1).clamp(0, 76) as usize;
+            list.set_items(rows.iter().map(|(text, _)| crate::start_page::middle(text, width)).collect());
             list.focus_item(first);
         }
         self.rows = rows;
@@ -905,6 +910,7 @@ pub struct DebugWindow {
 impl DebugWindow {
     pub(crate) fn new(bounds: Rect) -> Self {
         let mut win = Window::new(bounds, "Отладка", 0);
+        win.group.vs.help_ctx = HC_DEBUG_WINDOW;
         win.palette = tool_palette();
         let mut header = |y| {
             let mut view = StaticText::new(Rect::new(1, y, win.interior().b.x, y + 1), "");
@@ -918,7 +924,8 @@ impl DebugWindow {
         let mut pane = || {
             let scroll = win.standard_scroll_bar(true);
             let mut list = ListBox::new(area, 1, Some(scroll));
-            list.vs.grow_mode = gf::GROW_HI_X | gf::GROW_HI_Y;
+            list.vs.help_ctx = HC_DEBUG_WINDOW;
+        list.vs.grow_mode = gf::GROW_HI_X | gf::GROW_HI_Y;
             (win.add(list), scroll)
         };
         let (list_id, stack_scroll) = pane();
@@ -1031,7 +1038,7 @@ impl View for DebugWindow {
     tool_window_view!();
 
     fn handle_event(&mut self, ev: &mut Event, ctx: &mut Ctx) {
-        if self.vs().is_focused() && matches!(ev, Event::KeyDown(k) if k.key == Key::Tab && matches!(k.mods, Mods::NONE | Mods::SHIFT)) {
+        if self.vs().is_focused() && matches!(ev, Event::KeyDown(k) if k.is(kb::key(Key::Tab)) || k.is(KeyEvent::new(Key::Tab, Mods::SHIFT))) {
             self.show_pane(!self.show_locals);
             ev.clear();
             return;

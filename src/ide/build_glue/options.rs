@@ -25,7 +25,7 @@ impl Ide {
         if let Err(e) = p.save() {
             return Self::error(app, &e);
         }
-        if cmd == cm::OK {
+        if cmd == cm::YES {
             self.cargo(app, &["build", "--message-format=short"], "Сборка", After::Nothing);
         }
     }

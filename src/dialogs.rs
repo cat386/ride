@@ -243,8 +243,8 @@ const TARGETS: &[&str] = &[
     "aarch64-apple-darwin",
 ];
 
-/// Диалог «Параметры сборки»: OK — сохранить и собрать, `cm::YES` —
-/// только сохранить. `packages` — участники workspace (для списка «Пакет»).
+/// Диалог «Параметры сборки»: OK — сохранить, `cm::YES` —
+/// сохранить и собрать. `packages` — участники workspace (для списка «Пакет»).
 pub fn build_options_dialog(o: &BuildOptions, packages: &[String], targets: &[String]) -> Dialog {
     let mut d = Dialog::centered(70, 22, "Параметры сборки");
     let x = 24;
@@ -279,8 +279,8 @@ pub fn build_options_dialog(o: &BuildOptions, packages: &[String], targets: &[St
         Rect::new(3, 17, 68, 19),
         "Для Alt+F9, F9, Ctrl+F9 и тестов (очистка: профиль и цель).\nАргументы программы получает запуск: cargo run … -- аргументы.",
     ));
-    d.add(Button::new(Rect::new(5, 19, 30, 21), "Сохранить и ~с~обрать", cm::OK, bf::DEFAULT));
-    d.add(Button::new(Rect::new(31, 19, 47, 21), "Со~х~ранить", cm::YES, bf::NORMAL));
+    d.add(Button::new(Rect::new(5, 19, 21, 21), "Со~х~ранить", cm::OK, bf::DEFAULT));
+    d.add(Button::new(Rect::new(22, 19, 47, 21), "Сохранить и ~с~обрать", cm::YES, bf::NORMAL));
     d.add(Button::new(Rect::new(48, 19, 63, 21), "Отмена", cm::CANCEL, bf::NORMAL));
     d.select(prof);
     d
@@ -622,7 +622,7 @@ pub fn options_dialog(cfg: &Config) -> PagedDialog {
     let width = d.add(SpinBox::new(Rect::new(27, 11, 35, 12), 1, 16).with_value(cfg.tab_width as i64));
     d.add(Label::new(Rect::new(2, 11, 27, 12), "~Ш~ирина табуляции", Some(width)));
     groups.push(pages::ids_since(&d, start));
-    d.add(StaticText::new(Rect::new(3, 17, 63, 18), "Ctrl+PgUp/PgDn — разделы. F1 — справка."));
+    d.add(StaticText::new(Rect::new(3, 17, 63, 18), "Ctrl+PgUp/PgDn — разделы."));
     action_cancel(&mut d, 19, "Со~х~ранить");
     PagedDialog::new(d, ["~1~ Общие", "~2~ Инструменты", "~3~ Серверы", "~4~ Редактор"].into_iter().zip(groups).collect())
 }

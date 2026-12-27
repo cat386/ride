@@ -193,7 +193,11 @@ impl Ide {
             if let Some(window) = app.find_mut::<SearchResultsWindow>(id) {
                 window.set_results(self.search_entries.clone(), result.shown);
             }
-            app.focus(id);
+            app.notify(
+                tvision::ToastLevel::Info,
+                "Поиск",
+                &format!("Совпадений: {} · Ctrl+Alt+4 — результаты", result.matches),
+            );
             app.request_redraw();
             return;
         }
@@ -211,8 +215,12 @@ impl Ide {
         if let Some(id) = self.search_results.filter(|id| Self::alive(app, Some(*id))) {
             return id;
         }
+        let current = Self::current_window(app);
         let id = dialogs::insert(app, SearchResultsWindow::new(self.result_bounds(app)));
         self.search_results = Some(id);
+        if let Some(current) = current {
+            app.focus(current);
+        }
         id
     }
 

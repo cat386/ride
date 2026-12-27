@@ -101,7 +101,7 @@ fn display_path(path: &str) -> String {
 }
 
 /// Сократить текст до ширины `width`, заменив середину на «…».
-fn middle(text: &str, width: usize) -> String {
+pub(crate) fn middle(text: &str, width: usize) -> String {
     if tvision::text::str_width(text) <= width {
         return text.into();
     }

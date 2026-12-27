@@ -217,21 +217,25 @@ fn delete_in_code_and_alt_f3_close_keep_their_native_meaning() {
 /// их в проекте и запускает cargo build с --release.
 #[test]
 fn build_options_dialog_sets_release() {
-    let mut t = T::new("buildopts");
+    let mut t = T::compact("buildopts");
     // Run a selected target so metadata is ready before handing keys to the modal dialog.
     t.ide.project.as_mut().unwrap().build.cargo_target = "bin:demo".into();
     t.cmd(CM_CHECK);
     t.wait_for_message("Проверка: успешно");
     t.ide.project.as_mut().unwrap().build.cargo_target.clear();
     t.app.put_event(Event::command_event(CM_BUILD_OPTS));
-    // Переключатель профиля в фокусе: ↓ — Release; Enter — «Собрать».
+    // Переключатель профиля в фокусе: ↓ — Release; Enter — «Сохранить».
     t.app.put_event(Event::KeyDown(KeyEvent::new(Key::Down, Mods::NONE)));
     t.app.put_event(Event::KeyDown(kb::ENTER));
     t.pump();
     let p = t.ide.project.as_ref().unwrap();
     assert_eq!(p.build.profile, "release");
     assert!(std::fs::read_to_string(p.file()).unwrap().contains("profile: release"));
-    assert!(t.ide.job.is_some(), "сборка запущена");
+    assert!(t.ide.job.is_none(), "Enter только сохраняет параметры");
+    t.app.put_event(Event::command_event(CM_BUILD_OPTS));
+    t.app.put_event(Event::command_event(cm::YES));
+    t.pump();
+    assert!(t.ide.job.is_some(), "явное действие запускает сборку");
     let first = t.ide.messages.and_then(|id| t.app.find::<ride::toolwins::MessagesWindow>(id)).map(|m| m.entries[0].text.clone()).unwrap();
     assert!(first.contains("(Release)") && first.contains("build --message-format=short --release"), "{}", first);
     t.cmd(CM_STOP);
@@ -1247,6 +1251,8 @@ fn search_results_group_files_and_navigate_by_enter_and_double_click() {
         ]
     );
 
+    assert_eq!(Ide::current_window(&t.app), Some(a_id));
+    t.cmd(CM_SHOW_SEARCH_RESULTS);
     t.key(kb::ENTER); // Заголовок первого файла.
     assert_eq!(Ide::current_window(&t.app), Some(a_id));
     assert_eq!(t.app.find::<CodeWindow>(a_id).unwrap().editor().fe.editor.cursor(), Pos::new(0, 2));
@@ -1284,6 +1290,8 @@ fn empty_search_shows_a_result_without_clearing_build_messages() {
     t.app.put_event(Event::command_event(cm::OK));
     let id = t.wait_for_search_results("— Найдено: 0 в файлах: 0");
     t.key(kb::ENTER);
+    assert_ne!(Ide::current_window(&t.app), Some(id));
+    t.cmd(CM_SHOW_SEARCH_RESULTS);
     assert_eq!(Ide::current_window(&t.app), Some(id));
     assert!(Ide::windows::<CodeWindow>(&t.app).is_empty());
     assert!(messages(&t).iter().any(|message| message == "build output to preserve"));
@@ -1780,14 +1788,14 @@ fn test_results_group_packages_jump_and_retry_only_failures() {
         &[
             "alpha",
             "  test · checks",
-            "    same_name [упал]",
-            "    same_name_extra [прошёл]",
-            "    skipped [пропущен]",
+            "    [упал] same_name",
+            "    [прошёл] same_name_extra",
+            "    [пропущен] skipped",
             "beta",
             "  test · checks",
-            "    same_name [упал]",
-            "    same_name_extra [прошёл]",
-            "    skipped [пропущен]",
+            "    [упал] same_name",
+            "    [прошёл] same_name_extra",
+            "    [пропущен] skipped",
         ],
         "{:?}",
         messages(&t)
@@ -1831,7 +1839,7 @@ fn test_results_group_packages_jump_and_retry_only_failures() {
     assert_eq!(output.iter().filter(|line| line.as_str() == "test same_name ... ok").count(), 2);
     assert!(!output.iter().any(|line| line.starts_with("test same_name_extra") || line.starts_with("test skipped")));
     let rows = &t.app.find::<TestResultsWindow>(id).unwrap().rows;
-    assert_eq!(rows.iter().filter(|(row, _)| row.contains("same_name [прошёл]")).count(), 2);
+    assert_eq!(rows.iter().filter(|(row, _)| row.trim() == "[прошёл] same_name").count(), 2);
     assert!(!t.app.command_enabled(CM_TEST_FAILED));
 }
 
@@ -1860,11 +1868,8 @@ fn test_results_show_doctest_location_without_inexact_retry() {
     let results = t.app.find::<ride::toolwins::TestResultsWindow>(t.ide.test_results.unwrap()).unwrap();
     assert!(results.rows.iter().any(|(row, _)| row == "  doc · demo"), "{:?}", messages(&t));
     assert!(
-        results
-            .rows
-            .iter()
-            .any(|(row, loc)| row.ends_with("[упал]")
-                && loc.as_ref().is_some_and(|(path, _, _)| ride::ide::same_file(std::path::Path::new(path), &lib))),
+        results.rows.iter().any(|(row, loc)| row.trim_start().starts_with("[упал]")
+            && loc.as_ref().is_some_and(|(path, _, _)| ride::ide::same_file(std::path::Path::new(path), &lib))),
         "{:?}",
         results.rows
     );
@@ -2018,6 +2023,10 @@ fn compact_panel_shortcuts_open_switch_and_return_to_the_same_editor() {
         t.key(panel_key(key));
         let panel = panel_id(&t, key).unwrap_or_else(|| panic!("Ctrl+Alt+{key} не открыл окно"));
         assert_eq!(Ide::current_window(&t.app), Some(panel), "Ctrl+Alt+{key}");
+        let screen = t.screen();
+        let status = screen.lines().last().unwrap();
+        assert!(status.contains("Ctrl+Alt+0"), "{status}");
+        assert!(!status.contains("F9 Собрать"), "{status}");
         assert_eq!(t.app.group.view(panel).unwrap().vs().bounds(), t.app.desktop().group.vs.extent());
         t.key(panel_key('0'));
         assert_eq!(Ide::current_window(&t.app), Some(primary));
@@ -2059,6 +2068,8 @@ fn compact_panel_shortcuts_keep_search_and_test_list_positions() {
     }
     t.app.put_event(Event::command_event(cm::OK));
     let search = t.wait_for_search_results("— Найдено: 32 в файлах: 1");
+    assert_eq!(Ide::current_window(&t.app), Some(editor));
+    t.key(panel_key('4'));
     t.keys(&[KeyEvent::new(Key::End, Mods::CTRL), kb::key(Key::Up)]);
     let search_position = |t: &T| {
         let w = t.app.find::<SearchResultsWindow>(search).unwrap();
@@ -2086,6 +2097,8 @@ fn compact_panel_shortcuts_keep_search_and_test_list_positions() {
     t.cmd(CM_TEST);
     t.wait_for_message("Тесты: успешно");
     let tests = t.ide.test_results.unwrap();
+    assert_eq!(Ide::current_window(&t.app), Some(editor));
+    t.key(panel_key('5'));
     t.keys(&[KeyEvent::new(Key::End, Mods::CTRL), kb::key(Key::Up)]);
     let test_position = |t: &T| {
         let w = t.app.find::<TestResultsWindow>(tests).unwrap();
@@ -2146,4 +2159,41 @@ fn compact_quick_search_opens_a_file_from_the_command_entry_point() {
     t.app.put_event(Event::KeyDown(kb::ENTER));
     t.pump();
     assert_eq!(Ide::current_window(&t.app), t.ide.project_win);
+}
+
+#[test]
+fn compact_audit_test_status_stays_visible_and_empty_states_explain_the_outcome() {
+    let mut t = T::compact("audit_test_feedback");
+    let file = t.dir.join("src/main.rs");
+    let suffix = "long_test_name_".repeat(7);
+    let source = format!(
+        "fn main() {{}}\n#[test]\nfn fail_{suffix}() {{ panic!(\"fixture\"); }}\n#[test]\nfn pass_{suffix}() {{}}\n#[test]\n#[ignore]\nfn skip_{suffix}() {{}}\n"
+    );
+    std::fs::write(&file, source).unwrap();
+    let editor = t.ide.open_file(&mut t.app, &file, None).unwrap();
+    t.cmd(CM_TEST);
+    t.wait_for_message("Тесты: с ошибками");
+    assert_eq!(Ide::current_window(&t.app), Some(editor));
+    t.key(panel_key('5'));
+    let screen = t.screen();
+    for status in ["[упал]", "[прошёл]", "[пропущен]"] {
+        assert!(screen.lines().any(|line| line.contains(status) && line.contains('…')), "{status}: {screen}");
+    }
+    t.key(kb::ENTER);
+    assert_eq!(Ide::current_window(&t.app), Some(editor));
+    assert_eq!(t.app.find::<CodeWindow>(editor).unwrap().editor().fe.editor.cursor().line, 2);
+
+    for (source, summary, caption) in [
+        ("fn main() {}\n", "Тесты: успешно", "Тесты не найдены"),
+        ("fn main() { let _: u32 = \"ошибка\"; }\n", "Тесты: с ошибками", "Сбой запуска тестов · Ctrl+Alt+2"),
+    ] {
+        std::fs::write(&file, source).unwrap();
+        t.ide.check_disk(&mut t.app, true);
+        t.cmd(CM_TEST);
+        t.wait_for_message(summary);
+        assert_eq!(Ide::current_window(&t.app), Some(editor));
+        t.key(panel_key('5'));
+        assert!(t.screen().contains(caption), "{}", t.screen());
+        t.key(panel_key('0'));
+    }
 }

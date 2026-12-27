@@ -3,7 +3,7 @@
 use tvision::*;
 
 use super::{PickItem, QuickList};
-use crate::cmds::HC_DIALOG;
+use crate::cmds::HC_QUICK_SEARCH;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SearchMode {
@@ -35,7 +35,7 @@ impl QuickSearch {
         let w = (area.width() - 4).clamp(38, 100);
         let h = (area.height() - 2).clamp(9, 24);
         let mut dialog = Dialog::centered(w, h, "Быстрый поиск");
-        dialog.win.group.vs.help_ctx = HC_DIALOG;
+        dialog.win.group.vs.help_ctx = HC_QUICK_SEARCH;
         let header = dialog.add(StaticText::new(Rect::new(1, 1, w - 1, 2), ""));
         let lists = SearchMode::ALL.map(|kind| {
             let query = if kind == SearchMode::ProjectSymbols { word } else { "" };

@@ -168,7 +168,15 @@ impl Ide {
             }
             Err(e) => {
                 self.say(app, &e);
-                Self::error(app, &e);
+                if let Some(mut tests) = tests {
+                    tests.finished = true;
+                    tests.failed_job = true;
+                    self.test_run = Some(tests);
+                    self.publish_test_results(app);
+                    app.notify(ToastLevel::Error, "Тесты", "Сбой запуска · Ctrl+Alt+2 — сообщения");
+                } else {
+                    Self::error(app, &e);
+                }
             }
         }
     }
@@ -271,6 +279,7 @@ impl Ide {
                     run.remaining.clear();
                     run.finished = true;
                     run.stopped = stopped;
+                    run.failed_job |= !ok;
                     ok &= !run.failed_job;
                 }
             }
@@ -310,13 +319,11 @@ impl Ide {
                     if let Some(m) = app.find_mut::<MessagesWindow>(id) {
                         m.focus(i);
                     }
-                    app.focus(id);
                 }
             }
         }
         if what == "Тесты" && self.test_run.is_some() {
-            self.refresh_test_window(app);
-            self.show_test_results(app);
+            self.publish_test_results(app);
         }
         let launch = self.launch.take();
         if ok {

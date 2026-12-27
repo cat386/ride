@@ -702,7 +702,7 @@ mod tests {
         send(&mut app, &mut ide, end);
         let locals = position(&app, true);
         assert!(locals.0 == 40 && locals.1 > 0, "{locals:?}");
-        send(&mut app, &mut ide, KeyEvent::new(Key::Tab, Mods::SHIFT));
+        send(&mut app, &mut ide, kb::key(Key::BackTab));
         assert!(app.screen_text().contains("[Стек]"));
         assert_eq!(position(&app, false), stack);
         send(&mut app, &mut ide, kb::key(Key::Tab));

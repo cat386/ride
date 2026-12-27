@@ -20,5 +20,12 @@ impl Ide {
         self.sync_windows(app);
         self.update_problems(app);
         self.update_commands(app);
+        let files = self
+            .open_files(app)
+            .into_iter()
+            .map(|file| crate::file_selector::SelectorFile { id: file.id, name: file.name, path: file.path, modified: file.modified })
+            .collect::<Vec<_>>();
+        let active = Self::current_window(app).filter(|id| app.find::<CodeWindow>(*id).is_some()).or_else(|| files.first().map(|file| file.id));
+        MenuClock::set_open_files(app, files, active);
     }
 }

@@ -22,6 +22,8 @@ pub(super) struct Metadata {
 }
 
 fn stamp(path: PathBuf) -> ManifestStamp {
+    // Время изменения недостаточно для редакторов с перезаписью на месте:
+    // быстрая сохранённая копия может сохранить время или изменить только размер.
     let value = std::fs::metadata(&path).ok().and_then(|m| Some((m.modified().ok()?, m.len())));
     (path, value)
 }

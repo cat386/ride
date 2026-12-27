@@ -40,6 +40,8 @@ impl Transport {
     pub fn spawn(program: &str, dir: &Path) -> Result<Self, String> {
         let mut command = Command::new(program);
         command.current_dir(dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        // ProcessTree закрывает не только адаптер, но и его дочерние процессы:
+        // иначе lldb-dap мог остаться живым после остановки сессии.
         let (mut child, tree) = ProcessTree::spawn(&mut command)
             .map_err(|e| format!("Не удалось запустить {program}: {e}. Укажите путь к lldb-dap в параметрах среды."))?;
         let (output, outgoing) = mpsc::sync_channel::<String>(128);

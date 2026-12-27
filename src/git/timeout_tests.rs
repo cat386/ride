@@ -12,6 +12,8 @@ fn silent_git_process_returns_timeout() {
 
 #[test]
 fn silent_child() {
+    // Дочерний тест намеренно молчит: проверка должна сработать по таймауту
+    // простоя, а не по завершившемуся процессу или закрывшемуся потоку.
     if std::env::var_os("RIDE_TEST_SILENT_GIT").is_some() {
         thread::sleep(Duration::from_secs(30));
     }

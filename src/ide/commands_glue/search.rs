@@ -45,6 +45,8 @@ fn search_project(dir: &Path, o: &SearchOptions, replace: bool, snapshots: Vec<R
     let mut files = Vec::new();
     search_files().collect_until(dir, &mut files, stop);
     let mut buffers = HashMap::new();
+    // Снапшоты открытых редакторов обязательны для поиска замены: содержимое
+    // на диске может устареть до сохранения и не совпадать с видимым текстом.
     for snapshot in snapshots {
         if stop() {
             return None;

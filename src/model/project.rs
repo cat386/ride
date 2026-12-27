@@ -23,6 +23,8 @@ pub struct Project {
     pub name: String,
     /// Файлы, открытые в редакторе при прошлом сохранении (относительные пути).
     pub open_files: Vec<String>,
+    /// Активный файл и позиция курсора с нумерацией с 1.
+    pub cursor: Option<(String, usize, usize)>,
     /// Параметры сборки (профиль, features, платформа…).
     pub build: BuildOptions,
     /// Точки останова: (путь от каталога проекта через «/», строка с 1).
@@ -79,6 +81,12 @@ impl Project {
                 let list: Vec<String> = self.breakpoints.iter().map(|(f, l)| format!("{f}:{l}")).collect();
                 v.push(("breakpoints".into(), Json::from_strings(&list)));
             }
+            if let Some((file, line, col)) = &self.cursor {
+                v.push((
+                    "cursor".into(),
+                    Json::obj(vec![("file", Json::s(file)), ("line", Json::i(*line as i64)), ("column", Json::i(*col as i64))]),
+                ));
+            }
         }
         j
     }
@@ -91,10 +99,21 @@ impl Project {
             return Err(format!("{}: это не файл проекта RIDE", path.display()));
         }
         let dir = Self::dir_of(&tvision::widgets::editor::absolute(path));
+        let cursor = j.get("cursor").and_then(|cursor| {
+            let file = cursor.str("file");
+            let line = usize::try_from(cursor.int("line", 0)).ok().filter(|n| *n > 0)?;
+            let col = usize::try_from(cursor.int("column", 0)).ok().filter(|n| *n > 0)?;
+            if file.is_empty() {
+                None
+            } else {
+                Some((file, line, col))
+            }
+        });
         Ok(Project {
             dir,
             name: j.str("name"),
             open_files: j.strings("open_files"),
+            cursor,
             build: BuildOptions::from_json(j.get("build").unwrap_or(&Json::Null)),
             breakpoints: j
                 .strings("breakpoints")
@@ -153,7 +172,14 @@ impl Project {
         write(dir.join("Cargo.toml"), format!("[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\n", name))?;
         write(dir.join(".gitignore"), "/target\n".into())?;
         write(src.join("main.rs"), "fn main() {\n    println!(\"Hello, world!\");\n}\n".into())?;
-        let p = Project { dir, name: name.into(), open_files: vec!["src/main.rs".into()], build: BuildOptions::default(), breakpoints: Vec::new() };
+        let p = Project {
+            dir,
+            name: name.into(),
+            open_files: vec!["src/main.rs".into()],
+            cursor: None,
+            build: BuildOptions::default(),
+            breakpoints: Vec::new(),
+        };
         p.save()?;
         Ok(p)
     }
@@ -180,7 +206,7 @@ impl Project {
             .and_then(|f| f.strip_prefix(&dir).ok().map(|r| r.to_string_lossy().replace('\\', "/")))
             .map(|f| vec![f])
             .unwrap_or_default();
-        let p = Project { dir, name, open_files, build: BuildOptions::default(), breakpoints: Vec::new() };
+        let p = Project { dir, name, open_files, cursor: None, build: BuildOptions::default(), breakpoints: Vec::new() };
         if p.file().exists() {
             return Err(format!("файл проекта {} уже есть", p.file().display()));
         }

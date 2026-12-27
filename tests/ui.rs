@@ -156,6 +156,40 @@ impl Drop for T {
 }
 
 #[test]
+fn project_restores_cursor_and_ignores_a_deleted_file() {
+    let mut t = T::new("project_cursor");
+    let file = t.dir.join("src").join("cursor.rs");
+    std::fs::write(&file, "fn main() {\n    let value = 1;\n}\n").unwrap();
+
+    let id = t.ide.open_file(&mut t.app, &file, None).unwrap();
+    if let Some(window) = t.app.find_mut::<CodeWindow>(id) {
+        let p = Pos::new(1, 7);
+        window.editor_mut().fe.editor.set_select(p, p);
+        window.editor_mut().fe.editor.track_cursor(true);
+    }
+    t.pump();
+    assert!(t.ide.close_project(&mut t.app));
+
+    t.ide.open_project(&mut t.app, &t.dir);
+    t.pump();
+    let restored = Ide::windows::<CodeWindow>(&t.app)
+        .into_iter()
+        .find_map(|id| t.app.find::<CodeWindow>(id).filter(|window| window.path() == file).map(|window| window.editor().fe.editor.cursor()))
+        .expect("файл с сохранённой позицией открыт");
+    assert_eq!(restored, Pos::new(1, 7));
+
+    assert!(t.ide.close_project(&mut t.app));
+    std::fs::remove_file(&file).unwrap();
+    t.ide.open_project(&mut t.app, &t.dir);
+    t.pump();
+    assert!(
+        Ide::windows::<CodeWindow>(&t.app).iter().all(|&id| t.app.find::<CodeWindow>(id).is_none_or(|window| window.path() != file)),
+        "{}",
+        t.screen()
+    );
+}
+
+#[test]
 fn startup_shows_tools_and_project() {
     let t = T::new("start");
     let s = t.screen();

@@ -17,6 +17,14 @@ impl Ide {
                 .map(|f| p.rel(&f))
                 .collect();
             p.open_files = files;
+            p.cursor = Self::current_window(app).and_then(|id| app.find::<CodeWindow>(id)).and_then(|window| {
+                let path = window.path();
+                if path.as_os_str().is_empty() {
+                    return None;
+                }
+                let pos = window.editor().fe.editor.cursor();
+                Some((p.rel(&path), pos.line.saturating_add(1), pos.col.saturating_add(1)))
+            });
             let _ = p.save();
         }
     }

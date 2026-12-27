@@ -8,11 +8,19 @@ impl Ide {
     pub(in crate::ide::commands_glue) fn command_ui(&mut self, app: &mut Program, c: u16) -> bool {
         match c {
             cm::COMMAND_PALETTE => {
-                self.command_palette(app);
+                self.quick_search(app, dialogs::SearchMode::Commands);
                 true
             }
             CM_GOTO_OPEN_WINDOW => {
                 self.goto_open_window(app);
+                true
+            }
+            CM_FOCUS_EDITOR => {
+                self.focus_editor(app);
+                true
+            }
+            CM_SHOW_SEARCH_RESULTS => {
+                self.show_search_results(app);
                 true
             }
             CM_SHOW_PROJECT | CM_SHOW_MESSAGES => {
@@ -60,26 +68,6 @@ impl Ide {
                 true
             }
             _ => false,
-        }
-    }
-}
-
-impl Ide {
-    /// Палитра команд (Ctrl+F10): все доступные сейчас команды меню и строки
-    /// состояния с клавишами; набор фильтрует (буквы по порядку, другая
-    /// раскладка тоже подходит), Enter выполняет. Окно — как остальные
-    /// диалоги среды (без тени), поэтому не библиотечное `open`.
-    fn command_palette(&mut self, app: &mut Program) {
-        let commands = tvision::CommandPalette::collect(app);
-        let screen = app.desktop().group.vs.size;
-        let (w, h) = (64.min(screen.x - 4).max(30), 20.min(screen.y - 2).max(8));
-        let x = (screen.x - w) / 2;
-        let mut d = tvision::Dialog::new(tvision::Rect::new(x, 1, x + w, 1 + h), "Палитра команд");
-        let id = d.add(tvision::CommandPalette::new(tvision::Rect::new(1, 1, w - 1, h - 1), commands));
-        let (code, d) = dialogs::exec(app, d);
-        let chosen = d.win.group.find::<tvision::CommandPalette>(id).and_then(|p| p.selected()).map(|c| c.command);
-        if let (cm::OK, Some(c)) = (code, chosen) {
-            app.put_event(Event::command_event(c));
         }
     }
 }

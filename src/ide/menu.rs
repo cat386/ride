@@ -77,7 +77,7 @@ pub fn menu_bar() -> Menu {
         .submenu(
             "Про~е~кт",
             Menu::new()
-                .item("Дерево про~е~кта", CM_SHOW_PROJECT)
+                .item_key("Дерево про~е~кта", CM_SHOW_PROJECT, crate::ui_commands::spec(CM_SHOW_PROJECT).key, "Ctrl+Alt+1")
                 .item("~З~ависимости...", CM_DEPENDENCIES)
                 .separator()
                 .submenu("~G~it", git_glue::menu()),
@@ -93,7 +93,7 @@ pub fn menu_bar() -> Menu {
                 .item("~У~брать точки останова", CM_BREAKPOINTS_CLEAR)
                 .item("Параметры с~б~орки...", CM_BUILD_OPTS)
                 .item("Запустить ~т~есты", CM_TEST)
-                .item("Ок~н~о «Тесты»", CM_TEST_RESULTS)
+                .command(CM_TEST_RESULTS)
                 .item("Повтор~и~ть упавшие тесты", CM_TEST_FAILED)
                 .command(CM_TEST_HERE)
                 .command(CM_TEST_AGAIN)
@@ -107,7 +107,7 @@ pub fn menu_bar() -> Menu {
             "Отла~д~ка",
             Menu::new()
                 .command(CM_DEBUG)
-                .item("О~к~но отладки", CM_DEBUG_WINDOW)
+                .command(CM_DEBUG_WINDOW)
                 .separator()
                 .command(CM_DEBUG_CONTINUE)
                 .command(CM_DEBUG_NEXT)
@@ -123,9 +123,18 @@ pub fn menu_bar() -> Menu {
                 .separator()
                 .command(CM_GOTO_OPEN_WINDOW)
                 .separator()
-                .item("П~р~оект", CM_SHOW_PROJECT)
-                .item("~С~ообщения", CM_SHOW_MESSAGES)
+                .command(CM_FOCUS_EDITOR)
+                .command(CM_SHOW_PROJECT)
+                .command(CM_SHOW_MESSAGES)
                 .command(CM_SHOW_PROBLEMS)
+                .submenu(
+                    "Резул~ь~таты",
+                    Menu::new()
+                        .item_key("О~ш~ибки и предупреждения", CM_SHOW_PROBLEMS, crate::ui_commands::panel_key('3'), "Ctrl+Alt+3")
+                        .command(CM_SHOW_SEARCH_RESULTS)
+                        .command(CM_TEST_RESULTS)
+                        .command(CM_DEBUG_WINDOW),
+                )
                 .item("Раскладка по ~у~молчанию", CM_LAYOUT)
                 .separator()
                 .item("~М~озаика", cm::TILE)

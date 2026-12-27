@@ -304,6 +304,19 @@ impl LspClient {
         id
     }
 
+    /// Отменить запрошенные символы или убрать запрос из очереди запуска.
+    pub(crate) fn cancel_symbol_request(&mut self, id: i64) {
+        if matches!(self.pending.get(&id), Some(ReqKind::DocumentSymbol | ReqKind::WorkspaceSymbol)) {
+            self.pending.remove(&id);
+            self.symbol_files.remove(&id);
+            if self.ready {
+                self.notify("$/cancelRequest", Json::obj(vec![("id", Json::i(id))]));
+            } else {
+                self.queued.retain(|message| message.int("id", -1) != id);
+            }
+        }
+    }
+
     /// Отправить уведомление (без ответа).
     fn notify(&mut self, method: &str, params: Json) {
         let m = Json::obj(vec![("jsonrpc", Json::s("2.0")), ("method", Json::s(method)), ("params", params)]);

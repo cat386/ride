@@ -143,12 +143,29 @@ impl Ide {
                 app.enable_command(CM_CANCEL_SEARCH);
                 if replace {
                     self.msgs(app).clear();
-                } else if let Some(window) = self.search_results.and_then(|id| app.find_mut::<SearchResultsWindow>(id)) {
-                    window.set_results(Vec::new(), vec![]);
+                } else {
+                    self.search_entries = Default::default();
+                    self.show_search_status(app, "Поиск в файлах…");
                 }
                 self.say(app, "— Поиск в файлах… Код → Остановить поиск");
             }
             Err(e) => self.say(app, &format!("Не удалось запустить поиск: {e}")),
+        }
+    }
+
+    pub(super) fn cancel_file_search(&mut self, app: &mut Program) {
+        if let Some(task) = self.search.take() {
+            if !task.replace {
+                self.show_search_status(app, "Поиск остановлен.");
+            }
+            self.say(app, "— Поиск остановлен.");
+        }
+    }
+
+    fn show_search_status(&self, app: &mut Program, text: &str) {
+        if let Some(window) = self.search_results.and_then(|id| app.find_mut::<SearchResultsWindow>(id)) {
+            window.set_results(self.search_entries.clone(), vec![text.into()]);
+            app.request_redraw();
         }
     }
 
@@ -158,6 +175,9 @@ impl Ide {
             Ok(result) => result,
             Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => {
+                if !task.replace {
+                    self.show_search_status(app, "Фоновый поиск прерван.");
+                }
                 self.search = None;
                 self.say(app, "— Фоновый поиск прерван.");
                 return;
@@ -168,17 +188,10 @@ impl Ide {
             return;
         }
         if !task.replace {
-            let id = if let Some(id) = self.search_results.filter(|id| Self::alive(app, Some(*id))) {
-                id
-            } else {
-                let area = self.layout(app)[2];
-                let bounds = tvision::Rect::new(area.a.x, area.a.y + area.height() / 2, area.b.x, area.b.y);
-                let id = dialogs::insert(app, SearchResultsWindow::new(bounds));
-                self.search_results = Some(id);
-                id
-            };
+            self.search_entries = result.messages.into();
+            let id = self.ensure_search_results(app);
             if let Some(window) = app.find_mut::<SearchResultsWindow>(id) {
-                window.set_results(result.messages, result.shown);
+                window.set_results(self.search_entries.clone(), result.shown);
             }
             app.focus(id);
             app.request_redraw();
@@ -192,6 +205,39 @@ impl Ide {
             }
             self.confirm_replace(app, &task.options, result.found, result.matches);
         }
+    }
+
+    fn ensure_search_results(&mut self, app: &mut Program) -> tvision::ViewId {
+        if let Some(id) = self.search_results.filter(|id| Self::alive(app, Some(*id))) {
+            return id;
+        }
+        let id = dialogs::insert(app, SearchResultsWindow::new(self.result_bounds(app)));
+        self.search_results = Some(id);
+        id
+    }
+
+    pub(super) fn show_search_results(&mut self, app: &mut Program) {
+        if self.project.is_none() {
+            return;
+        }
+        let existing = Self::alive(app, self.search_results);
+        let id = self.ensure_search_results(app);
+        if !existing {
+            let shown = if self.search_entries.is_empty() {
+                let message = if self.search.as_ref().is_some_and(|task| !task.replace) {
+                    "Поиск в файлах…"
+                } else {
+                    "Запустите «Найти в файлах» из меню «Код»."
+                };
+                vec![message.into()]
+            } else {
+                self.search_entries.iter().map(|entry| entry.text.clone()).collect()
+            };
+            if let Some(window) = app.find_mut::<SearchResultsWindow>(id) {
+                window.set_results(self.search_entries.clone(), shown);
+            }
+        }
+        app.focus(id);
     }
 
     pub(super) fn goto_search_result(&mut self, app: &mut Program, list: tvision::ViewId) {
@@ -316,32 +362,10 @@ impl Ide {
 
 /// Текстовые файлы проекта для поиска и перехода: без `target` и скрытых
 /// каталогов, не глубже 8 уровней.
-pub(in crate::ide) fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    search_files().collect(dir, out);
+pub(super) fn collect_files(dir: &Path, out: &mut Vec<PathBuf>, stop: impl Fn() -> bool) {
+    search_files().collect_until(dir, out, stop);
 }
 
 fn search_files() -> FileWalk<'static> {
     FileWalk { skip_dirs: &["target"], skip_hidden_dirs: true, max_depth: 8, ..FileWalk::new(&["rs", "toml", "md", "txt", "yaml", "yml", "json"]) }
-}
-
-impl Ide {
-    /// Перейти к файлу проекта: список с фильтром по набору (имя файла
-    /// важнее пути), Enter — открыть в редакторе.
-    pub(in crate::ide::commands_glue) fn goto_file(&mut self, app: &mut Program) {
-        let Some(dir) = self.base_dir() else { return };
-        let mut files = Vec::new();
-        collect_files(&dir, &mut files);
-        let items: Vec<dialogs::PickItem> = files
-            .iter()
-            .map(|f| {
-                let rel = f.strip_prefix(&dir).unwrap_or(f).display().to_string();
-                let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                dialogs::PickItem::new(rel, name)
-            })
-            .collect();
-        let Some(i) = dialogs::quick_pick(app, "Перейти к файлу", items, "") else { return };
-        if let Some(id) = self.open_file(app, &files[i], None) {
-            app.focus(id);
-        }
-    }
 }

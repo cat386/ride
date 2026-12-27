@@ -27,6 +27,8 @@ impl Ide {
         set(app, CM_DEBUG_PAUSE, self.debug_session.as_ref().is_some_and(|session| session.can_pause()));
         set(app, CM_DEBUG_STOP, self.debug_session.as_ref().is_some_and(|session| session.state != crate::dap::State::Closing));
         set(app, CM_TEST_RESULTS, has_p);
+        set(app, CM_SHOW_SEARCH_RESULTS, has_p);
+        set(app, CM_FOCUS_EDITOR, app.desktop().group.children.iter().any(|view| view.as_any().is::<CodeWindow>()));
         set(app, CM_TEST_FAILED, !running && self.test_run.as_ref().is_some_and(|run| run.can_retry()));
         set(app, CM_STOP, running || self.metadata.command.is_some());
         set(app, CM_CANCEL_SEARCH, self.search.is_some());

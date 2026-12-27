@@ -74,6 +74,9 @@ pub struct QuickList {
     shown: Vec<usize>,
     focused: usize,
     top: usize,
+    empty: String,
+    replace_query: bool,
+    server_filtered: bool,
 }
 
 impl QuickList {
@@ -81,7 +84,17 @@ impl QuickList {
     pub fn new(items: Vec<PickItem>, query: &str) -> Self {
         let mut vs = ViewState::new(Rect::default());
         vs.options |= of::SELECTABLE | of::FIRST_CLICK;
-        let mut l = QuickList { vs, items, query: query.into(), shown: Vec::new(), focused: 0, top: 0 };
+        let mut l = QuickList {
+            vs,
+            items,
+            query: query.into(),
+            shown: Vec::new(),
+            focused: 0,
+            top: 0,
+            empty: "Ничего не найдено".into(),
+            replace_query: false,
+            server_filtered: false,
+        };
         l.refilter();
         l
     }
@@ -89,6 +102,12 @@ impl QuickList {
     /// Перестроить список по запросу: лучшие совпадения первыми; если ничего
     /// не нашлось — повторить в другой раскладке.
     fn refilter(&mut self) {
+        if self.server_filtered {
+            self.shown = (0..self.items.len()).collect();
+            self.focused = 0;
+            self.top = 0;
+            return;
+        }
         let matches = |q: &str| -> Vec<(u32, usize)> { self.items.iter().enumerate().filter_map(|(i, it)| score(q, it).map(|s| (s, i))).collect() };
         let mut v = matches(&self.query);
         // Ничего не нашлось — возможно, набрано в другой раскладке («ьфшт» → «main»).
@@ -102,6 +121,26 @@ impl QuickList {
         self.shown = v.into_iter().map(|(_, i)| i).collect();
         self.focused = 0;
         self.top = 0;
+    }
+
+    pub(super) fn set_source(&mut self, items: Vec<PickItem>, empty: &str) {
+        self.items = items;
+        self.empty = empty.into();
+        self.refilter();
+    }
+
+    pub(super) fn server_filtered(&mut self, replace_query: bool) {
+        self.server_filtered = true;
+        self.replace_query = replace_query;
+    }
+
+    fn clear_selected_query(&mut self) -> bool {
+        if std::mem::take(&mut self.replace_query) {
+            self.query.clear();
+            true
+        } else {
+            false
+        }
     }
 
     /// Подходящие строки по порядку (номера в исходном списке).
@@ -161,7 +200,7 @@ impl View for QuickList {
             if let Some(&k) = self.shown.get(i) {
                 b.move_str(1, &self.items[k].text, attr);
             } else if i == 0 {
-                b.move_str(1, "Ничего не найдено", normal);
+                b.move_str(1, &self.empty, normal);
             }
             dc.write_line(0, row as i32 + 2, self.vs.size.x, 1, &b);
         }
@@ -179,11 +218,14 @@ impl View for QuickList {
                 let f = self.focused as isize;
                 match (k.key, k.mods.ctrl || k.mods.alt) {
                     (Key::Char(c), false) => {
+                        self.clear_selected_query();
                         self.query.push(c);
                         self.refilter();
                     }
                     (Key::Backspace, _) => {
-                        self.query.pop();
+                        if !self.clear_selected_query() {
+                            self.query.pop();
+                        }
                         self.refilter();
                     }
                     (Key::Up, _) => self.move_to(f - 1),

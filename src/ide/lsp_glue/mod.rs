@@ -136,9 +136,7 @@ pub enum Wait {
     /// Быстрые исправления.
     Actions,
     /// Символы файла или (`project`) проекта.
-    Symbols {
-        project: bool,
-    },
+    Symbols,
     /// Переименование `from` → `to`.
     Rename {
         from: String,
@@ -204,6 +202,7 @@ pub struct LspState {
     pub inlay_want: HashSet<PathBuf>,
     /// Ожидаемые ответы: (сервер, номер запроса).
     pub wait: HashMap<(Srv, i64), Wait>,
+    pub(in crate::ide) symbol_replies: Vec<((Srv, i64), Result<Vec<crate::lsp::Symbol>, String>)>,
     /// Откуда уходили переходом к определению (для Alt+←).
     pub nav: Vec<(PathBuf, usize, usize)>,
     /// Ход индексации («Indexing 40%»), пусто — сервер свободен.

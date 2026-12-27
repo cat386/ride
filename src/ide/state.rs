@@ -43,6 +43,8 @@ pub struct Ide {
     pub messages: Option<ViewId>,
     /// Окно «Результаты поиска».
     pub search_results: Option<ViewId>,
+    pub(super) search_entries: Rc<[MsgEntry]>,
+    pub(super) last_editor: Option<ViewId>,
     pub test_results: Option<ViewId>,
     pub(super) test_run: Option<crate::testresults::TestRun>,
     /// Окно «Ошибки и предупреждения».
@@ -55,6 +57,7 @@ pub struct Ide {
     pub(super) marks: HashMap<PathBuf, Vec<(usize, MsgKind)>>,
     pub(super) win_no: i16,
     pub(super) tree_dirty: bool,
+    pub(super) layout_state: super::windows_glue::LayoutState,
     /// Последняя ошибка (в тестовом режиме ошибки не показываются окном).
     pub last_error: Option<String>,
     /// Сервер LSP (rust-analyzer) открытого проекта.
@@ -104,6 +107,8 @@ impl Ide {
             project_win: None,
             messages: None,
             search_results: None,
+            search_entries: Rc::default(),
+            last_editor: None,
             test_results: None,
             test_run: None,
             problems: None,
@@ -112,6 +117,7 @@ impl Ide {
             marks: HashMap::new(),
             win_no: 0,
             tree_dirty: false,
+            layout_state: Default::default(),
             last_error: None,
             lsp: None,
             lsp_toml: None,

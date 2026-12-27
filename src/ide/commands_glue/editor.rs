@@ -9,9 +9,7 @@ impl Ide {
     pub(in crate::ide::commands_glue) fn command_editor(&mut self, app: &mut Program, c: u16, info: &Info) -> bool {
         match c {
             CM_CANCEL_SEARCH => {
-                if self.search.take().is_some() {
-                    self.say(app, "— Поиск остановлен.");
-                }
+                self.cancel_file_search(app);
                 true
             }
             CM_SEARCH_READY => {
@@ -45,7 +43,7 @@ impl Ide {
                 true
             }
             CM_GOTO_FILE => {
-                self.goto_file(app);
+                self.quick_search(app, dialogs::SearchMode::Files);
                 true
             }
             CM_SYMBOL_FILE => {

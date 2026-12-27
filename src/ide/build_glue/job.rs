@@ -315,6 +315,7 @@ impl Ide {
             }
         }
         if what == "Тесты" && self.test_run.is_some() {
+            self.refresh_test_window(app);
             self.show_test_results(app);
         }
         let launch = self.launch.take();

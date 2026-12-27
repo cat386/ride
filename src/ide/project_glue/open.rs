@@ -22,6 +22,8 @@ impl Ide {
         }
         self.save_open_files(app);
         self.search = None;
+        self.search_entries = Default::default();
+        self.last_editor = None;
         if let Some(id) = self.search_results.take() {
             app.desktop_mut().group.remove(id);
         }
@@ -76,6 +78,11 @@ impl Ide {
                 for path in files {
                     if path.exists() {
                         self.open_file(app, &path, None);
+                    }
+                }
+                if Self::is_compact(app) && Self::windows::<CodeWindow>(app).is_empty() {
+                    if let Some(tree) = self.project_win {
+                        app.focus(tree);
                     }
                 }
             }

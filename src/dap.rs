@@ -226,7 +226,9 @@ impl Session {
     fn receive(&mut self, message: &Json, update: &mut Update) -> Result<()> {
         match message.str("type").as_str() {
             "response" => {
-                let Some((kind, _)) = self.pending.remove(&message.int("request_seq", -1)) else { return Ok(()) };
+                let Some((kind, _)) = self.pending.remove(&message.int("request_seq", -1)) else {
+                    return Ok(());
+                };
                 if !self.current(kind) {
                     return Ok(());
                 }
@@ -423,7 +425,9 @@ impl Session {
     }
 
     pub fn select_frame(&mut self, index: usize) -> Result<()> {
-        let Some(frame) = self.frames.get(index).filter(|_| self.state == State::Stopped) else { return Ok(()) };
+        let Some(frame) = self.frames.get(index).filter(|_| self.state == State::Stopped) else {
+            return Ok(());
+        };
         let id = frame.id;
         self.selected = index;
         self.locals.clear();
@@ -443,6 +447,7 @@ impl Session {
         if let Some(thread) = self.thread.filter(|_| self.can_step()) {
             self.request(command, Json::obj(vec![("threadId", Json::i(thread))]), Request::Resume)?;
             self.state = State::Resuming;
+            self.status = "Продолжение выполнения…".into();
         }
         Ok(())
     }
@@ -649,6 +654,66 @@ mod tests {
         adapter.reply(&stop, Json::Null);
         client.poll(&[]).unwrap();
         assert!(client.state == State::Finished);
+    }
+
+    #[test]
+    fn dap_debug_panes_keep_independent_positions_at_80x24() {
+        use crate::{
+            dialogs::{self, Config},
+            ide::{self, Ide},
+            toolwins::DebugWindow,
+        };
+        use tvision::{platform::HeadlessBackend, *};
+
+        let mut backend = HeadlessBackend::new(80, 24);
+        backend.esc_budget = 0;
+        let mut app = Program::new(Box::new(backend), Some(ide::menu_bar()), Some(ide::status_line()));
+        let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+        let (mut client, _adapter) = session();
+        client.state = State::Stopped;
+        client.frames = (0..45).map(|id| super::Frame { id, name: format!("frame_{id:02}"), location: None }).collect();
+        client.locals = vec![("Locals".into(), (0..40).map(|index| format!("variable_{index:02} = {index}")).collect())];
+
+        let mut window = DebugWindow::new(app.desktop().group.vs.extent());
+        window.update("Остановлено", Some(&client));
+        let id = dialogs::insert(&mut app, window);
+        let send = |app: &mut Program, ide: &mut Ide, key: KeyEvent| {
+            app.put_event(Event::KeyDown(key));
+            app.pump(ide);
+            app.redraw();
+        };
+        let position = |app: &Program, locals: bool| {
+            let window = app.find::<DebugWindow>(id).unwrap();
+            let list = window.win.group.find::<ListBox>(if locals { window.locals_id } else { window.list_id }).unwrap();
+            (list.focused, list.top_item)
+        };
+        let end = KeyEvent::new(Key::End, Mods::CTRL);
+        send(&mut app, &mut ide, end);
+        let stack = position(&app, false);
+        assert!(stack.0 == 44 && stack.1 > 0, "{stack:?}");
+        assert!(app.screen_text().contains("Остановлено"));
+        assert!(!app.screen_text().contains("variable_00"));
+
+        send(&mut app, &mut ide, kb::key(Key::Tab));
+        assert!(app.screen_text().contains("[Переменные]"));
+        assert!(app.screen_text().contains("variable_00"));
+        assert!(!app.screen_text().contains("frame_44"));
+        assert!(app.find::<DebugWindow>(id).unwrap().selected_frame().is_none());
+        send(&mut app, &mut ide, end);
+        let locals = position(&app, true);
+        assert!(locals.0 == 40 && locals.1 > 0, "{locals:?}");
+        send(&mut app, &mut ide, KeyEvent::new(Key::Tab, Mods::SHIFT));
+        assert!(app.screen_text().contains("[Стек]"));
+        assert_eq!(position(&app, false), stack);
+        send(&mut app, &mut ide, kb::key(Key::Tab));
+        assert_eq!(position(&app, true), locals);
+
+        client.state = State::Running;
+        app.find_mut::<DebugWindow>(id).unwrap().update("Программа выполняется", Some(&client));
+        app.redraw();
+        assert!(!app.screen_text().contains("variable_"));
+        send(&mut app, &mut ide, kb::key(Key::Tab));
+        assert!(!app.screen_text().contains("frame_"));
     }
 
     #[test]

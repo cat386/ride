@@ -2,7 +2,7 @@
 
 use super::imports::*;
 use crate::{testpick, toolwins::TestResultsWindow};
-use tvision::{Rect, ViewId};
+use tvision::ViewId;
 
 impl Ide {
     /// `cargo test` с аргументами `args` (цель, фильтр, `-- --exact`);
@@ -23,13 +23,14 @@ impl Ide {
 
     pub(in crate::ide) fn show_test_results(&mut self, app: &mut Program) {
         let Some(_) = self.base_dir() else { return };
-        let id = self.test_results.filter(|id| app.find::<TestResultsWindow>(*id).is_some()).unwrap_or_else(|| {
-            let area = self.layout(app)[2];
-            let bounds = Rect::new(area.a.x, area.a.y + area.height() / 2, area.b.x, area.b.y);
-            dialogs::insert(app, TestResultsWindow::new(bounds))
-        });
-        self.test_results = Some(id);
-        self.refresh_test_window(app);
+        let id = if let Some(id) = self.test_results.filter(|id| Self::alive(app, Some(*id))) {
+            id
+        } else {
+            let id = dialogs::insert(app, TestResultsWindow::new(self.result_bounds(app)));
+            self.test_results = Some(id);
+            self.refresh_test_window(app);
+            id
+        };
         app.focus(id);
         app.request_redraw();
     }

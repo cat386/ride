@@ -6,6 +6,7 @@ mod editor;
 mod files;
 mod imports;
 mod project;
+mod quick_search;
 mod search;
 mod tree;
 mod ui;
@@ -17,6 +18,7 @@ use imports::*;
 impl Ide {
     /// Обработать команду. `true` — команда наша.
     pub(super) fn command(&mut self, app: &mut Program, c: u16, info: &Info) -> bool {
+        self.remember_editor(app);
         if self.git_command(app, c) {
             return true;
         }

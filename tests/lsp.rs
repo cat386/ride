@@ -121,6 +121,10 @@ struct T {
 
 impl T {
     fn new(name: &str) -> T {
+        Self::with_size(name, 120, 40)
+    }
+
+    fn with_size(name: &str, width: i32, height: i32) -> T {
         let base = std::env::temp_dir().join(format!("ride_lsp_{}_{}", name, std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
@@ -131,7 +135,7 @@ impl T {
         let file = p.dir.join("src").join("demo.rs");
         std::fs::write(&file, if name.starts_with("diagnostic_hover") { format!("{SRC}\n// diagnostic-hover-fixture\n") } else { SRC.into() })
             .unwrap();
-        let mut b = HeadlessBackend::new(120, 40);
+        let mut b = HeadlessBackend::new(width, height);
         b.esc_budget = 0;
         let input = Rc::new(RefCell::new(VecDeque::new()));
         let cfg = Config { lsp_command: env!("CARGO_BIN_EXE_ride-fake-lsp").into(), toml_lsp_command: String::new(), ..Config::default() };
@@ -836,37 +840,48 @@ fn diagnostic_hover_markers_without_hover_reply() {
 /// по набору, Enter — к месту, Alt+← — назад.
 #[test]
 fn symbols_of_file_and_project() {
-    let mut t = T::new("symbols");
+    let mut t = T::with_size("symbols", 80, 24);
     t.goto(8, 26);
-    // Запрос напрямую: список откроется, когда придёт ответ, — буквы фильтра
-    // и Enter уже ждут в очереди.
-    t.ide.lsp_file_symbols(&mut t.app);
+    t.app.put_event(Event::KeyDown(kb::ctrl_f(12)));
     for c in "mai".chars() {
         t.app.put_event(Event::KeyDown(KeyEvent::new(Key::Char(c), Mods::NONE)));
     }
     t.app.put_event(Event::KeyDown(kb::ENTER));
-    let t0 = Instant::now();
-    while t.ed().fe.editor.cursor().line != 4 && t0.elapsed() < Duration::from_secs(5) {
-        std::thread::sleep(Duration::from_millis(10));
-        t.ide.lsp_idle(&mut t.app);
-    }
-    assert_eq!(t.ed().fe.editor.cursor(), Pos::new(4, 3), "переход к fn main");
-    // В среде между выбором и следующей клавишей проходит простой.
     t.pump();
+    assert_eq!(t.ed().fe.editor.cursor(), Pos::new(4, 3), "переход к fn main");
     t.key(KeyEvent::new(Key::Left, Mods::ALT));
     assert_eq!(t.ed().fe.editor.cursor(), Pos::new(7, 25), "Alt+← — назад");
 
-    // Ctrl+N: имя по умолчанию — слово под курсором (helper); Enter в
-    // диалоге имени, затем Enter в списке.
+    // Ctrl+N использует слово под курсором; Enter выбирает символ в этом же окне.
+    t.app.put_event(Event::KeyDown(kb::ctrl('N')));
     t.app.put_event(Event::KeyDown(kb::ENTER));
-    t.ide.lsp_project_symbols(&mut t.app);
-    t.app.put_event(Event::KeyDown(kb::ENTER));
-    let t0 = Instant::now();
-    while t.ed().fe.editor.cursor().line != 0 && t0.elapsed() < Duration::from_secs(5) {
-        std::thread::sleep(Duration::from_millis(10));
-        t.ide.lsp_idle(&mut t.app);
-    }
+    t.pump();
     assert_eq!(t.ed().fe.editor.cursor(), Pos::new(0, 3), "переход к fn helper");
+}
+
+#[test]
+fn quick_search_switches_sources_in_one_dialog_at_80x24() {
+    let mut t = T::with_size("unified_search", 80, 24);
+    t.goto(6, 6);
+    let mut events = vec![kb::ctrl('P')];
+    for (query, next) in [
+        ("demo.rs", kb::key(Key::Tab)),
+        ("mai", kb::key(Key::Tab)),
+        ("helper", kb::key(Key::Tab)),
+        ("несуществующая команда", KeyEvent::new(Key::Tab, Mods::SHIFT)),
+    ] {
+        events.extend(query.chars().map(|c| KeyEvent::new(Key::Char(c), Mods::NONE)));
+        events.push(next);
+    }
+    events.push(kb::ENTER);
+    for key in events {
+        t.app.put_event(Event::KeyDown(key));
+    }
+    t.pump();
+    assert!(t.app.modal_top().is_none());
+    assert_eq!(t.ed().fe.editor.cursor(), Pos::new(0, 3));
+    t.key(KeyEvent::new(Key::Left, Mods::ALT));
+    assert_eq!(t.ed().fe.editor.cursor(), Pos::new(5, 5));
 }
 
 /// Ctrl+F6 — переименование: все вхождения во всех открытых файлах.

@@ -89,6 +89,16 @@ impl CodeWindow {
         }
     }
 
+    /// Отметить строку остановки отладчика (с 0).
+    pub(crate) fn set_execution_line(&mut self, line: Option<usize>) -> bool {
+        let Some(gutter) = self.win.group.find_mut::<Gutter>(self.gutter_id) else { return false };
+        if gutter.execution == line {
+            return false;
+        }
+        gutter.execution = line;
+        true
+    }
+
     /// Обновить полосу номеров и заголовок.
     fn sync(&mut self) {
         let (top, count, cur, title) = {
@@ -158,5 +168,36 @@ impl View for CodeWindow {
 
     fn size_limits(&self, owner_size: Point) -> (Point, Point) {
         (Point::new(24, 6), owner_size)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tvision::platform::HeadlessBackend;
+
+    #[test]
+    fn execution_marker_overlays_breakpoint_and_is_independent_of_cursor_at_80x24() {
+        let mut app = Program::new(Box::new(HeadlessBackend::new(80, 24)), Some(crate::ide::menu_bar()), Some(crate::ide::status_line()));
+        let mut window = CodeWindow::new(app.desktop().group.vs.extent(), Path::new(""), 1, None);
+        window.editor_mut().fe.editor.insert_text("first\nsecond\nthird\nfourth\n", false);
+        window.goto(4, 1);
+        window.set_breakpoints(vec![1]);
+        assert!(window.set_execution_line(Some(1)));
+        let id = crate::dialogs::insert(&mut app, window);
+        let marker_is_on_second_row = |app: &mut Program, marker: char| {
+            app.redraw();
+            app.screen_text().lines().any(|line| {
+                line.split_once(marker)
+                    .and_then(|(_, tail)| tail.split_once('│'))
+                    .is_some_and(|(number, text)| number.trim() == "2" && text.contains("second"))
+            })
+        };
+        assert!(marker_is_on_second_row(&mut app, '▶'));
+        let window = app.find_mut::<CodeWindow>(id).unwrap();
+        assert_eq!(window.editor().fe.editor.cursor().line, 3);
+        assert!(window.set_execution_line(None));
+        assert!(marker_is_on_second_row(&mut app, '♦'));
+        assert!(!app.screen_text().contains('▶'));
     }
 }

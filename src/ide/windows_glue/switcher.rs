@@ -44,6 +44,20 @@ pub fn open_file_rows(files: &[OpenFile]) -> Vec<String> {
 }
 
 impl Ide {
+    pub(in crate::ide) fn remember_editor(&mut self, app: &Program) {
+        if let Some(id) = Self::current_window(app).filter(|id| app.find::<CodeWindow>(*id).is_some()) {
+            self.last_editor = Some(id);
+        }
+    }
+
+    pub(in crate::ide) fn focus_editor(&mut self, app: &mut Program) {
+        let id = self.last_editor.filter(|id| app.find::<CodeWindow>(*id).is_some()).or_else(|| Self::windows::<CodeWindow>(app).last().copied());
+        if let Some(id) = id {
+            app.focus(id);
+            self.last_editor = Some(id);
+        }
+    }
+
     /// Открытые файлы — как окна лежат на рабочем столе (верхнее первым),
     /// текущее окно в начале. Окна инструментов в список не попадают.
     pub fn open_files(&self, app: &Program) -> Vec<OpenFile> {

@@ -76,6 +76,8 @@ impl Ide {
                 w.goto(l, c);
             }
         }
+        self.last_editor = Some(id);
+        self.mark_debug_execution(app, id);
         Some(id)
     }
 }

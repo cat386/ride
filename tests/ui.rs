@@ -27,6 +27,12 @@ impl T {
         Self::with_backend(name, Box::new(b))
     }
 
+    fn compact(name: &str) -> T {
+        let mut backend = HeadlessBackend::new(80, 24);
+        backend.esc_budget = 0;
+        Self::with_backend(name, Box::new(backend))
+    }
+
     fn with_backend(name: &str, backend: Box<dyn tvision::platform::Backend>) -> T {
         let base = std::env::temp_dir().join(format!("ride_ui_{}_{}", name, std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
@@ -1845,9 +1851,10 @@ fn dap_real_breakpoint_step_stack_locals_and_stop() {
     use ride::toolwins::DebugWindow;
 
     let source = "fn increment(value: u32) -> u32 {\n    let next = value + 1;\n    std::hint::black_box(next)\n}\nfn main() {\n    std::fs::write(\"debuggee.pid\", std::process::id().to_string()).unwrap();\n    let caller = 41_u32;\n    std::hint::black_box(caller);\n    let result = increment(caller);\n    std::hint::black_box(result);\n    std::thread::sleep(std::time::Duration::from_secs(30));\n}\n";
-    let (mut t, base) = plain_project("dap_real", source, |_| {});
+    let mut t = T::compact("dap_real");
     t.ide.cfg.debugger = "lldb-dap".into();
     let main = t.dir.join("src/main.rs");
+    std::fs::write(&main, source).unwrap();
     let editor = t.ide.open_file(&mut t.app, &main, None).unwrap();
     t.app.focus(editor);
     t.app.find_mut::<CodeWindow>(editor).unwrap().goto(8, 1);
@@ -1857,31 +1864,73 @@ fn dap_real_breakpoint_step_stack_locals_and_stop() {
         let start = std::time::Instant::now();
         loop {
             t.pump();
-            let rows = t.ide.debug_window.and_then(|id| t.app.find::<DebugWindow>(id)).map(|window| window.rows.as_slice()).unwrap_or_default();
-            if rows.iter().any(|row| row.contains(text)) {
+            let found = t.ide.debug_window.and_then(|id| t.app.find::<DebugWindow>(id)).is_some_and(|window| {
+                window.status().contains(text)
+                    || [window.list_id, window.locals_id]
+                        .iter()
+                        .any(|id| window.win.group.find::<ListBox>(*id).is_some_and(|list| list.items.iter().any(|row| row.contains(text))))
+            });
+            if found {
                 break;
             }
-            assert!(start.elapsed().as_secs() < 15, "waiting for {text}; {rows:?}; {:?}", messages(t));
+            assert!(start.elapsed().as_secs() < 15, "waiting for {text}; {}\n{:?}", t.screen(), messages(t));
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
     };
+    let marked_line = |t: &T| {
+        t.screen().lines().find_map(|line| {
+            let (_, rest) = line.split_once('▶')?;
+            rest.split_once('│')?.0.trim().parse::<usize>().ok()
+        })
+    };
     wait(&mut t, "caller");
     assert_eq!(t.app.find::<CodeWindow>(editor).unwrap().editor().fe.editor.cursor().line, 7);
+    assert_eq!(marked_line(&t), Some(8), "{}", t.screen());
+
     t.key(kb::alt_f(11));
     wait(&mut t, "main.rs:9");
+    assert_eq!(marked_line(&t), Some(9));
+    assert!(t.screen().contains('♦'), "точка останова должна остаться");
     t.cmd(CM_DEBUG_STEP_IN);
     wait(&mut t, "increment");
     wait(&mut t, "value");
-    assert!(t.app.find::<DebugWindow>(t.ide.debug_window.unwrap()).unwrap().rows.iter().any(|row| row.contains("main.rs:9")));
+    let executed = marked_line(&t).expect("отметка внутри increment");
+    assert!(executed <= 3);
+
+    // Выбор вызывающего кадра меняет исходник и локальные значения,
+    // однако отметка остаётся на исполняемой строке верхнего кадра.
+    t.key(panel_key('6'));
+    assert!(t.screen().contains("[Стек]"));
+    assert!(t.screen().contains("main.rs:9"));
+    t.keys(&[kb::key(Key::Down), kb::ENTER]);
+    wait(&mut t, "caller");
+    assert_eq!(t.app.find::<CodeWindow>(editor).unwrap().editor().fe.editor.cursor().line, 8);
+    assert_eq!(marked_line(&t), Some(executed));
+
+    t.key(panel_key('6'));
+    t.key(kb::key(Key::Tab));
+    assert!(t.screen().contains("[Переменные]"));
+    assert!(t.screen().lines().any(|line| line.contains("caller") && line.contains(" = 41")), "{}", t.screen());
+    assert!(!t.screen().contains("demo::increment"));
+    t.key(KeyEvent::new(Key::Tab, Mods::SHIFT));
+    assert!(t.screen().contains("[Стек]"));
 
     t.cmd(CM_DEBUG_STEP_OUT);
     wait(&mut t, "> demo::main");
     t.key(kb::ctrl_f(11));
     wait(&mut t, "Программа выполняется");
+    assert_eq!(marked_line(&t), None);
+    t.key(panel_key('6'));
+    assert!(!t.screen().contains("demo::main"));
+    t.key(kb::key(Key::Tab));
+    assert!(!t.screen().contains("caller"));
+
     t.cmd(CM_DEBUG_PAUSE);
     wait(&mut t, "Остановлено:");
     t.cmd(CM_DEBUG_STOP);
     wait(&mut t, "Сессия завершена");
+    t.key(panel_key('0'));
+    assert_eq!(marked_line(&t), None);
     let pid: usize = std::fs::read_to_string(t.dir.join("debuggee.pid")).unwrap().parse().unwrap();
     let pid = sysinfo::Pid::from(pid);
     let mut system = sysinfo::System::new();
@@ -1894,5 +1943,177 @@ fn dap_real_breakpoint_step_stack_locals_and_stop() {
         assert!(start.elapsed().as_secs() < 3, "debuggee still running: {pid}");
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    let _ = std::fs::remove_dir_all(&base);
+}
+
+fn panel_key(digit: char) -> KeyEvent {
+    KeyEvent::new(Key::Char(digit), Mods { ctrl: true, alt: true, shift: false })
+}
+
+#[test]
+fn compact_panel_shortcuts_open_switch_and_return_to_the_same_editor() {
+    let mut t = T::compact("compact_panel_keys");
+    let source = format!("{}\n", "abcdefghijklmnopqrstuvwxyz".repeat(7)).repeat(100);
+    let primary = t.dir.join("src/main.rs");
+    let secondary = t.dir.join("note.txt");
+    std::fs::write(&primary, &source).unwrap();
+    std::fs::write(&secondary, "другой файл\n").unwrap();
+    let primary = t.ide.open_file(&mut t.app, &primary, None).unwrap();
+    let secondary = t.ide.open_file(&mut t.app, &secondary, None).unwrap();
+    t.key(kb::alt('1'));
+    assert_eq!(Ide::current_window(&t.app), Some(primary));
+    t.key(kb::alt('2'));
+    assert_eq!(Ide::current_window(&t.app), Some(secondary));
+    // Последний редактор выбирается по фокусу, а не по порядку открытия.
+    t.app.focus(primary);
+    let editor = t.app.find_mut::<CodeWindow>(primary).unwrap();
+    editor.goto(61, 110);
+    editor.editor_mut().fe.editor.scroll_to(83, 54);
+    let state = |t: &T| {
+        let editor = t.app.find::<CodeWindow>(primary).unwrap().editor();
+        (editor.fe.editor.cursor(), editor.fe.editor.delta)
+    };
+    let expected = state(&t);
+    assert!(expected.1.x > 0 && expected.1.y > 0, "{expected:?}");
+    let panel_id = |t: &T, key| match key {
+        '1' => t.ide.project_win,
+        '2' => t.ide.messages,
+        '3' => t.ide.problems,
+        '4' => t.ide.search_results,
+        '5' => t.ide.test_results,
+        '6' => t.ide.debug_window,
+        _ => unreachable!(),
+    };
+
+    for key in ['1', '2', '3', '4', '5', '6'] {
+        t.key(panel_key(key));
+        let panel = panel_id(&t, key).unwrap_or_else(|| panic!("Ctrl+Alt+{key} не открыл окно"));
+        assert_eq!(Ide::current_window(&t.app), Some(panel), "Ctrl+Alt+{key}");
+        assert_eq!(t.app.group.view(panel).unwrap().vs().bounds(), t.app.desktop().group.vs.extent());
+        t.key(panel_key('0'));
+        assert_eq!(Ide::current_window(&t.app), Some(primary));
+        assert_eq!(state(&t), expected);
+        t.key(panel_key(key));
+        assert_eq!(Ide::current_window(&t.app), Some(panel));
+        t.key(kb::ALT_F3);
+        assert!(t.app.group.view(panel).is_none());
+        t.key(panel_key(key));
+        let reopened = panel_id(&t, key).unwrap();
+        assert_ne!(reopened, panel);
+        assert_eq!(Ide::current_window(&t.app), Some(reopened));
+        t.key(panel_key('0'));
+        assert_eq!(Ide::current_window(&t.app), Some(primary));
+        assert_eq!(state(&t), expected);
+    }
+    t.key(kb::ALT_F3);
+    t.key(panel_key('2'));
+    t.key(panel_key('0'));
+    assert_eq!(Ide::current_window(&t.app), Some(secondary));
+}
+
+#[test]
+fn compact_panel_shortcuts_keep_search_and_test_list_positions() {
+    use ride::toolwins::{SearchResultsWindow, TestResultsWindow};
+
+    let mut t = T::compact("compact_result_keys");
+    let source = t.dir.join("src/main.rs");
+    let mut code = "fn main() {}\n".to_string();
+    for index in 0..32 {
+        code.push_str(&format!("#[test]\nfn case_{index:02}() {{}}\n"));
+    }
+    std::fs::write(&source, &code).unwrap();
+    let editor = t.ide.open_file(&mut t.app, &source, None).unwrap();
+
+    t.app.put_event(Event::command_event(CM_FIND_FILES));
+    for key in t.typed("fn case_") {
+        t.app.put_event(Event::KeyDown(key));
+    }
+    t.app.put_event(Event::command_event(cm::OK));
+    let search = t.wait_for_search_results("— Найдено: 32 в файлах: 1");
+    t.keys(&[KeyEvent::new(Key::End, Mods::CTRL), kb::key(Key::Up)]);
+    let search_position = |t: &T| {
+        let w = t.app.find::<SearchResultsWindow>(search).unwrap();
+        let l = w.win.group.find::<ListBox>(w.list_id).unwrap();
+        (l.focused, l.top_item)
+    };
+    let expected = search_position(&t);
+    assert!(expected.0 > 20 && expected.1 > 0, "{expected:?}");
+    t.key(panel_key('0'));
+    assert_eq!(Ide::current_window(&t.app), Some(editor));
+    t.key(panel_key('4'));
+    assert_eq!(search_position(&t), expected);
+    t.key(kb::ENTER);
+    assert_eq!(Ide::current_window(&t.app), Some(editor));
+    assert_eq!(t.app.find::<CodeWindow>(editor).unwrap().editor().fe.editor.cursor().line, 64);
+    t.key(panel_key('4'));
+    assert_eq!(search_position(&t), expected);
+    t.key(kb::ALT_F3);
+    t.key(panel_key('4'));
+    let reopened = t.ide.search_results.unwrap();
+    assert_ne!(reopened, search);
+    assert!(t.app.find::<SearchResultsWindow>(reopened).unwrap().entries.iter().any(|e| e.text == "— Найдено: 32 в файлах: 1"));
+
+    t.key(panel_key('0'));
+    t.cmd(CM_TEST);
+    t.wait_for_message("Тесты: успешно");
+    let tests = t.ide.test_results.unwrap();
+    t.keys(&[KeyEvent::new(Key::End, Mods::CTRL), kb::key(Key::Up)]);
+    let test_position = |t: &T| {
+        let w = t.app.find::<TestResultsWindow>(tests).unwrap();
+        let l = w.win.group.find::<ListBox>(w.list_id).unwrap();
+        (l.focused, l.top_item)
+    };
+    let expected = test_position(&t);
+    assert!(expected.0 > 20 && expected.1 > 0, "{expected:?}");
+    t.key(panel_key('0'));
+    assert_eq!(Ide::current_window(&t.app), Some(editor));
+    t.key(panel_key('5'));
+    assert_eq!(Ide::current_window(&t.app), Some(tests));
+    assert_eq!(test_position(&t), expected);
+}
+
+#[test]
+fn compact_diagnostics_shortcut_jumps_to_the_build_error() {
+    let mut t = T::compact("compact_diagnostics_keys");
+    let path = t.dir.join("src/main.rs");
+    std::fs::write(&path, "fn main() {\n    let _: u32 = \"ошибка\";\n}\n").unwrap();
+    let editor = t.ide.open_file(&mut t.app, &path, None).unwrap();
+    t.cmd(CM_CHECK);
+    t.wait_for_message("Проверка: с ошибками");
+    t.key(panel_key('3'));
+    assert_eq!(Ide::current_window(&t.app), t.ide.problems);
+    assert!(t.ide.problems.is_some());
+    t.key(kb::ENTER);
+    assert_eq!(Ide::current_window(&t.app), Some(editor));
+    assert_eq!(t.app.find::<CodeWindow>(editor).unwrap().editor().fe.editor.cursor().line, 1);
+}
+
+#[test]
+fn compact_quick_search_opens_a_file_from_the_command_entry_point() {
+    let mut t = T::compact("quick_search_paths");
+    let left = t.dir.join("src/left");
+    let right = t.dir.join("src/right");
+    for dir in [&left, &right] {
+        std::fs::create_dir(dir).unwrap();
+        std::fs::write(dir.join("sample.rs"), "fn sample() {}\n").unwrap();
+    }
+    // Из режима команд Ctrl+F10 переход в следующий режим ведёт к файлам.
+    t.app.put_event(Event::KeyDown(kb::ctrl_f(10)));
+    t.app.put_event(Event::KeyDown(kb::key(Key::Tab)));
+    for key in t.typed("right/sample.rs") {
+        t.app.put_event(Event::KeyDown(key));
+    }
+    t.app.put_event(Event::KeyDown(kb::ENTER));
+    t.pump();
+    let id = Ide::current_window(&t.app).unwrap();
+    assert_eq!(t.app.find::<CodeWindow>(id).unwrap().path(), right.join("sample.rs"));
+
+    // Из Ctrl+P обратно в команды, команда выполняется после закрытия окна.
+    t.app.put_event(Event::KeyDown(kb::ctrl('P')));
+    t.app.put_event(Event::KeyDown(KeyEvent::new(Key::Tab, Mods::SHIFT)));
+    for key in t.typed("дерево проекта") {
+        t.app.put_event(Event::KeyDown(key));
+    }
+    t.app.put_event(Event::KeyDown(kb::ENTER));
+    t.pump();
+    assert_eq!(Ide::current_window(&t.app), t.ide.project_win);
 }

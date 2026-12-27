@@ -17,6 +17,10 @@ pub struct CommandSpec {
     pub context: &'static str,
 }
 
+pub(crate) const fn panel_key(digit: char) -> KeyEvent {
+    KeyEvent::new(Key::Char(digit), Mods { ctrl: true, alt: true, shift: false })
+}
+
 /// Все команды, у которых есть клавиша, — в порядке справки «Клавиши».
 pub fn commands() -> Vec<CommandSpec> {
     let ctrl = |c| kb::ctrl(c);
@@ -60,6 +64,12 @@ pub fn commands() -> Vec<CommandSpec> {
     add(CM_NEXT_ERR, "Следующая о~ш~ибка", kb::f(8), "F8", "");
     add(CM_PREV_ERR, "Предыдущая ош~и~бка", kb::shift_f(8), "Shift+F8", "");
     add(CM_SHOW_PROBLEMS, "О~ш~ибки и предупреждения", kb::ctrl_f(8), "Ctrl+F8", "");
+    add(CM_FOCUS_EDITOR, "К редак~т~ору", panel_key('0'), "Ctrl+Alt+0", "");
+    add(CM_SHOW_PROJECT, "П~р~оект", panel_key('1'), "Ctrl+Alt+1", "");
+    add(CM_SHOW_MESSAGES, "~С~ообщения", panel_key('2'), "Ctrl+Alt+2", "");
+    add(CM_SHOW_SEARCH_RESULTS, "Результаты по~и~ска", panel_key('4'), "Ctrl+Alt+4", "");
+    add(CM_TEST_RESULTS, "Ок~н~о «Тесты»", panel_key('5'), "Ctrl+Alt+5", "");
+    add(CM_DEBUG_WINDOW, "Окно от~л~адки", panel_key('6'), "Ctrl+Alt+6", "");
     add(CM_GOTO_OPEN_WINDOW, "~О~ткрытые окна...", kb::alt('w'), "Alt+W", "");
     add(cm::COMMAND_PALETTE, "~П~алитра команд...", kb::ctrl_f(10), "Ctrl+F10", "");
     result

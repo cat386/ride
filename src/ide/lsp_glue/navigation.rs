@@ -11,7 +11,7 @@ impl Ide {
     }
 
     /// Открыть файл места и поставить курсор (столбец сервера `srv` → символы).
-    pub(in crate::ide::lsp_glue) fn open_location(&mut self, app: &mut Program, srv: Srv, loc: &Location) {
+    pub(in crate::ide) fn open_location(&mut self, app: &mut Program, srv: Srv, loc: &Location) {
         let enc = self.encoding(srv);
         if let Some(id) = self.open_file(app, &loc.path, None) {
             if let Some(w) = app.find_mut::<CodeWindow>(id) {

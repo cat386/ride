@@ -5,7 +5,9 @@ use super::imports::*;
 impl Ide {
     /// Работа в простое: фоновые задачи, сверка с диском, LSP, обновление окон.
     pub(in crate::ide) fn idle(&mut self, app: &mut Program) {
+        self.remember_editor(app);
         MenuClock::sync(app);
+        self.sync_layout(app);
         self.poll_job(app);
         self.poll_metadata(app);
         self.poll_git(app);

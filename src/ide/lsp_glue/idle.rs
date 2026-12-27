@@ -14,16 +14,7 @@ impl Ide {
             }
             return;
         }
-        for srv in Srv::ALL {
-            let Some(c) = self.client_mut(srv) else { continue };
-            let events = c.poll();
-            for e in events {
-                self.lsp_event(app, srv, e);
-                if self.client(srv).is_none() {
-                    break;
-                }
-            }
-        }
+        self.poll_lsp_events(app, None);
         self.take_accepted_completions(app);
         self.sync_docs(app, false);
         self.request_hints(app);
@@ -34,6 +25,34 @@ impl Ide {
             self.apply_hints(app);
         }
         self.update_diag_hint(app);
+    }
+
+    pub(in crate::ide) fn poll_lsp_events(&mut self, app: &mut Program, mut deferred: Option<&mut Vec<(Srv, LspEvent)>>) {
+        for srv in Srv::ALL {
+            let Some(c) = self.client_mut(srv) else { continue };
+            let events = c.poll();
+            for e in events {
+                // Эти ответы могут открыть другое окно или переставить фокус.
+                if let Some(queue) = deferred.as_deref_mut() {
+                    if matches!(
+                        e,
+                        LspEvent::Hover { .. }
+                            | LspEvent::Completion { .. }
+                            | LspEvent::CompletionResolved { .. }
+                            | LspEvent::Locations { .. }
+                            | LspEvent::CodeActions { .. }
+                            | LspEvent::Rename { .. }
+                    ) {
+                        queue.push((srv, e));
+                        continue;
+                    }
+                }
+                self.lsp_event(app, srv, e);
+                if self.client(srv).is_none() {
+                    break;
+                }
+            }
+        }
     }
 
     /// В workspace с несколькими участниками перезапускает LSP при смене

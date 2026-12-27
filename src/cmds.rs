@@ -212,6 +212,10 @@ pub const CM_DEBUG_STEP_OUT: u16 = 230;
 pub const CM_DEBUG_PAUSE: u16 = 231;
 pub const CM_DEBUG_STOP: u16 = 232;
 pub(crate) const CM_DEBUG_FRAME: u16 = 1294;
+/// Показать последнее окно поиска в файлах.
+pub const CM_SHOW_SEARCH_RESULTS: u16 = 233;
+/// Вернуться к последнему активному окну редактора.
+pub const CM_FOCUS_EDITOR: u16 = 234;
 pub(crate) const CM_TEST_GOTO: u16 = 1293;
 
 /// «Пустое» оповещение: его никто не обрабатывает, но после любого события

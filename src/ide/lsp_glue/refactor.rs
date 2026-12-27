@@ -2,8 +2,7 @@
 
 use super::imports::*;
 use super::SignatureShown;
-use crate::dialogs::{self, PickItem};
-use crate::lsp::Symbol;
+use crate::dialogs;
 
 /// Столбец открывающей скобки вызова, внутри которого стоит курсор
 /// (`col` — позиция курсора в символах); `None` — курсор не в скобках.
@@ -22,59 +21,12 @@ pub(in crate::ide::lsp_glue) fn open_paren(line: &str, col: usize) -> Option<usi
 }
 
 impl Ide {
-    /// Символы текущего файла (Ctrl+F12): список с фильтром, Enter — к месту.
     pub fn lsp_file_symbols(&mut self, app: &mut Program) {
-        let Some((_, path, _, srv)) = self.lsp_target(app) else { return };
-        let Some(rid) = self.client_mut(srv).map(|c| c.document_symbols(&path)) else { return };
-        self.lsp_state.wait.insert((srv, rid), Wait::Symbols { project: false });
+        self.quick_search(app, dialogs::SearchMode::FileSymbols);
     }
 
-    /// Символ проекта по имени (Ctrl+N): имя спрашивается (по умолчанию —
-    /// слово под курсором), сервер ищет, список — с фильтром.
     pub fn lsp_project_symbols(&mut self, app: &mut Program) {
-        if self.lsp.as_ref().is_none_or(|c| !c.ready) {
-            return self.say(app, "Сервер LSP не запущен или ещё не готов.");
-        }
-        let word = Self::current_window(app).and_then(|id| app.find::<CodeWindow>(id)).map(|w| w.editor().word_at_cursor().0).unwrap_or_default();
-        let Some(query) = dialogs::input_box(app, "Символ в проекте", "~И~мя символа", &word, 128, "~Н~айти") else {
-            return;
-        };
-        self.sync_docs(app, true);
-        let Some(rid) = self.lsp.as_mut().map(|c| c.workspace_symbols(query.trim())) else { return };
-        self.lsp_state.wait.insert((Srv::Rust, rid), Wait::Symbols { project: true });
-    }
-
-    /// Список символов файла (`project` — всего проекта) с переходом к выбранному.
-    pub(in crate::ide::lsp_glue) fn show_symbols(&mut self, app: &mut Program, srv: Srv, items: Vec<Symbol>, project: bool) {
-        if items.is_empty() {
-            return self.say(app, "Символы не найдены.");
-        }
-        let base = self.base_dir();
-        let rows: Vec<PickItem> = items
-            .iter()
-            .map(|s| {
-                let place = if project {
-                    let rel = base
-                        .as_ref()
-                        .and_then(|b| s.location.path.strip_prefix(b).ok())
-                        .map(|r| r.display().to_string())
-                        .unwrap_or_else(|| s.location.path.display().to_string());
-                    format!("{}:{}", rel, s.location.range.start.line + 1)
-                } else {
-                    format!("строка {}", s.location.range.start.line + 1)
-                };
-                let container = if s.container.is_empty() { String::new() } else { format!(" — {}", s.container) };
-                PickItem::new(format!("{:<7} {}{}   {}", s.kind, s.name, container, place), s.name.clone())
-            })
-            .collect();
-        let title = if project { "Символ в проекте" } else { "Символ в файле" };
-        let Some(i) = dialogs::quick_pick(app, title, rows, "") else { return };
-        // Alt+← вернёт туда, откуда ушли.
-        if let Some(w) = Self::current_window(app).and_then(|id| app.find::<CodeWindow>(id)) {
-            let c = w.editor().fe.editor.cursor();
-            self.lsp_state.nav.push((w.path(), c.line + 1, c.col + 1));
-        }
-        self.open_location(app, srv, &items[i].location);
+        self.quick_search(app, dialogs::SearchMode::ProjectSymbols);
     }
 
     /// Переименовать символ под курсором (Ctrl+F6): новое имя — в диалоге,

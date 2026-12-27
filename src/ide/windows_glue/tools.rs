@@ -20,6 +20,10 @@ impl Ide {
     /// Расставить окна «Проект» и «Сообщения» по раскладке по умолчанию.
     pub(in crate::ide) fn apply_layout(&mut self, app: &mut Program) {
         self.ensure_tools(app);
+        if Self::is_compact(app) {
+            self.fill_compact_desktop(app);
+            return;
+        }
         let l = self.layout(app);
         let set = |app: &mut Program, id: Option<ViewId>, r: Rect| {
             if let Some(id) = id {

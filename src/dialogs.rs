@@ -14,6 +14,8 @@ pub use pages::PagedDialog;
 mod pick;
 pub use pick::{browse_directory, choose_indexed, list_actions};
 mod quick;
+mod search_switch;
+pub(crate) use search_switch::{QuickSearch, SearchMode};
 pub use quick::{quick_pick, score, PickItem, QuickList};
 
 // ======================================================================
@@ -244,7 +246,7 @@ const TARGETS: &[&str] = &[
 /// Диалог «Параметры сборки»: OK — сохранить и собрать, `cm::YES` —
 /// только сохранить. `packages` — участники workspace (для списка «Пакет»).
 pub fn build_options_dialog(o: &BuildOptions, packages: &[String], targets: &[String]) -> Dialog {
-    let mut d = Dialog::centered(70, 23, "Параметры сборки");
+    let mut d = Dialog::centered(70, 22, "Параметры сборки");
     let x = 24;
     let (sel, custom) = match o.profile.trim() {
         "" | "dev" | "debug" => (0, ""),
@@ -277,9 +279,9 @@ pub fn build_options_dialog(o: &BuildOptions, packages: &[String], targets: &[St
         Rect::new(3, 17, 68, 19),
         "Для Alt+F9, F9, Ctrl+F9 и тестов (очистка: профиль и цель).\nАргументы программы получает запуск: cargo run … -- аргументы.",
     ));
-    d.add(Button::new(Rect::new(5, 20, 30, 22), "Сохранить и ~с~обрать", cm::OK, bf::DEFAULT));
-    d.add(Button::new(Rect::new(31, 20, 47, 22), "Со~х~ранить", cm::YES, bf::NORMAL));
-    d.add(Button::new(Rect::new(48, 20, 63, 22), "Отмена", cm::CANCEL, bf::NORMAL));
+    d.add(Button::new(Rect::new(5, 19, 30, 21), "Сохранить и ~с~обрать", cm::OK, bf::DEFAULT));
+    d.add(Button::new(Rect::new(31, 19, 47, 21), "Со~х~ранить", cm::YES, bf::NORMAL));
+    d.add(Button::new(Rect::new(48, 19, 63, 21), "Отмена", cm::CANCEL, bf::NORMAL));
     d.select(prof);
     d
 }

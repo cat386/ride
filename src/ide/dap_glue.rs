@@ -1,11 +1,12 @@
 //! Окно и команды встроенного отладчика.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use tvision::{Program, Rect, ToastLevel, ViewId};
+use tvision::{Program, ToastLevel, ViewId};
 
 use super::*;
 use crate::{
+    codeedit::CodeWindow,
     dap::{self, Frame, Session, State},
     dialogs,
     toolwins::DebugWindow,
@@ -35,6 +36,7 @@ impl Ide {
             Ok(session) => {
                 self.debug_status.clone_from(&session.status);
                 self.debug_session = Some(session);
+                self.refresh_debugger(app);
                 self.show_debugger(app);
             }
             Err(error) => self.debug_error(app, &error),
@@ -133,17 +135,40 @@ impl Ide {
     }
 
     fn show_debugger(&mut self, app: &mut Program) {
-        let id = self.debug_window.filter(|id| Self::alive(app, Some(*id))).unwrap_or_else(|| {
-            let area = self.layout(app)[2];
-            let bounds = Rect::new(area.a.x + area.width() / 2, area.a.y + area.height() / 3, area.b.x, area.b.y);
-            dialogs::insert(app, DebugWindow::new(bounds))
-        });
-        self.debug_window = Some(id);
-        self.refresh_debugger(app);
+        let id = if let Some(id) = self.debug_window.filter(|id| Self::alive(app, Some(*id))) {
+            id
+        } else {
+            let id = dialogs::insert(app, DebugWindow::new(self.debugger_bounds(app)));
+            self.debug_window = Some(id);
+            self.refresh_debugger(app);
+            id
+        };
         app.focus(id);
     }
 
+    fn execution_location(&self) -> Option<(PathBuf, usize)> {
+        let session = self.debug_session.as_ref().filter(|s| s.state == State::Stopped)?;
+        let (file, row, _) = session.frames.first()?.location.as_ref()?;
+        Some((self.base_dir()?.join(file), row.checked_sub(1)?))
+    }
+
+    pub(in crate::ide) fn mark_debug_execution(&self, app: &mut Program, id: ViewId) {
+        if let Some(window) = app.find_mut::<CodeWindow>(id) {
+            let line = self.execution_location().filter(|(path, _)| super::same_file(path, &window.path())).map(|(_, line)| line);
+            if window.set_execution_line(line) {
+                app.request_redraw();
+            }
+        }
+    }
+
+    fn sync_debug_execution(&self, app: &mut Program) {
+        for id in Self::windows::<CodeWindow>(app) {
+            self.mark_debug_execution(app, id);
+        }
+    }
+
     fn refresh_debugger(&self, app: &mut Program) {
+        self.sync_debug_execution(app);
         if let Some(window) = self.debug_window.and_then(|id| app.find_mut::<DebugWindow>(id)) {
             window.update(&self.debug_status, self.debug_session.as_ref());
             app.request_redraw();
@@ -160,5 +185,6 @@ impl Ide {
             app.desktop_mut().group.remove(id);
         }
         self.debug_status.clear();
+        self.sync_debug_execution(app);
     }
 }

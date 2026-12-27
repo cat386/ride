@@ -23,7 +23,7 @@ fn render<V: View>(view: V, width: i32, height: i32) -> String {
 fn settings_sections_fit_and_preserve_hidden_values() {
     let cfg =
         Config { theme: 2, cargo: "custom-cargo".into(), lsp_command: "custom-ra".into(), auto_close: false, autosave: false, ..Config::default() };
-    for (width, height) in [(80, 25), (100, 30), (120, 40)] {
+    for (width, height) in [(80, 24), (80, 25), (100, 30), (120, 40)] {
         for page in 0..4 {
             let mut d = dialogs::options_dialog(&cfg);
             d.show(page);
@@ -39,7 +39,7 @@ fn settings_sections_fit_and_preserve_hidden_values() {
 
 #[test]
 fn pages_switch_by_keyboard_without_losing_edits_and_cancel_is_safe() {
-    let mut app = app(80, 25);
+    let mut app = app(80, 24);
     let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
     let mut d = dialogs::options_dialog(&Config::default());
     let mut values = match d.get_data() {
@@ -146,4 +146,124 @@ fn settings_page_buttons_and_dialog_help_fit_in_80_columns() {
         }
         assert!(!screen.contains("F9 Собрать"), "{screen}");
     }
+}
+
+#[test]
+fn compact_layout_keeps_settings_dialogs_inside_the_desktop() {
+    fn check<V: View>(view: V, buttons: &[&str]) {
+        let mut a = app(80, 24);
+        let id = dialogs::insert(&mut a, view);
+        a.redraw();
+        let bounds = a.find::<V>(id).unwrap().vs().bounds();
+        let desktop = &a.desktop().group.vs;
+        assert!(bounds.a.x >= 0 && bounds.a.y >= 0 && bounds.b.x <= desktop.size.x && bounds.b.y <= desktop.size.y, "{bounds:?}");
+        let screen = a.screen_text();
+        for button in buttons {
+            assert!(screen.contains(button), "{button}: {screen}");
+        }
+        let bottom = (desktop.origin.y + bounds.b.y - 1) as usize;
+        assert!(screen.lines().nth(bottom).unwrap().contains('╚'), "{screen}");
+    }
+
+    check(
+        dialogs::build_options_dialog(&ride::model::BuildOptions::default(), &["demo".into()], &["bin:demo".into()]),
+        &["Параметры сборки", "Цель Cargo", "Сохранить и собрать", "Отмена"],
+    );
+    check(dialogs::options_dialog(&Config::default()), &["Параметры среды", "Сохранить", "Отмена"]);
+}
+
+#[test]
+fn compact_layout_shows_editor_and_messages_at_full_width() {
+    use ride::codeedit::CodeWindow;
+    use ride::toolwins::{MessagesWindow, ProjectWindow};
+
+    let mut a = app(80, 24);
+    let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+    ide.startup(&mut a, vec![]);
+    let editor = ide.open_file(&mut a, std::path::Path::new(""), None).unwrap();
+    let desktop = a.desktop().group.vs.extent();
+    assert_eq!(a.find::<CodeWindow>(editor).unwrap().vs().bounds(), desktop);
+    for line in 1..=8 {
+        ide.say(&mut a, &format!("Запись журнала {line}"));
+    }
+    a.redraw();
+    assert_eq!(Ide::current_window(&a), Some(editor));
+    assert!(!a.screen_text().contains("Запись журнала"));
+    a.put_event(Event::command_event(CM_SHOW_MESSAGES));
+    a.pump(&mut ide);
+    a.redraw();
+    let messages = ide.messages.unwrap();
+    assert_eq!(Ide::current_window(&a), Some(messages));
+    let pane = a.find::<MessagesWindow>(messages).unwrap();
+    assert_eq!(pane.vs().bounds(), desktop);
+    assert!(a.screen_text().lines().filter(|l| l.contains("Запись журнала")).count() >= 5);
+
+    a.put_event(Event::command_event(CM_SHOW_PROJECT));
+    a.pump(&mut ide);
+    a.redraw();
+    let tree = ide.project_win.unwrap();
+    assert_eq!(Ide::current_window(&a), Some(tree));
+    assert_eq!(a.find::<ProjectWindow>(tree).unwrap().vs().bounds(), desktop);
+    assert!(!a.screen_text().contains("Запись журнала"));
+    // Переключение с клавиатуры не закрывает панели и не теряет журнал.
+    for _ in 0..3 {
+        if Ide::current_window(&a) == Some(editor) {
+            break;
+        }
+        a.put_event(Event::KeyDown(kb::F6));
+        a.pump(&mut ide);
+    }
+    assert_eq!(Ide::current_window(&a), Some(editor));
+    assert_eq!(a.find::<MessagesWindow>(messages).unwrap().entries.len(), 8);
+}
+
+#[test]
+fn compact_layout_restores_wide_bounds_and_editor_position_after_resize() {
+    use ride::codeedit::CodeWindow;
+    use tvision::platform::RawEvent;
+
+    let wide_size = Point::new(120, 40);
+    let mut backend = HeadlessBackend::new(wide_size.x, wide_size.y);
+    backend.esc_budget = 0;
+    backend.input.push_back(RawEvent::Resize(Point::new(80, 24)));
+    backend.input.push_back(RawEvent::Resize(wide_size));
+    let mut a = Program::new(Box::new(backend), Some(menu_bar()), Some(status_line()));
+    let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+    ide.startup(&mut a, vec![]);
+    let id = ide.open_file(&mut a, std::path::Path::new(""), None).unwrap();
+    let wide = Rect::new(3, 2, 89, 29);
+    let editor = a.find_mut::<CodeWindow>(id).unwrap();
+    editor.change_bounds(wide);
+    let source = "let value = 42;\n".repeat(90);
+    editor.editor_mut().fe.editor.insert_text(&source, false);
+    editor.goto(55, 4);
+    editor.editor_mut().fe.editor.scroll_to(0, 40);
+    let cursor = editor.editor().fe.editor.cursor();
+    let scroll = editor.editor().fe.editor.delta;
+    let messages = ide.messages.unwrap();
+    let wide_messages = a.group.view(messages).unwrap().vs().bounds();
+    AppHandler::idle(&mut ide, &mut a);
+
+    let step_to = |a: &mut Program, ide: &mut Ide, size: Point| {
+        for _ in 0..20 {
+            a.step(ide);
+            if a.desktop().group.vs.size == size {
+                return;
+            }
+        }
+        panic!("Размер рабочего стола не изменился до {size:?}");
+    };
+    step_to(&mut a, &mut ide, Point::new(80, 22));
+    assert_eq!(a.find::<CodeWindow>(id).unwrap().vs().bounds(), a.desktop().group.vs.extent());
+    assert_eq!(a.group.view(messages).unwrap().vs().bounds(), a.desktop().group.vs.extent());
+    assert_eq!(Ide::current_window(&a), Some(id));
+    step_to(&mut a, &mut ide, Point::new(120, 38));
+    let editor = a.find::<CodeWindow>(id).unwrap();
+    assert_eq!(editor.vs().bounds(), wide);
+    assert_eq!(a.group.view(messages).unwrap().vs().bounds(), wide_messages);
+    assert_eq!(Ide::current_window(&a), Some(id));
+    assert_eq!(editor.editor().fe.editor.cursor(), cursor);
+    assert_eq!(editor.editor().fe.editor.delta, scroll);
+    assert!(editor.editor().fe.editor.modified);
+    assert_eq!(editor.editor().fe.editor.text(), source);
 }

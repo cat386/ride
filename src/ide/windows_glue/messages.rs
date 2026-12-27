@@ -10,7 +10,7 @@ impl Ide {
             let l = self.layout(app);
             let id = dialogs::insert(app, MessagesWindow::new(l[1]));
             self.messages = Some(id);
-            if let Some(current) = current.filter(|id| Some(*id) != self.start_page) {
+            if let Some(current) = current.filter(|id| Self::is_compact(app) || Some(*id) != self.start_page) {
                 app.focus(current);
             }
         }

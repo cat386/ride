@@ -19,6 +19,7 @@ pub struct Gutter {
     pub marks: Vec<(usize, MsgKind)>,
     /// Точки останова (номера строк с 0) — «♦», важнее пометки ошибки.
     pub breaks: Vec<usize>,
+    pub execution: Option<usize>,
 }
 
 impl Gutter {
@@ -26,7 +27,7 @@ impl Gutter {
     pub fn new(bounds: Rect) -> Self {
         let mut vs = ViewState::new(bounds);
         vs.grow_mode = gf::GROW_HI_Y;
-        Gutter { vs, top: 0, count: 1, cur: 0, marks: Vec::new(), breaks: Vec::new() }
+        Gutter { vs, top: 0, count: 1, cur: 0, marks: Vec::new(), breaks: Vec::new(), execution: None }
     }
 }
 
@@ -39,6 +40,7 @@ impl View for Gutter {
         let dim = if wide { with_fg256(base, 243) } else { with_fore(base, 8) };
         let cur = if wide { with_fg256(base, 214) } else { with_fore(base, 14) };
         let err = if wide { with_fg256(base, 167) } else { with_fore(base, 12) };
+        let execution = if wide { with_fg256(base, 142) } else { with_fore(base, 10) };
         let warn = if wide { with_fg256(base, 214) } else { with_fore(base, 14) };
         let w = self.vs.size.x.max(1) as usize;
         for row in 0..self.vs.size.y {
@@ -48,7 +50,9 @@ impl View for Gutter {
             if li < self.count {
                 let s = format!("{:>width$}", li + 1, width = w.saturating_sub(2));
                 b.move_str(1, &s, if li == self.cur { cur } else { dim });
-                if self.breaks.contains(&li) {
+                if self.execution == Some(li) {
+                    b.move_str(0, "▶", execution);
+                } else if self.breaks.contains(&li) {
                     b.move_str(0, "♦", err);
                 } else if let Some((_, k)) = self.marks.iter().find(|(l, _)| *l == li) {
                     match k {

@@ -4,7 +4,7 @@
 use super::imports::*;
 impl Ide {
     /// Обработать событие сервера `srv`.
-    pub(in crate::ide::lsp_glue) fn lsp_event(&mut self, app: &mut Program, srv: Srv, e: LspEvent) {
+    pub(in crate::ide) fn lsp_event(&mut self, app: &mut Program, srv: Srv, e: LspEvent) {
         match e {
             LspEvent::Ready { name } => {
                 let name = if name.is_empty() { self.server_command(srv) } else { name };
@@ -43,7 +43,9 @@ impl Ide {
             LspEvent::Error { id, message } => {
                 // Отменённые сервером запросы (текст изменился) — не ошибка для пользователя.
                 if let Some(w) = self.lsp_state.wait.remove(&(srv, id)) {
-                    if !matches!(w, Wait::Completion { .. } | Wait::Hover { .. }) && !message.contains("content modified") {
+                    if matches!(w, Wait::Symbols) {
+                        self.lsp_state.symbol_replies.push(((srv, id), Err(message)));
+                    } else if !matches!(w, Wait::Completion { .. } | Wait::Hover { .. }) && !message.contains("content modified") {
                         self.say(app, &format!("{}: {}", srv.title(), message));
                     }
                 }
@@ -82,8 +84,8 @@ impl Ide {
                 }
             }
             LspEvent::Symbols { id, items } => {
-                if let Some(Wait::Symbols { project }) = self.lsp_state.wait.remove(&(srv, id)) {
-                    self.show_symbols(app, srv, items, project);
+                if let Some(Wait::Symbols) = self.lsp_state.wait.remove(&(srv, id)) {
+                    self.lsp_state.symbol_replies.push(((srv, id), Ok(items)));
                 }
             }
             LspEvent::Rename { id, edits } => {

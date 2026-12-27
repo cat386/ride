@@ -618,7 +618,8 @@ pub fn stack_above_messages(app: &Program) -> i32 {
         .group
         .children
         .iter()
-        .find_map(|v| v.as_any().downcast_ref::<MessagesWindow>().map(|_| v.vs().origin.y))
+        .find_map(|v| v.as_any().downcast_ref::<MessagesWindow>().map(|_| v.vs().origin.y.max(0)))
+        .map(|top| if top == 0 { extent.height() } else { top })
         .unwrap_or(extent.height() - ((extent.height() / 4).clamp(5, 9) - 2))
 }
 
@@ -747,7 +748,7 @@ impl View for MessagesWindow {
 pub struct SearchResultsWindow {
     pub win: Window,
     pub list_id: ViewId,
-    pub entries: Vec<MsgEntry>,
+    pub entries: Rc<[MsgEntry]>,
 }
 
 impl SearchResultsWindow {
@@ -759,10 +760,10 @@ impl SearchResultsWindow {
         list.vs.grow_mode = gf::GROW_HI_X | gf::GROW_HI_Y;
         let list_id = win.add(list);
         win.add(Relay::new(list_id, CM_SEARCH_GOTO));
-        Self { win, list_id, entries: Vec::new() }
+        Self { win, list_id, entries: Rc::default() }
     }
 
-    pub(crate) fn set_results(&mut self, entries: Vec<MsgEntry>, shown: Vec<String>) {
+    pub(crate) fn set_results(&mut self, entries: Rc<[MsgEntry]>, shown: Vec<String>) {
         let first = entries.iter().position(|row| row.loc.is_some()).unwrap_or(0);
         self.entries = entries;
         if let Some(list) = self.win.group.find_mut::<ListBox>(self.list_id) {
@@ -836,59 +837,142 @@ impl View for TestResultsWindow {
     }
 }
 
-/// Стек и локальные переменные выбранного кадра DAP.
+/// Два представления отладки с независимым выделением и прокруткой.
 pub struct DebugWindow {
     pub win: Window,
     pub list_id: ViewId,
-    pub rows: Vec<String>,
+    pub locals_id: ViewId,
+    status_id: ViewId,
+    tabs_id: ViewId,
+    stack_scroll: ViewId,
+    locals_scroll: ViewId,
+    show_locals: bool,
     frames: usize,
+    selected: Option<i64>,
 }
 
 impl DebugWindow {
     pub(crate) fn new(bounds: Rect) -> Self {
         let mut win = Window::new(bounds, "Отладка", 0);
         win.palette = tool_palette();
-        let scroll = win.standard_scroll_bar(true);
-        let mut list = ListBox::new(win.interior(), 1, Some(scroll));
-        list.vs.grow_mode = gf::GROW_HI_X | gf::GROW_HI_Y;
-        let list_id = win.add(list);
+        let mut header = |y| {
+            let mut view = StaticText::new(Rect::new(1, y, win.interior().b.x, y + 1), "");
+            view.vs.grow_mode = gf::GROW_HI_X;
+            win.add(view)
+        };
+        let status_id = header(1);
+        let tabs_id = header(2);
+        let mut area = win.interior();
+        area.a.y = 3;
+        let mut pane = || {
+            let scroll = win.standard_scroll_bar(true);
+            let mut list = ListBox::new(area, 1, Some(scroll));
+            list.vs.grow_mode = gf::GROW_HI_X | gf::GROW_HI_Y;
+            (win.add(list), scroll)
+        };
+        let (list_id, stack_scroll) = pane();
+        let (locals_id, locals_scroll) = pane();
         win.add(Relay::new(list_id, CM_DEBUG_FRAME));
-        Self { win, list_id, rows: Vec::new(), frames: 0 }
+        let mut result =
+            Self { win, list_id, locals_id, status_id, tabs_id, stack_scroll, locals_scroll, show_locals: false, frames: 0, selected: None };
+        result.show_pane(false);
+        result
+    }
+
+    pub fn status(&self) -> &str {
+        self.win.group.find::<StaticText>(self.status_id).map_or("", |view| view.text.as_str())
+    }
+
+    fn set_header(&mut self, id: ViewId, text: &str) {
+        if let Some(view) = self.win.group.find_mut::<StaticText>(id) {
+            view.text = crate::dap::safe_text(text);
+        }
+    }
+
+    fn show_pane(&mut self, locals: bool) {
+        self.show_locals = locals;
+        self.set_header(self.tabs_id, if locals { "Стек  [Переменные]  Tab" } else { "[Стек]  Переменные  Tab" });
+        for (id, show) in [(self.list_id, !locals), (self.stack_scroll, !locals), (self.locals_id, locals), (self.locals_scroll, locals)] {
+            if let Some(view) = self.win.group.view_mut(id) {
+                view.set_state(sf::VISIBLE, show);
+            }
+        }
+        self.win.select(if locals { self.locals_id } else { self.list_id });
     }
 
     pub(crate) fn update(&mut self, status: &str, session: Option<&crate::dap::Session>) {
-        self.rows.clear();
-        let status = if status.is_empty() { "Shift+F5 — начать отладку" } else { status };
-        self.rows.push(crate::dap::safe_text(status));
-        self.rows.push("Стек вызовов".into());
-        self.frames = 0;
-        if let Some(session) = session {
-            self.frames = session.frames.len();
-            for (index, frame) in session.frames.iter().enumerate() {
+        self.set_header(self.status_id, if status.is_empty() { "Shift+F5 — начать отладку" } else { status });
+        let stopped = session.filter(|s| s.state == crate::dap::State::Stopped);
+        let frames = stopped.map_or(&[][..], |s| s.frames.as_slice());
+        self.frames = frames.len();
+        let selection = stopped.map_or(0, |s| s.selected);
+        let selected = frames.get(selection).map(|frame| frame.id);
+        let frame_changed = self.selected != selected;
+        self.selected = selected;
+
+        let mut stack: Vec<_> = frames
+            .iter()
+            .enumerate()
+            .map(|(index, frame)| {
                 let name = crate::dap::safe_text(&frame.name);
-                let current = if index == session.selected { ">" } else { " " };
+                let current = if index == selection { ">" } else { " " };
                 let location = frame
                     .location
                     .as_ref()
-                    .map(|(file, line, _)| format!(" · {}:{line}", file.file_name().unwrap_or(file.as_os_str()).to_string_lossy()))
+                    .map(|(file, line, _)| {
+                        let name = file.file_name().unwrap_or(file.as_os_str()).to_string_lossy();
+                        format!(" · {}:{line}", crate::dap::safe_text(&name))
+                    })
                     .unwrap_or_default();
-                self.rows.push(format!("{current} {name}{location}"));
-            }
-            self.rows.push("Локальные переменные".into());
+                format!("{current} {name}{location}")
+            })
+            .collect();
+        if stack.is_empty() {
+            stack.push(if stopped.is_some() { "Ожидание стека…" } else { "Стек доступен после остановки." }.into());
+        }
+
+        let mut locals = Vec::new();
+        if let Some(session) = stopped {
             for (scope, vars) in &session.locals {
-                self.rows.push(format!("  {}", crate::dap::safe_text(scope)));
-                self.rows.extend(vars.iter().map(|var| format!("    {var}")));
+                locals.push(format!("  {}", crate::dap::safe_text(scope)));
+                locals.extend(vars.iter().map(|var| format!("    {var}")));
             }
         }
+        if locals.is_empty() {
+            locals.push(
+                if stopped.is_some() {
+                    "Нет доступных локальных переменных."
+                } else {
+                    "Переменные доступны после остановки."
+                }
+                .into(),
+            );
+        }
+
         if let Some(list) = self.win.group.find_mut::<ListBox>(self.list_id) {
-            let focus = if self.frames > 0 { session.map_or(2, |s| s.selected + 2) } else { 0 };
-            list.set_items(self.rows.clone());
-            list.focus_item(focus);
+            if list.items != stack {
+                let top = list.top_item;
+                list.set_items(stack);
+                list.top_item = top;
+                list.focus_item(selection);
+            }
+        }
+        if let Some(list) = self.win.group.find_mut::<ListBox>(self.locals_id) {
+            if list.items != locals || frame_changed {
+                let (focus, top) = if frame_changed { (0, 0) } else { (list.focused, list.top_item) };
+                list.set_items(locals);
+                list.top_item = top;
+                list.focus_item(focus);
+            }
         }
     }
 
     pub(crate) fn selected_frame(&self) -> Option<usize> {
-        self.win.group.find::<ListBox>(self.list_id)?.focused.checked_sub(2).filter(|i| *i < self.frames)
+        if self.show_locals {
+            return None;
+        }
+        let index = self.win.group.find::<ListBox>(self.list_id)?.focused;
+        (index < self.frames).then_some(index)
     }
 }
 
@@ -896,7 +980,14 @@ impl View for DebugWindow {
     tool_window_view!();
 
     fn handle_event(&mut self, ev: &mut Event, ctx: &mut Ctx) {
-        enter_to_command(&self.win, self.list_id, ev, ctx, CM_DEBUG_FRAME);
+        if self.vs().is_focused() && matches!(ev, Event::KeyDown(k) if k.key == Key::Tab && matches!(k.mods, Mods::NONE | Mods::SHIFT)) {
+            self.show_pane(!self.show_locals);
+            ev.clear();
+            return;
+        }
+        if !self.show_locals {
+            enter_to_command(&self.win, self.list_id, ev, ctx, CM_DEBUG_FRAME);
+        }
         self.win.handle_window_event(ev, ctx);
     }
 }

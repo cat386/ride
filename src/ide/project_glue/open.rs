@@ -63,6 +63,7 @@ impl Ide {
                 self.dismiss_start(app);
                 let f = p.dir.display().to_string();
                 let files: Vec<PathBuf> = p.open_files.iter().map(|r| p.dir.join(r)).collect();
+                let cursor = p.cursor.clone();
                 let name = p.name.clone();
                 self.git.reset_panel(app);
                 self.project = Some(p);
@@ -78,6 +79,12 @@ impl Ide {
                 for path in files {
                     if path.exists() {
                         self.open_file(app, &path, None);
+                    }
+                }
+                if let Some((file, line, col)) = cursor {
+                    let path = self.project.as_ref().map(|p| p.dir.join(&file)).unwrap_or_default();
+                    if path.is_file() {
+                        self.open_file(app, &path, Some((line, col)));
                     }
                 }
                 if Self::is_compact(app) && Self::windows::<CodeWindow>(app).is_empty() {

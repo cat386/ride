@@ -213,3 +213,24 @@ fn breakpoints_are_saved_with_the_project() {
     assert_eq!(back.breakpoints, p.breakpoints);
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn cursor_is_saved_with_the_project_and_invalid_values_are_ignored() {
+    let base = std::env::temp_dir().join(format!("ride_cursor_model_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let mut p = Project::create(&base, "cursor").unwrap();
+    p.open_files = vec!["src/main.rs".into()];
+    p.cursor = Some(("src/main.rs".into(), 4, 7));
+    p.save().unwrap();
+
+    let back = Project::load(&p.file()).unwrap();
+    assert_eq!(back.cursor, Some(("src/main.rs".into(), 4, 7)));
+
+    std::fs::write(p.file(), "format: ride-project\nversion: 1\nname: cursor\nopen_files: []\ncursor:\n  file: ''\n  line: 0\n  column: 0\n")
+        .unwrap();
+    let back = Project::load(&p.file()).unwrap();
+    assert_eq!(back.cursor, None);
+
+    let _ = std::fs::remove_dir_all(&base);
+}

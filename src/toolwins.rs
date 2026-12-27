@@ -11,6 +11,7 @@ use tvision::*;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
 use crate::cmds::*;
+use crate::file_selector::{OpenFilesSelector, SelectorFile};
 use crate::model::{cargo_layout, Project};
 
 /// Палитра окон-инструментов.
@@ -22,6 +23,7 @@ pub fn tool_palette() -> &'static [u8] {
 struct MenuValues {
     keyboard: RefCell<crate::keyboard_layout::KeyboardLayout>,
     memory: std::cell::Cell<Option<u64>>,
+    files: RefCell<(Vec<SelectorFile>, Option<ViewId>)>,
 }
 
 enum IndicatorKind {
@@ -74,13 +76,16 @@ pub(crate) struct MenuClock {
     values: Rc<MenuValues>,
     system: System,
     memory_timer: TimerId,
-    visible: Option<usize>,
+    visible: Option<(usize, bool)>,
+    selector: Option<ViewId>,
+    selector_bounds: Option<Rect>,
 }
 
 impl MenuClock {
     const MEMORY_WIDTH: i32 = 12;
     const CLOCK_WIDTH: i32 = 9;
     const LAYOUT_WIDTH: i32 = 5;
+    const FILES_WIDTH: i32 = OpenFilesSelector::WIDTH;
 
     pub(crate) fn install(app: &mut Program) {
         if app.menu_bar_id.is_none() {
@@ -88,9 +93,12 @@ impl MenuClock {
         }
         let vs = ViewState::new(Rect::default());
         let memory_timer = app.ctx.start_repeating_timer(vs.id, std::time::Duration::from_secs(1));
-        let values =
-            Rc::new(MenuValues { keyboard: RefCell::new(crate::keyboard_layout::KeyboardLayout::new()), memory: std::cell::Cell::new(None) });
-        let mut clock = Self { vs, values, system: System::new(), memory_timer, visible: None };
+        let values = Rc::new(MenuValues {
+            keyboard: RefCell::new(crate::keyboard_layout::KeyboardLayout::new()),
+            memory: std::cell::Cell::new(None),
+            files: RefCell::new((Vec::new(), None)),
+        });
+        let mut clock = Self { vs, values, system: System::new(), memory_timer, visible: None, selector: None, selector_bounds: None };
         clock.refresh_memory();
         app.group.add(clock);
         Self::sync(app);
@@ -100,20 +108,37 @@ impl MenuClock {
         let Some(bar_id) = app.menu_bar_id else { return };
         let Some(bar) = app.find::<MenuBar>(bar_id) else { return };
         let reserved = bar.menu.bar_positions().last().map_or(0, |&(x, width)| x + width);
-        let available = bar.vs.size.x - reserved;
+        let bar_width = bar.vs.size.x;
+        let available = bar_width - reserved;
+        let Some(clock) = app.group.children.iter_mut().find_map(|view| view.as_any_mut().downcast_mut::<Self>()) else { return };
+        let has_files = !clock.values.files.borrow().0.is_empty();
+        let selector_visible = has_files && available >= Self::FILES_WIDTH;
+        let available = available - if selector_visible { Self::FILES_WIDTH } else { 0 };
         let clock_layout = Self::CLOCK_WIDTH + Self::LAYOUT_WIDTH;
         let visible = usize::from(available >= Self::CLOCK_WIDTH)
             + usize::from(available >= clock_layout)
             + usize::from(available >= clock_layout + Self::MEMORY_WIDTH);
-        let Some(clock) = app.group.children.iter_mut().find_map(|view| view.as_any_mut().downcast_mut::<Self>()) else { return };
-        if clock.visible == Some(visible) {
+        let indicators_width = (if visible >= 3 { Self::MEMORY_WIDTH } else { 0 })
+            + (if visible >= 2 { Self::LAYOUT_WIDTH } else { 0 })
+            + (if visible >= 1 { Self::CLOCK_WIDTH } else { 0 });
+        let selector_x = bar_width - indicators_width - if selector_visible { Self::FILES_WIDTH } else { 0 };
+        clock.selector_bounds = selector_visible.then(|| Rect::new(selector_x, 0, selector_x + Self::FILES_WIDTH, 1));
+        clock.vs.set_bounds(clock.selector_bounds.unwrap_or_default());
+        if clock.visible == Some((visible, selector_visible)) {
             return;
         }
-        clock.visible = Some(visible);
+        clock.visible = Some((visible, selector_visible));
 
-        // BarWidgets скрывает хвост. Передаём только помещающиеся элементы
-        // в порядке отображения, чтобы первым исчезал индикатор памяти.
+        // Штатные пункты меню первичны; при нехватке места индикаторы
+        // скрываются раньше selector, который идёт первым в контейнере.
         let mut widgets = tvision::widgets::BarWidgets::new(tvision::widgets::BarAlignment::Right);
+        clock.selector = None;
+        if selector_visible {
+            let (files, active) = &*clock.values.files.borrow();
+            let mut selector = OpenFilesSelector::new(Rect::default());
+            selector.set_files(files.clone(), *active);
+            clock.selector = Some(widgets.add(selector, Self::FILES_WIDTH));
+        }
         for (need, kind, width) in [
             (3, IndicatorKind::Memory, Self::MEMORY_WIDTH),
             (2, IndicatorKind::Layout, Self::LAYOUT_WIDTH),
@@ -125,9 +150,25 @@ impl MenuClock {
         }
         if let Some(bar) = app.find_mut::<MenuBar>(bar_id) {
             bar.set_widgets(widgets);
-            bar.vs.options &= !of::SELECTABLE;
         }
         app.request_redraw();
+    }
+
+    pub(crate) fn set_open_files(app: &mut Program, files: Vec<SelectorFile>, active: Option<ViewId>) {
+        let Some(clock) = app.group.children.iter_mut().find_map(|view| view.as_any_mut().downcast_mut::<Self>()) else { return };
+        clock.values.files.replace((files.clone(), active));
+        Self::sync(app);
+
+        let selector = app.group.children.iter().find_map(|view| view.as_any().downcast_ref::<Self>().and_then(|clock| clock.selector));
+        if let Some(selector) = selector {
+            if let Some(bar) = app.menu_bar_mut() {
+                if let Some(group) = bar.as_group_mut() {
+                    if let Some(widget) = group.find_mut::<OpenFilesSelector>(selector) {
+                        widget.set_files(files, active);
+                    }
+                }
+            }
+        }
     }
 
     fn refresh_memory(&mut self) {
@@ -141,6 +182,16 @@ impl View for MenuClock {
     tvision::impl_view_basics!();
 
     fn handle_event(&mut self, ev: &mut Event, ctx: &mut Ctx) {
+        if let Event::MouseDown(mouse) = ev {
+            if self.selector_bounds.is_some_and(|bounds| bounds.contains(mouse.pos)) {
+                if let Some(selector) = self.selector {
+                    let (files, active) = &*self.values.files.borrow();
+                    OpenFilesSelector::open_popup(ctx, selector, files.clone(), *active);
+                    ev.clear();
+                    return;
+                }
+            }
+        }
         if matches!(ev, Event::Broadcast(m) if m.command == cm::TIMER && m.info == Info::Int(self.memory_timer.0 as i64)) {
             self.refresh_memory();
             ctx.with_program(Self::sync);

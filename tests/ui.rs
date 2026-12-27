@@ -163,6 +163,36 @@ fn startup_shows_tools_and_project() {
     assert!(s.contains("Открыт проект demo"), "{}", s);
     assert!(s.contains("Проект") && s.contains("Сборка") && !s.lines().next().unwrap().contains("Форма"), "строка меню");
 }
+
+#[test]
+fn menu_file_selector_focuses_the_selected_editor() {
+    let backend = HeadlessBackend::new(180, 40);
+    let mut t = T::with_backend("menu_file_selector", Box::new(backend));
+    let one = t.dir.join("src").join("one.rs");
+    let two = t.dir.join("src").join("two.rs");
+    std::fs::write(&one, "fn one() {}\n").unwrap();
+    std::fs::write(&two, "fn two() {}\n").unwrap();
+    let one_id = t.ide.open_file(&mut t.app, &one, None).unwrap();
+    let two_id = t.ide.open_file(&mut t.app, &two, None).unwrap();
+    t.pump();
+
+    let first_line = t.screen().lines().next().unwrap().to_string();
+    let name_at = first_line.find("two.rs").expect("active file appears in menu selector");
+    let x = tvision::text::str_width(&first_line[..name_at]) as i32;
+    t.app.put_event(Event::MouseDown(MouseEvent {
+        pos: Point::new(x, 0),
+        buttons: tvision::event::MB_LEFT,
+        double: false,
+        mods: Mods::NONE,
+        wheel: 0,
+    }));
+    t.app.put_event(Event::KeyDown(kb::key(Key::End)));
+    t.app.put_event(Event::KeyDown(kb::ENTER));
+    t.pump();
+    assert_eq!(Ide::current_window(&t.app), Some(one_id), "{}", t.screen());
+    assert_ne!(Ide::current_window(&t.app), Some(two_id));
+}
+
 #[test]
 fn delete_in_code_and_alt_f3_close_keep_their_native_meaning() {
     let mut t = T::new("editor_shortcuts");

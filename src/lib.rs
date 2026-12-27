@@ -21,6 +21,7 @@ pub mod codeedit;
 mod dap;
 pub mod debug;
 pub mod dialogs;
+mod file_selector;
 mod fileio;
 pub mod git;
 mod git_ui;

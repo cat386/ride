@@ -247,6 +247,8 @@ impl TestRun {
 
     fn failed_commands(&self) -> VecDeque<Retry> {
         let mut commands = VecDeque::new();
+        // Повтор запускается для точного полного имени теста: регрессия должна
+        // проверяться изолированно и не запускать соседние тесты того же suite.
         for (suite, tests) in self.suites.iter().filter(|(suite, _)| suite.kind != "doc") {
             for (name, case) in tests {
                 if case.status != Status::Failed {

@@ -142,6 +142,8 @@ impl Session {
 
     pub fn poll(&mut self, points: &[(PathBuf, usize)]) -> Result<Update> {
         let mut update = Update::default();
+        // Ограничиваем обработку сообщений одним циклом простоя: адаптер может
+        // непрерывно присылать stdout, а интерфейс должен оставаться отзывчивым.
         let limit = Instant::now() + Duration::from_millis(3);
         for _ in 0..128 {
             match self.transport.next() {
@@ -195,6 +197,8 @@ impl Session {
             lines.sort_unstable();
             lines.dedup();
         }
+        // Пачка ограничена, чтобы остановка или пауза адаптера не превращались
+        // в очередь из сотен запросов setBreakpoints за один цикл интерфейса.
         let paths: Vec<_> = desired.keys().chain(self.breakpoints.keys().filter(|p| !desired.contains_key(*p))).cloned().collect();
         let mut sent = 0;
         for file in paths {
@@ -275,6 +279,8 @@ impl Session {
     }
 
     fn current(&self, request: Request) -> bool {
+        // Эпохи отсеивают ответы на stack/locals и threads после того, как
+        // отладчик остановился заново: иначе старое состояние могло бы перезаписать новую остановку.
         if self.state == State::Closing {
             return matches!(request, Request::Disconnect);
         }

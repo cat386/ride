@@ -58,6 +58,8 @@ fn path(s: &str) -> PathBuf {
 
 impl Workspace {
     pub fn load(dir: &Path, cargo: &str) -> Result<Self, String> {
+        // Исключаем зависимости флагом --no-deps: редактору нужны только цели
+        // workspace, а граф зависимостей мог бы заметно увеличить и замедлить запрос.
         let output =
             Command::new(cargo).current_dir(dir).args(["metadata", "--format-version", "1", "--no-deps"]).output().map_err(|e| e.to_string())?;
         if !output.status.success() {

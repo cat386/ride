@@ -52,6 +52,8 @@ fn note_alloc(n: u64) {
     PEAK.fetch_max(live, Relaxed);
 }
 
+// Изменяемая счётчиком статистика не синхронизирует аллокатор: для benchmark
+// достаточно приблизительного пикового значения, а точность не должна добавлять блокировки.
 #[global_allocator]
 static GLOBAL: Counting = Counting;
 

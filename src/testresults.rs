@@ -1,6 +1,6 @@
 //! Результаты стандартного тестового раннера Cargo.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -23,6 +23,13 @@ enum Status {
 }
 
 type Location = (String, usize, usize);
+
+#[derive(Default)]
+pub(crate) struct Report {
+    pub rows: Vec<(String, Option<Location>)>,
+    pub groups: Vec<crate::toolwins::result_groups::Group>,
+    pub failures: BTreeSet<usize>,
+}
 
 #[derive(Clone)]
 struct Case {
@@ -171,7 +178,7 @@ impl TestRun {
         }
     }
 
-    pub fn rows(&self) -> Vec<(String, Option<Location>)> {
+    pub fn report(&self) -> Report {
         let summary = if self.stopped {
             "Прогон остановлен"
         } else if !self.finished {
@@ -185,16 +192,28 @@ impl TestRun {
         } else {
             "Прогон завершён"
         };
-        let mut rows = vec![(summary.into(), None)];
+        use crate::toolwins::result_groups::Group;
+        let mut report = Report::default();
+        let total: usize = self.suites.values().map(BTreeMap::len).sum();
+        let failed = self.suites.values().flatten().filter(|(_, case)| case.status == Status::Failed).count();
+        let ignored = self.suites.values().flatten().filter(|(_, case)| case.status == Status::Ignored).count();
+        let summary =
+            if total > 0 { format!("{summary} · всего {total}, упало {failed}, пропущено {ignored}") } else { summary.into() };
+        let rows = &mut report.rows;
+        rows.push((summary, None));
         if self.suites.iter().any(|(suite, tests)| suite.kind == "doc" && tests.values().any(|case| case.status == Status::Failed)) {
             rows.push(("Упавшие доктесты можно повторить через cargo test --doc.".into(), None));
         }
-        let mut package = "";
+        let mut package: Option<(&str, usize)> = None;
         for (suite, tests) in &self.suites {
-            if package != suite.package {
-                package = &suite.package;
-                rows.push((package.into(), None));
+            if package.is_none_or(|(name, _)| name != suite.package) {
+                package = Some((&suite.package, report.groups.len()));
+                report.groups.push(Group { row: rows.len(), end: 0, total: 0, failed: Some(0) });
+                rows.push((suite.package.clone(), None));
             }
+            let failed = tests.values().filter(|case| case.status == Status::Failed).count();
+            let target = report.groups.len();
+            report.groups.push(Group { row: rows.len(), end: 0, total: tests.len(), failed: Some(failed) });
             rows.push((format!("  {} · {}", suite.kind, suite.target), None));
             for (name, case) in tests {
                 let status = match case.status {
@@ -213,10 +232,20 @@ impl TestRun {
                     let path = if root_path.is_file() { root_path } else { suite.dir.join(file) };
                     path.is_file().then(|| (path.to_string_lossy().into_owned(), row, 1))
                 });
+                if case.status == Status::Failed {
+                    report.failures.insert(rows.len());
+                }
                 rows.push((format!("    [{status}] {name}"), location));
             }
+            report.groups[target].end = rows.len();
+            if let Some((_, index)) = package {
+                let group = &mut report.groups[index];
+                group.end = rows.len();
+                group.total += tests.len();
+                *group.failed.as_mut().unwrap() += failed;
+            }
         }
-        rows
+        report
     }
 
     pub fn can_retry(&self) -> bool {

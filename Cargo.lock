@@ -130,7 +130,7 @@ dependencies = [
 
 [[package]]
 name = "ride"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "embed-resource",
  "emojis-rs",

@@ -25,7 +25,8 @@ impl Ide {
         }
         set(app, CM_DEBUG_WINDOW, has_p);
         set(app, CM_DEBUG_PAUSE, self.debug_session.as_ref().is_some_and(|session| session.can_pause()));
-        set(app, CM_DEBUG_STOP, self.debug_session.as_ref().is_some_and(|session| session.state != crate::dap::State::Closing));
+        let stoppable = self.debug_session.as_ref().is_some_and(|session| session.state != crate::dap::State::Closing);
+        set(app, CM_DEBUG_STOP, stoppable);
         set(app, CM_TEST_RESULTS, has_p);
         set(app, CM_SHOW_SEARCH_RESULTS, has_p);
         set(app, CM_FOCUS_EDITOR, app.desktop().group.children.iter().any(|view| view.as_any().is::<CodeWindow>()));
@@ -49,5 +50,10 @@ impl Ide {
         let locs = self.messages.and_then(|id| app.find::<MessagesWindow>(id)).map(|m| m.entries.iter().any(|e| e.loc.is_some())).unwrap_or(false);
         set(app, CM_NEXT_ERR, locs);
         set(app, CM_PREV_ERR, locs);
+        let search_source =
+            self.search_results.and_then(|id| app.find::<crate::toolwins::SearchResultsWindow>(id)).is_some_and(|window| window.can_open_source());
+        let test_source =
+            self.test_results.and_then(|id| app.find::<crate::toolwins::TestResultsWindow>(id)).is_some_and(|window| window.can_open_source());
+        crate::ide::menu::sync_status_hints(app, stopped, stoppable, search_source, test_source);
     }
 }

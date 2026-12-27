@@ -110,7 +110,7 @@ pub fn menu_bar() -> Menu {
                 .command(CM_DEBUG_STEP_IN)
                 .command(CM_DEBUG_STEP_OUT)
                 .item("Приос~т~ановить", CM_DEBUG_PAUSE)
-                .item("Завершить ~с~ессию", CM_DEBUG_STOP),
+                .command(CM_DEBUG_STOP),
         )
         .submenu(
             "~О~кно",
@@ -145,6 +145,15 @@ fn hint_item(text: &str) -> StatusItem {
 
 /// Строка состояния: свои подсказки у редактора кода и окон-инструментов.
 pub fn status_line() -> Vec<StatusDef> {
+    status_line_for(false, false)
+}
+
+fn short_status(command: u16, label: &str) -> StatusItem {
+    let spec = crate::ui_commands::spec(command);
+    StatusItem::new(&format!("~{}~ {label}", spec.shortcut), spec.key, command)
+}
+
+fn status_line_for(stepping: bool, stoppable: bool) -> Vec<StatusDef> {
     let hidden = || {
         vec![
             StatusItem::new("", kb::F10, cm::MENU),
@@ -164,9 +173,44 @@ pub fn status_line() -> Vec<StatusDef> {
     let back = || crate::ui_commands::status(CM_FOCUS_EDITOR);
     let tool = |ctx: u16, actions: &[&str]| {
         let mut items: Vec<_> = actions.iter().map(|text| hint_item(text)).collect();
-        items.push(back());
+        items.insert(1, back());
         StatusDef::range(ctx, ctx, with(items))
     };
+    let mut editor = vec![
+        crate::ui_commands::status(cm::SAVE),
+        crate::ui_commands::status(CM_BUILD),
+        crate::ui_commands::status(CM_GOTO_DEF),
+        StatusItem::new("", crate::ui_commands::spec(CM_FIND_REFS).key, CM_FIND_REFS),
+        StatusItem::new("", k(Key::Left, Mods::ALT), CM_NAV_BACK),
+        StatusItem::new("", kb::ctrl_f(9), CM_RUN),
+        StatusItem::new("", kb::alt('G'), CM_GOTO),
+        StatusItem::new("~F8~ Ошибка", kb::f(8), CM_NEXT_ERR),
+    ];
+    let mut debugger = vec![hint_item("~Enter~ К кадру"), back()];
+    if stoppable {
+        let stop = short_status(CM_DEBUG_STOP, "Стоп");
+        let actions = if stepping {
+            for item in &mut editor {
+                item.text.clear();
+            }
+            vec![
+                short_status(CM_DEBUG_NEXT, "Через"),
+                short_status(CM_DEBUG_STEP_IN, "Внутрь"),
+                short_status(CM_DEBUG_STEP_OUT, "Наружу"),
+                short_status(CM_DEBUG_CONTINUE, "Продолжить"),
+                stop,
+            ]
+        } else {
+            vec![stop]
+        };
+        editor.splice(..0, actions.iter().cloned());
+        debugger = actions;
+        let mut back = back();
+        if stepping {
+            back.text.clear();
+        }
+        debugger.push(back);
+    }
     vec![
         StatusDef::range(
             HC_PROJECT,
@@ -175,24 +219,11 @@ pub fn status_line() -> Vec<StatusDef> {
         ),
         tool(HC_MESSAGES, &["~Enter~ К месту ошибки"]),
         tool(HC_PROBLEMS, &["~Enter~ К месту ошибки", "~Tab~ Фильтр"]),
-        tool(HC_SEARCH_RESULTS, &["~Enter~ К совпадению"]),
-        tool(HC_TEST_RESULTS, &["~Enter~ К падению", "~Tab~ Кнопка повтора"]),
-        tool(HC_DEBUG_WINDOW, &["~Enter~ К кадру"]),
+        tool(HC_SEARCH_RESULTS, &["", "~Пробел~ Группа"]),
+        tool(HC_TEST_RESULTS, &["", "~Пробел~ Группа", "~Tab~ Фильтр"]),
+        StatusDef::range(HC_DEBUG_WINDOW, HC_DEBUG_WINDOW, with(debugger)),
         StatusDef::range(HC_QUICK_SEARCH, HC_QUICK_SEARCH, Vec::new()),
-        StatusDef::range(
-            HC_EDITOR,
-            HC_EDITOR,
-            with(vec![
-                crate::ui_commands::status(cm::SAVE),
-                crate::ui_commands::status(CM_BUILD),
-                crate::ui_commands::status(CM_GOTO_DEF),
-                StatusItem::new("", crate::ui_commands::spec(CM_FIND_REFS).key, CM_FIND_REFS),
-                StatusItem::new("", k(Key::Left, Mods::ALT), CM_NAV_BACK),
-                StatusItem::new("", kb::ctrl_f(9), CM_RUN),
-                StatusItem::new("", kb::alt('G'), CM_GOTO),
-                StatusItem::new("~F8~ Ошибка", kb::f(8), CM_NEXT_ERR),
-            ]),
-        ),
+        StatusDef::range(HC_EDITOR, HC_EDITOR, with(editor)),
         StatusDef::range(
             HC_DIALOG,
             HC_PAGED_DIALOG,
@@ -211,4 +242,54 @@ pub fn status_line() -> Vec<StatusDef> {
             StatusItem::new("~Alt+X~ Выход", kb::ALT_X, cm::QUIT),
         ])),
     ]
+}
+
+pub(super) fn sync_status_hints(app: &mut Program, stepping: bool, stoppable: bool, search_source: bool, test_source: bool) {
+    let Some(status) = app.status_line_mut() else { return };
+    let editor = status.defs.iter().find(|def| def.min == HC_EDITOR);
+    let has = |command| editor.is_some_and(|def| def.items.iter().any(|item| item.command == command));
+    let state_changed = has(CM_DEBUG_NEXT) != stepping || has(CM_DEBUG_STOP) != stoppable;
+    if state_changed {
+        status.defs = status_line_for(stepping, stoppable);
+    }
+    let mut changed = state_changed;
+    for (ctx, available) in [(HC_SEARCH_RESULTS, search_source), (HC_TEST_RESULTS, test_source)] {
+        let text = if available { "~Enter~ К исходнику" } else { "" };
+        if let Some(item) = status.defs.iter_mut().find(|def| def.min == ctx).and_then(|def| def.items.first_mut()) {
+            if item.text != text {
+                item.text = text.into();
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        app.request_redraw();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tvision::platform::HeadlessBackend;
+
+    #[test]
+    fn debug_status_shows_available_actions_without_clipping_at_80x24() {
+        let mut app = Program::new(Box::new(HeadlessBackend::new(80, 24)), Some(menu_bar()), Some(status_line()));
+        let extent = app.desktop().group.vs.extent();
+        crate::dialogs::insert(&mut app, crate::toolwins::DebugWindow::new(extent));
+        let status_text = |app: &mut Program| {
+            app.redraw();
+            app.screen_text().lines().last().unwrap().to_string()
+        };
+        sync_status_hints(&mut app, false, false, false, false);
+        assert!(status_text(&mut app).contains("Ctrl+Alt+0 К редактору"));
+        sync_status_hints(&mut app, true, true, false, false);
+        let stopped = status_text(&mut app);
+        assert!(stopped.contains("Ctrl+F11 Продолжить") && stopped.contains("Ctrl+F7 Стоп"), "{stopped}");
+        sync_status_hints(&mut app, false, true, false, false);
+        let running = status_text(&mut app);
+        assert!(running.contains("Ctrl+F7 Стоп") && !running.contains("Alt+F11 Через"), "{running}");
+        sync_status_hints(&mut app, false, false, false, false);
+        assert!(!status_text(&mut app).contains("Ctrl+F7 Стоп"));
+    }
 }

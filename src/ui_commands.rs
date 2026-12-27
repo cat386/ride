@@ -58,6 +58,7 @@ pub fn commands() -> Vec<CommandSpec> {
     add(CM_DEBUG_NEXT, "Шаг ~ч~ерез", kb::alt_f(11), "Alt+F11", "");
     add(CM_DEBUG_STEP_IN, "Шаг ~в~нутрь", kb::f(11), "F11", "");
     add(CM_DEBUG_STEP_OUT, "Шаг ~н~аружу", kb::shift_f(11), "Shift+F11", "");
+    add(CM_DEBUG_STOP, "Завершить ~с~ессию", kb::ctrl_f(7), "Ctrl+F7", "");
     add(CM_BREAKPOINT, "Точка ост~а~нова", ctrl('B'), "Ctrl+B", "");
     add(CM_TEST_HERE, "Тест под ~к~урсором", kb::f(7), "F7", "");
     add(CM_TEST_AGAIN, "Повторить т~е~сты", kb::shift_f(7), "Shift+F7", "");

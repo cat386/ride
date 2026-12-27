@@ -4,7 +4,10 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use emojis_rs::{EMOJI_ERROR, EMOJI_FILE, EMOJI_FOLDER, EMOJI_INFO, EMOJI_RUST, EMOJI_WARNING};
+use emojis_rs::{
+    EMOJI_ERROR, EMOJI_FILE, EMOJI_FOLDER, EMOJI_INFO, EMOJI_RUST,
+    EMOJI_WARNING,
+};
 use tvision::event::{MB_LEFT, MB_RIGHT};
 use tvision::*;
 
@@ -50,15 +53,23 @@ impl View for MenuIndicator {
             IndicatorKind::Memory => self.values.memory.get().map(|bytes| {
                 let mib = bytes as f64 / 1_048_576.0;
                 if mib >= 1024.0 {
-                    format!("{:.2} GiB", mib / 1024.0)
+                    format!("{:.2} GiB   ", mib / 1024.0)
                 } else {
-                    format!("{mib:.2} MiB")
+                    format!("{mib:.2} MiB   ")
                 }
             }),
-            IndicatorKind::Layout => self.values.keyboard.borrow_mut().label().map(|label| format!("{label:>3}  ")),
+            IndicatorKind::Layout => self
+                .values
+                .keyboard
+                .borrow_mut()
+                .label()
+                .map(|label| format!("{label:>3}  ")),
             IndicatorKind::Clock => {
                 let now = platform::time::now();
-                Some(format!("{:02}:{:02}:{:02} ", now.hour, now.minute, now.second))
+                Some(format!(
+                    "{:02}:{:02}:{:02} ",
+                    now.hour, now.minute, now.second
+                ))
             }
         };
         if let Some(text) = text {
@@ -92,13 +103,25 @@ impl MenuClock {
             return;
         }
         let vs = ViewState::new(Rect::default());
-        let memory_timer = app.ctx.start_repeating_timer(vs.id, std::time::Duration::from_secs(1));
+        let memory_timer = app
+            .ctx
+            .start_repeating_timer(vs.id, std::time::Duration::from_secs(1));
         let values = Rc::new(MenuValues {
-            keyboard: RefCell::new(crate::keyboard_layout::KeyboardLayout::new()),
+            keyboard: RefCell::new(
+                crate::keyboard_layout::KeyboardLayout::new(),
+            ),
             memory: std::cell::Cell::new(None),
             files: RefCell::new((Vec::new(), None)),
         });
-        let mut clock = Self { vs, values, system: System::new(), memory_timer, visible: None, selector: None, selector_bounds: None };
+        let mut clock = Self {
+            vs,
+            values,
+            system: System::new(),
+            memory_timer,
+            visible: None,
+            selector: None,
+            selector_bounds: None,
+        };
         clock.refresh_memory();
         app.group.add(clock);
         Self::sync(app);
@@ -107,22 +130,36 @@ impl MenuClock {
     pub(crate) fn sync(app: &mut Program) {
         let Some(bar_id) = app.menu_bar_id else { return };
         let Some(bar) = app.find::<MenuBar>(bar_id) else { return };
-        let reserved = bar.menu.bar_positions().last().map_or(0, |&(x, width)| x + width);
+        let reserved =
+            bar.menu.bar_positions().last().map_or(0, |&(x, width)| x + width);
         let bar_width = bar.vs.size.x;
         let available = bar_width - reserved;
-        let Some(clock) = app.group.children.iter_mut().find_map(|view| view.as_any_mut().downcast_mut::<Self>()) else { return };
+        let Some(clock) = app
+            .group
+            .children
+            .iter_mut()
+            .find_map(|view| view.as_any_mut().downcast_mut::<Self>())
+        else {
+            return;
+        };
         let has_files = !clock.values.files.borrow().0.is_empty();
         let selector_visible = has_files && available >= Self::FILES_WIDTH;
-        let available = available - if selector_visible { Self::FILES_WIDTH } else { 0 };
+        let available =
+            available - if selector_visible { Self::FILES_WIDTH } else { 0 };
         let clock_layout = Self::CLOCK_WIDTH + Self::LAYOUT_WIDTH;
         let visible = usize::from(available >= Self::CLOCK_WIDTH)
             + usize::from(available >= clock_layout)
             + usize::from(available >= clock_layout + Self::MEMORY_WIDTH);
-        let indicators_width = (if visible >= 3 { Self::MEMORY_WIDTH } else { 0 })
-            + (if visible >= 2 { Self::LAYOUT_WIDTH } else { 0 })
-            + (if visible >= 1 { Self::CLOCK_WIDTH } else { 0 });
-        let selector_x = bar_width - indicators_width - if selector_visible { Self::FILES_WIDTH } else { 0 };
-        clock.selector_bounds = selector_visible.then(|| Rect::new(selector_x, 0, selector_x + Self::FILES_WIDTH, 1));
+        let indicators_width =
+            (if visible >= 3 { Self::MEMORY_WIDTH } else { 0 })
+                + (if visible >= 2 { Self::LAYOUT_WIDTH } else { 0 })
+                + (if visible >= 1 { Self::CLOCK_WIDTH } else { 0 });
+        let selector_x = bar_width
+            - indicators_width
+            - if selector_visible { Self::FILES_WIDTH } else { 0 };
+        clock.selector_bounds = selector_visible.then(|| {
+            Rect::new(selector_x, 0, selector_x + Self::FILES_WIDTH, 1)
+        });
         clock.vs.set_bounds(clock.selector_bounds.unwrap_or_default());
         if clock.visible == Some((visible, selector_visible)) {
             return;
@@ -131,7 +168,9 @@ impl MenuClock {
 
         // Штатные пункты меню первичны; при нехватке места индикаторы
         // скрываются раньше selector, который идёт первым в контейнере.
-        let mut widgets = tvision::widgets::BarWidgets::new(tvision::widgets::BarAlignment::Right);
+        let mut widgets = tvision::widgets::BarWidgets::new(
+            tvision::widgets::BarAlignment::Right,
+        );
         clock.selector = None;
         if selector_visible {
             let (files, active) = &*clock.values.files.borrow();
@@ -145,7 +184,14 @@ impl MenuClock {
             (1, IndicatorKind::Clock, Self::CLOCK_WIDTH),
         ] {
             if visible >= need {
-                widgets.add(MenuIndicator { vs: ViewState::new(Rect::default()), kind, values: clock.values.clone() }, width);
+                widgets.add(
+                    MenuIndicator {
+                        vs: ViewState::new(Rect::default()),
+                        kind,
+                        values: clock.values.clone(),
+                    },
+                    width,
+                );
             }
         }
         if let Some(bar) = app.find_mut::<MenuBar>(bar_id) {
@@ -154,16 +200,33 @@ impl MenuClock {
         app.request_redraw();
     }
 
-    pub(crate) fn set_open_files(app: &mut Program, files: Vec<SelectorFile>, active: Option<ViewId>) {
-        let Some(clock) = app.group.children.iter_mut().find_map(|view| view.as_any_mut().downcast_mut::<Self>()) else { return };
+    pub(crate) fn set_open_files(
+        app: &mut Program,
+        files: Vec<SelectorFile>,
+        active: Option<ViewId>,
+    ) {
+        let Some(clock) = app
+            .group
+            .children
+            .iter_mut()
+            .find_map(|view| view.as_any_mut().downcast_mut::<Self>())
+        else {
+            return;
+        };
         clock.values.files.replace((files.clone(), active));
         Self::sync(app);
 
-        let selector = app.group.children.iter().find_map(|view| view.as_any().downcast_ref::<Self>().and_then(|clock| clock.selector));
+        let selector = app.group.children.iter().find_map(|view| {
+            view.as_any()
+                .downcast_ref::<Self>()
+                .and_then(|clock| clock.selector)
+        });
         if let Some(selector) = selector {
             if let Some(bar) = app.menu_bar_mut() {
                 if let Some(group) = bar.as_group_mut() {
-                    if let Some(widget) = group.find_mut::<OpenFilesSelector>(selector) {
+                    if let Some(widget) =
+                        group.find_mut::<OpenFilesSelector>(selector)
+                    {
                         widget.set_files(files, active);
                     }
                 }
@@ -173,7 +236,11 @@ impl MenuClock {
 
     fn refresh_memory(&mut self) {
         let pid = Pid::from_u32(std::process::id());
-        self.system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, ProcessRefreshKind::nothing().with_memory());
+        self.system.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&[pid]),
+            true,
+            ProcessRefreshKind::nothing().with_memory(),
+        );
         self.values.memory.set(self.system.process(pid).map(|p| p.memory()));
     }
 }
@@ -183,16 +250,25 @@ impl View for MenuClock {
 
     fn handle_event(&mut self, ev: &mut Event, ctx: &mut Ctx) {
         if let Event::MouseDown(mouse) = ev {
-            if self.selector_bounds.is_some_and(|bounds| bounds.contains(mouse.pos)) {
+            if self
+                .selector_bounds
+                .is_some_and(|bounds| bounds.contains(mouse.pos))
+            {
                 if let Some(selector) = self.selector {
                     let (files, active) = &*self.values.files.borrow();
-                    OpenFilesSelector::open_popup(ctx, selector, files.clone(), *active);
+                    OpenFilesSelector::open_popup(
+                        ctx,
+                        selector,
+                        files.clone(),
+                        *active,
+                    );
                     ev.clear();
                     return;
                 }
             }
         }
-        if matches!(ev, Event::Broadcast(m) if m.command == cm::TIMER && m.info == Info::Int(self.memory_timer.0 as i64)) {
+        if matches!(ev, Event::Broadcast(m) if m.command == cm::TIMER && m.info == Info::Int(self.memory_timer.0 as i64))
+        {
             self.refresh_memory();
             ctx.with_program(Self::sync);
         }
@@ -236,7 +312,9 @@ impl View for Relay {
 
     fn handle_event(&mut self, ev: &mut Event, ctx: &mut Ctx) {
         if let Event::Broadcast(m) = ev {
-            if m.command == cm::LIST_ITEM_SELECTED && m.info == Info::Id(self.watch) {
+            if m.command == cm::LIST_ITEM_SELECTED
+                && m.info == Info::Id(self.watch)
+            {
                 ctx.post_command(self.command, Info::Id(self.watch));
             }
         }
@@ -275,9 +353,18 @@ macro_rules! tool_window_view {
 }
 
 /// Если в окне `win` в фокусе представление `id` и нажат Enter — послать команду.
-pub fn enter_to_command(win: &Window, id: ViewId, ev: &mut Event, ctx: &mut Ctx, command: u16) {
+pub fn enter_to_command(
+    win: &Window,
+    id: ViewId,
+    ev: &mut Event,
+    ctx: &mut Ctx,
+    command: u16,
+) {
     if let Event::KeyDown(k) = ev {
-        if k.key == Key::Enter && k.mods == Mods::NONE && win.group.current_view().map(|v| v.vs().id) == Some(id) {
+        if k.key == Key::Enter
+            && k.mods == Mods::NONE
+            && win.group.current_view().map(|v| v.vs().id) == Some(id)
+        {
             ctx.post_command(command, Info::Id(id));
             ev.clear();
         }
@@ -304,7 +391,12 @@ impl ProjectWindow {
         win.palette = tool_palette();
         win.group.vs.help_ctx = HC_PROJECT;
         let vsb = win.standard_scroll_bar(true);
-        let mut tree = TreeView::new(win.interior(), vec![TreeNode::new("(нет проекта)")], Some(vsb), None);
+        let mut tree = TreeView::new(
+            win.interior(),
+            vec![TreeNode::new("(нет проекта)")],
+            Some(vsb),
+            None,
+        );
         tree.vs.grow_mode = gf::GROW_HI_X | gf::GROW_HI_Y;
         tree.vs.help_ctx = HC_PROJECT;
         let tree_id = win.add(tree);
@@ -317,7 +409,10 @@ impl ProjectWindow {
         let roots = match p {
             None => vec![TreeNode::new("(нет проекта)").data("")],
             Some(p) => {
-                let mut root = TreeNode::new(&p.name).icon('◘').expanded(true).data("project");
+                let mut root = TreeNode::new(&p.name)
+                    .icon('◘')
+                    .expanded(true)
+                    .data("project");
                 // Узлы пакета и участников workspace, затем файлы корня.
                 let layout = cargo_layout(&p.dir);
                 for n in crate_children(&p.dir) {
@@ -325,15 +420,22 @@ impl ProjectWindow {
                 }
                 for m in &layout.members {
                     // Имя пакета (путь к нему — в заголовке окна открытого файла).
-                    let mut node = TreeNode::new(&format!("{EMOJI_FOLDER} {}", m.name)).data(&format!("dir:{}", m.dir.display()));
+                    let mut node =
+                        TreeNode::new(&format!("{EMOJI_FOLDER} {}", m.name))
+                            .data(&format!("dir:{}", m.dir.display()));
                     for n in crate_children(&m.dir) {
                         node = node.child(n);
                     }
-                    node = node.child(file_leaf("Cargo.toml", &m.dir.join("Cargo.toml")));
+                    node = node.child(file_leaf(
+                        "Cargo.toml",
+                        &m.dir.join("Cargo.toml"),
+                    ));
                     root = root.child(node);
                 }
-                root.children.sort_by_key(|node| node.data.starts_with("file:"));
-                vec![root.child(file_leaf("Cargo.toml", &p.dir.join("Cargo.toml")))]
+                root.children
+                    .sort_by_key(|node| node.data.starts_with("file:"));
+                vec![root
+                    .child(file_leaf("Cargo.toml", &p.dir.join("Cargo.toml")))]
             }
         };
         if let Some(t) = self.win.group.find_mut::<TreeView>(self.tree_id) {
@@ -344,7 +446,8 @@ impl ProjectWindow {
                     open.push(Vec::from(path));
                 }
             });
-            let open_texts: Vec<Vec<String>> = open.iter().map(|p| t.path_texts(p)).collect();
+            let open_texts: Vec<Vec<String>> =
+                open.iter().map(|p| t.path_texts(p)).collect();
             let cur = t.cursor_path().map(|p| t.path_texts(&p));
             t.set_roots(roots);
             let mut expand: Vec<Vec<usize>> = Vec::new();
@@ -357,7 +460,9 @@ impl ProjectWindow {
             if let Some(cur) = cur {
                 let mut all: Vec<Vec<usize>> = Vec::new();
                 t.for_each(|path, _| all.push(path.to_vec()));
-                if let Some(p) = all.into_iter().find(|p| t.path_texts(p) == cur) {
+                if let Some(p) =
+                    all.into_iter().find(|p| t.path_texts(p) == cur)
+                {
                     t.select_path(&p);
                 }
             }
@@ -366,7 +471,11 @@ impl ProjectWindow {
 
     /// Данные узла под курсором.
     pub fn current_data(&self) -> Option<String> {
-        self.win.group.find::<TreeView>(self.tree_id).and_then(|t| t.current()).map(|n| n.data.clone())
+        self.win
+            .group
+            .find::<TreeView>(self.tree_id)
+            .and_then(|t| t.current())
+            .map(|n| n.data.clone())
     }
 
     /// Правый щелчок по дереву: выделить узел под мышью и показать меню у
@@ -374,9 +483,16 @@ impl ProjectWindow {
     fn right_click(&mut self, m: MouseEvent, ctx: &mut Ctx) -> bool {
         // `m.pos` — в координатах владельца окна; дереву нужны координаты окна.
         let in_window = m.pos - self.win.group.vs.origin;
-        let Some(tree) = self.win.group.find_mut::<TreeView>(self.tree_id) else { return false };
+        let Some(tree) = self.win.group.find_mut::<TreeView>(self.tree_id)
+        else {
+            return false;
+        };
         let local = tree.vs.make_local(in_window);
-        if local.x < 0 || local.y < 0 || local.x >= tree.vs.size.x || local.y >= tree.vs.size.y {
+        if local.x < 0
+            || local.y < 0
+            || local.x >= tree.vs.size.x
+            || local.y >= tree.vs.size.y
+        {
             return false;
         }
         // Пустое место бывает только под последней строкой, когда все строки
@@ -385,8 +501,15 @@ impl ProjectWindow {
         if (local.y as usize) < tree.row_count() {
             // Строку выбирает само дерево — обычным щелчком левой. Точка — у
             // правого края строки, чтобы не попасть в стрелку и не свернуть узел.
-            let pos = Point::new(tree.vs.origin.x + tree.vs.size.x - 1, in_window.y);
-            let left = MouseEvent { pos, buttons: MB_LEFT, double: false, mods: Mods::NONE, wheel: 0 };
+            let pos =
+                Point::new(tree.vs.origin.x + tree.vs.size.x - 1, in_window.y);
+            let left = MouseEvent {
+                pos,
+                buttons: MB_LEFT,
+                double: false,
+                mods: Mods::NONE,
+                wheel: 0,
+            };
             tree.handle_event(&mut Event::MouseDown(left), ctx);
         } else {
             tree.set_cursor_row(0);
@@ -427,8 +550,13 @@ pub fn set_tree_commands(ctx: &mut Ctx, data: &str) {
 /// Узел каталога с файлами `.rs` (рекурсивно, каталоги вперёд).
 /// Лист дерева — файл.
 fn file_leaf(name: &str, path: &Path) -> TreeNode {
-    let icon = if path.extension().is_some_and(|ext| ext == "rs") { EMOJI_RUST } else { EMOJI_FILE };
-    TreeNode::new(&format!("{icon} {name}")).data(&format!("file:{}", path.display()))
+    let icon = if path.extension().is_some_and(|ext| ext == "rs") {
+        EMOJI_RUST
+    } else {
+        EMOJI_FILE
+    };
+    TreeNode::new(&format!("{icon} {name}"))
+        .data(&format!("file:{}", path.display()))
 }
 
 /// Содержимое пакета Cargo в каталоге `dir`: свёрнутые каталоги и `build.rs`.
@@ -449,7 +577,8 @@ fn crate_children(dir: &Path) -> Vec<TreeNode> {
 /// Узел каталога в дереве проекта: подкаталоги, затем файлы `.rs`, каждый
 /// список — по алфавиту.
 fn dir_node(name: &str, dir: &Path) -> TreeNode {
-    let mut node = TreeNode::new(&format!("{EMOJI_FOLDER} {name}")).data(&format!("dir:{}", dir.display()));
+    let mut node = TreeNode::new(&format!("{EMOJI_FOLDER} {name}"))
+        .data(&format!("dir:{}", dir.display()));
     let mut dirs: Vec<PathBuf> = Vec::new();
     let mut files: Vec<PathBuf> = Vec::new();
     if let Ok(rd) = std::fs::read_dir(dir) {
@@ -465,11 +594,17 @@ fn dir_node(name: &str, dir: &Path) -> TreeNode {
     dirs.sort();
     files.sort();
     for d in dirs {
-        let n = d.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        let n = d
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
         node = node.child(dir_node(&n, &d));
     }
     for f in files {
-        let n = f.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        let n = f
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
         node = node.child(file_leaf(&n, &f));
     }
     node
@@ -483,9 +618,13 @@ impl View for ProjectWindow {
         // (приходит и командой «Удалить выделенное») — удалить. Правая
         // кнопка — меню с этими же командами и поиском по файлам.
         let op = match ev {
-            Event::KeyDown(k) if k.key == Key::Ins && k.mods == Mods::NONE => Some(CM_TREE_NEW),
+            Event::KeyDown(k) if k.key == Key::Ins && k.mods == Mods::NONE => {
+                Some(CM_TREE_NEW)
+            }
             Event::KeyDown(k) if *k == kb::ctrl('R') => Some(CM_TREE_RENAME),
-            Event::KeyDown(k) if k.key == Key::Del && k.mods == Mods::NONE => Some(CM_TREE_DELETE),
+            Event::KeyDown(k) if k.key == Key::Del && k.mods == Mods::NONE => {
+                Some(CM_TREE_DELETE)
+            }
             Event::Command(m) if m.command == cm::CLEAR => Some(CM_TREE_DELETE),
             _ => None,
         };
@@ -612,10 +751,17 @@ fn classify_cargo_line(t: &str) -> (MsgKind, Option<(String, usize, usize)>) {
         let tail = t[p + "panicked at ".len()..].trim_end_matches(':');
         let tail = tail.rsplit(", ").next().unwrap_or(tail);
         let mut it = tail.rsplitn(3, ':');
-        if let (Some(col), Some(line_no), Some(file)) = (it.next(), it.next(), it.next()) {
-            if let (Ok(line_no), Ok(col)) = (line_no.parse::<usize>(), col.parse::<usize>()) {
+        if let (Some(col), Some(line_no), Some(file)) =
+            (it.next(), it.next(), it.next())
+        {
+            if let (Ok(line_no), Ok(col)) =
+                (line_no.parse::<usize>(), col.parse::<usize>())
+            {
                 if !file.is_empty() && !file.contains(' ') {
-                    return (MsgKind::Error, Some((file.to_string(), line_no, col)));
+                    return (
+                        MsgKind::Error,
+                        Some((file.to_string(), line_no, col)),
+                    );
                 }
             }
         }
@@ -648,13 +794,24 @@ fn classify_cargo_line(t: &str) -> (MsgKind, Option<(String, usize, usize)>) {
         }
         let file = t[..i].trim().trim_start_matches("--> ");
         if !file.is_empty() && !file.contains(' ') {
-            return (kind_of(rest), Some((file.to_string(), line.parse().unwrap_or(1), col.parse().unwrap_or(1))));
+            return (
+                kind_of(rest),
+                Some((
+                    file.to_string(),
+                    line.parse().unwrap_or(1),
+                    col.parse().unwrap_or(1),
+                )),
+            );
         }
     }
     let start = t.trim_start().as_bytes();
-    let kind = if start.get(..5).is_some_and(|p| p.eq_ignore_ascii_case(b"error")) {
+    let kind = if start
+        .get(..5)
+        .is_some_and(|p| p.eq_ignore_ascii_case(b"error"))
+    {
         MsgKind::Error
-    } else if start.get(..7).is_some_and(|p| p.eq_ignore_ascii_case(b"warning")) {
+    } else if start.get(..7).is_some_and(|p| p.eq_ignore_ascii_case(b"warning"))
+    {
         MsgKind::Warning
     } else {
         MsgKind::Info
@@ -669,7 +826,11 @@ pub fn stack_above_messages(app: &Program) -> i32 {
         .group
         .children
         .iter()
-        .find_map(|v| v.as_any().downcast_ref::<MessagesWindow>().map(|_| v.vs().origin.y.max(0)))
+        .find_map(|v| {
+            v.as_any()
+                .downcast_ref::<MessagesWindow>()
+                .map(|_| v.vs().origin.y.max(0))
+        })
         .map(|top| if top == 0 { extent.height() } else { top })
         .unwrap_or(extent.height() - ((extent.height() / 4).clamp(5, 9) - 2))
 }
@@ -732,7 +893,11 @@ impl MessagesWindow {
     }
 
     /// Добавить порцию готовых строк. Прокручивать вниз, пока список уже в хвосте.
-    pub(crate) fn append_prepared(&mut self, entries: Vec<MsgEntry>, shown: Vec<String>) {
+    pub(crate) fn append_prepared(
+        &mut self,
+        entries: Vec<MsgEntry>,
+        shown: Vec<String>,
+    ) {
         debug_assert_eq!(entries.len(), shown.len());
         self.entries.extend(entries);
         if let Some(list) = self.list_mut() {
@@ -747,13 +912,21 @@ impl MessagesWindow {
     /// Добавить сведения: каждая строка `text` — отдельной записью.
     pub fn info(&mut self, text: &str) {
         for line in text.lines() {
-            self.push(MsgEntry { text: line.to_string(), kind: MsgKind::Info, loc: None });
+            self.push(MsgEntry {
+                text: line.to_string(),
+                kind: MsgKind::Info,
+                loc: None,
+            });
         }
     }
 
     /// Номер строки под курсором.
     pub fn focused(&self) -> usize {
-        self.win.group.find::<ListBox>(self.list_id).map(|l| l.focused).unwrap_or(0)
+        self.win
+            .group
+            .find::<ListBox>(self.list_id)
+            .map(|l| l.focused)
+            .unwrap_or(0)
     }
 
     /// Поставить курсор на строку.
@@ -770,18 +943,35 @@ impl MessagesWindow {
             return None;
         }
         let cur = self.focused();
-        let is_target = |e: &MsgEntry| e.loc.is_some() && matches!(e.kind, MsgKind::Error | MsgKind::Warning | MsgKind::Found);
+        let is_target = |e: &MsgEntry| {
+            e.loc.is_some()
+                && matches!(
+                    e.kind,
+                    MsgKind::Error | MsgKind::Warning | MsgKind::Found
+                )
+        };
         if forward {
             ((cur + 1)..n).chain(0..=cur).find(|&i| is_target(&self.entries[i]))
         } else {
-            (0..cur).rev().chain((cur..n).rev()).find(|&i| is_target(&self.entries[i]))
+            (0..cur)
+                .rev()
+                .chain((cur..n).rev())
+                .find(|&i| is_target(&self.entries[i]))
         }
     }
 
     /// Число ошибок и предупреждений.
     pub fn counts(&self) -> (usize, usize) {
-        let e = self.entries.iter().filter(|m| m.kind == MsgKind::Error && m.loc.is_some()).count();
-        let w = self.entries.iter().filter(|m| m.kind == MsgKind::Warning && m.loc.is_some()).count();
+        let e = self
+            .entries
+            .iter()
+            .filter(|m| m.kind == MsgKind::Error && m.loc.is_some())
+            .count();
+        let w = self
+            .entries
+            .iter()
+            .filter(|m| m.kind == MsgKind::Warning && m.loc.is_some())
+            .count();
         (e, w)
     }
 }
@@ -795,11 +985,17 @@ impl View for MessagesWindow {
     }
 }
 
+pub(crate) mod result_groups;
+
+use result_groups::{Group as ResultGroup, Groups as ResultGroups};
+
 /// Результаты поиска. Строка файла ведёт к его первому совпадению.
 pub struct SearchResultsWindow {
     pub win: Window,
     pub list_id: ViewId,
     pub entries: Rc<[MsgEntry]>,
+    labels: Vec<String>,
+    groups: ResultGroups,
 }
 
 impl SearchResultsWindow {
@@ -813,21 +1009,46 @@ impl SearchResultsWindow {
         list.vs.grow_mode = gf::GROW_HI_X | gf::GROW_HI_Y;
         let list_id = win.add(list);
         win.add(Relay::new(list_id, CM_SEARCH_GOTO));
-        Self { win, list_id, entries: Rc::default() }
+        Self { win, list_id, entries: Rc::default(), labels: Vec::new(), groups: ResultGroups::default() }
     }
 
     pub(crate) fn set_results(&mut self, entries: Rc<[MsgEntry]>, shown: Vec<String>) {
-        let first = entries.iter().position(|row| row.loc.is_some()).unwrap_or(0);
-        self.entries = entries;
-        if let Some(list) = self.win.group.find_mut::<ListBox>(self.list_id) {
-            list.set_items(shown);
-            list.focus_item(first);
+        let mut groups = Vec::new();
+        let mut first = None;
+        let mut i = 0;
+        while i < entries.len() {
+            let Some((file, _, _)) = entries[i].loc.as_ref() else {
+                i += 1;
+                continue;
+            };
+            let row = i;
+            first.get_or_insert(row);
+            i += 1;
+            while entries.get(i).and_then(|e| e.loc.as_ref()).is_some_and(|(path, _, _)| path == file) {
+                i += 1;
+            }
+            groups.push(ResultGroup { row, end: i, total: i - row - 1, failed: None });
         }
+        self.entries = entries;
+        self.labels = shown;
+        self.groups.reset(groups);
+        self.render(first.unwrap_or(0));
+    }
+
+    fn render(&mut self, first: usize) {
+        if let Some(list) = self.win.group.find_mut::<ListBox>(self.list_id) {
+            self.groups.render(list, self.labels.len(), first, None, |row| &self.labels[row]);
+        }
+    }
+
+    pub(crate) fn can_open_source(&self) -> bool {
+        self.win.group.current_view().is_some_and(|view| view.vs().id == self.list_id)
+            && self.selected().is_some()
     }
 
     pub(crate) fn selected(&self) -> Option<&(String, usize, usize)> {
         let list = self.win.group.find::<ListBox>(self.list_id)?;
-        self.entries.get(list.focused)?.loc.as_ref()
+        self.entries.get(self.groups.row(list.focused)?)?.loc.as_ref()
     }
 }
 
@@ -835,6 +1056,15 @@ impl View for SearchResultsWindow {
     tool_window_view!();
 
     fn handle_event(&mut self, ev: &mut Event, ctx: &mut Ctx) {
+        if let Event::KeyDown(key) = ev {
+            if let Some(list) = self.win.group.find::<ListBox>(self.list_id).filter(|list| list.vs.is_focused()) {
+                if self.groups.toggle(list.focused, *key) {
+                    self.render(0);
+                    ev.clear();
+                    return;
+                }
+            }
+        }
         enter_to_command(&self.win, self.list_id, ev, ctx, CM_SEARCH_GOTO);
         self.win.handle_window_event(ev, ctx);
     }
@@ -845,6 +1075,10 @@ pub struct TestResultsWindow {
     pub win: Window,
     pub list_id: ViewId,
     pub rows: Vec<(String, Option<(String, usize, usize)>)>,
+    filter: ViewId,
+    only_failed: bool,
+    groups: ResultGroups,
+    failures: std::collections::BTreeSet<usize>,
 }
 
 impl TestResultsWindow {
@@ -854,33 +1088,47 @@ impl TestResultsWindow {
         win.palette = tool_palette();
         let scroll = win.standard_scroll_bar(true);
         let mut interior = win.interior();
+        interior.a.y += 1;
         interior.b.y -= 2;
         let mut list = ListBox::new(interior, 1, Some(scroll));
         list.vs.help_ctx = HC_TEST_RESULTS;
         list.vs.grow_mode = gf::GROW_HI_X | gf::GROW_HI_Y;
         let list_id = win.add(list);
+        let filter = win.add(CheckBoxes::check_boxes(Rect::new(1, 1, interior.b.x.min(25), 2), &["Только упа~в~шие"]));
         win.add(Relay::new(list_id, CM_TEST_GOTO));
         let y = interior.b.y;
-        let mut retry = Button::new(Rect::new(1, y + 1, (interior.b.x - 1).clamp(2, 24), y + 2), "Повторить упавшие", CM_TEST_FAILED, bf::COMPACT);
+        let mut retry = Button::new(
+            Rect::new(1, y + 1, (interior.b.x - 1).clamp(2, 24), y + 2),
+            "Повторить упавшие", CM_TEST_FAILED, bf::COMPACT,
+        );
         retry.vs.grow_mode = gf::GROW_LO_Y | gf::GROW_HI_Y;
         win.add(retry);
         win.select(list_id);
-        Self { win, list_id, rows: Vec::new() }
+        Self { win, list_id, rows: Vec::new(), filter, only_failed: false, groups: ResultGroups::default(), failures: Default::default() }
     }
 
-    pub(crate) fn set_results(&mut self, rows: Vec<(String, Option<(String, usize, usize)>)>) {
-        let first = rows.iter().position(|row| row.1.is_some()).unwrap_or(0);
+    pub(crate) fn set_results(&mut self, report: crate::testresults::Report) {
+        self.rows = report.rows;
+        self.failures = report.failures;
+        self.groups.reset(report.groups);
+        let first = self.rows.iter().position(|row| row.1.is_some()).unwrap_or(0);
+        self.render(first);
+    }
+
+    fn render(&mut self, first: usize) {
         if let Some(list) = self.win.group.find_mut::<ListBox>(self.list_id) {
-            let width = list.vs.size.x.saturating_sub(1).clamp(0, 76) as usize;
-            list.set_items(rows.iter().map(|(text, _)| crate::start_page::middle(text, width)).collect());
-            list.focus_item(first);
+            self.groups.render(list, self.rows.len(), first, self.only_failed.then_some(&self.failures), |row| &self.rows[row].0);
         }
-        self.rows = rows;
+    }
+
+    pub(crate) fn can_open_source(&self) -> bool {
+        self.win.group.current_view().is_some_and(|view| view.vs().id == self.list_id)
+            && self.selected().is_some()
     }
 
     pub(crate) fn selected(&self) -> Option<&(String, usize, usize)> {
         let list = self.win.group.find::<ListBox>(self.list_id)?;
-        self.rows.get(list.focused)?.1.as_ref()
+        self.rows.get(self.groups.row(list.focused)?)?.1.as_ref()
     }
 }
 
@@ -888,8 +1136,24 @@ impl View for TestResultsWindow {
     tool_window_view!();
 
     fn handle_event(&mut self, ev: &mut Event, ctx: &mut Ctx) {
+        if let Event::KeyDown(key) = ev {
+            if let Some(list) = self.win.group.find::<ListBox>(self.list_id).filter(|list| list.vs.is_focused()) {
+                if self.groups.toggle(list.focused, *key) {
+                    self.render(0);
+                    ev.clear();
+                    return;
+                }
+            }
+        }
         enter_to_command(&self.win, self.list_id, ev, ctx, CM_TEST_GOTO);
         self.win.handle_window_event(ev, ctx);
+        if let Some(filter) = self.win.group.find::<CheckBoxes>(self.filter) {
+            let enabled = filter.value != 0;
+            if self.only_failed != enabled {
+                self.only_failed = enabled;
+                self.render(0);
+            }
+        }
     }
 }
 
@@ -913,7 +1177,8 @@ impl DebugWindow {
         win.group.vs.help_ctx = HC_DEBUG_WINDOW;
         win.palette = tool_palette();
         let mut header = |y| {
-            let mut view = StaticText::new(Rect::new(1, y, win.interior().b.x, y + 1), "");
+            let mut view =
+                StaticText::new(Rect::new(1, y, win.interior().b.x, y + 1), "");
             view.vs.grow_mode = gf::GROW_HI_X;
             win.add(view)
         };
@@ -925,20 +1190,33 @@ impl DebugWindow {
             let scroll = win.standard_scroll_bar(true);
             let mut list = ListBox::new(area, 1, Some(scroll));
             list.vs.help_ctx = HC_DEBUG_WINDOW;
-        list.vs.grow_mode = gf::GROW_HI_X | gf::GROW_HI_Y;
+            list.vs.grow_mode = gf::GROW_HI_X | gf::GROW_HI_Y;
             (win.add(list), scroll)
         };
         let (list_id, stack_scroll) = pane();
         let (locals_id, locals_scroll) = pane();
         win.add(Relay::new(list_id, CM_DEBUG_FRAME));
-        let mut result =
-            Self { win, list_id, locals_id, status_id, tabs_id, stack_scroll, locals_scroll, show_locals: false, frames: 0, selected: None };
+        let mut result = Self {
+            win,
+            list_id,
+            locals_id,
+            status_id,
+            tabs_id,
+            stack_scroll,
+            locals_scroll,
+            show_locals: false,
+            frames: 0,
+            selected: None,
+        };
         result.show_pane(false);
         result
     }
 
     pub fn status(&self) -> &str {
-        self.win.group.find::<StaticText>(self.status_id).map_or("", |view| view.text.as_str())
+        self.win
+            .group
+            .find::<StaticText>(self.status_id)
+            .map_or("", |view| view.text.as_str())
     }
 
     fn set_header(&mut self, id: ViewId, text: &str) {
@@ -949,8 +1227,20 @@ impl DebugWindow {
 
     fn show_pane(&mut self, locals: bool) {
         self.show_locals = locals;
-        self.set_header(self.tabs_id, if locals { "Стек  [Переменные]  Tab" } else { "[Стек]  Переменные  Tab" });
-        for (id, show) in [(self.list_id, !locals), (self.stack_scroll, !locals), (self.locals_id, locals), (self.locals_scroll, locals)] {
+        self.set_header(
+            self.tabs_id,
+            if locals {
+                "Стек  [Переменные]  Tab"
+            } else {
+                "[Стек]  Переменные  Tab"
+            },
+        );
+        for (id, show) in [
+            (self.list_id, !locals),
+            (self.stack_scroll, !locals),
+            (self.locals_id, locals),
+            (self.locals_scroll, locals),
+        ] {
             if let Some(view) = self.win.group.view_mut(id) {
                 view.set_state(sf::VISIBLE, show);
             }
@@ -958,8 +1248,19 @@ impl DebugWindow {
         self.win.select(if locals { self.locals_id } else { self.list_id });
     }
 
-    pub(crate) fn update(&mut self, status: &str, session: Option<&crate::dap::Session>) {
-        self.set_header(self.status_id, if status.is_empty() { "Shift+F5 — начать отладку" } else { status });
+    pub(crate) fn update(
+        &mut self,
+        status: &str,
+        session: Option<&crate::dap::Session>,
+    ) {
+        self.set_header(
+            self.status_id,
+            if status.is_empty() {
+                "Shift+F5 — начать отладку"
+            } else {
+                status
+            },
+        );
         let stopped = session.filter(|s| s.state == crate::dap::State::Stopped);
         let frames = stopped.map_or(&[][..], |s| s.frames.as_slice());
         self.frames = frames.len();
@@ -978,7 +1279,10 @@ impl DebugWindow {
                     .location
                     .as_ref()
                     .map(|(file, line, _)| {
-                        let name = file.file_name().unwrap_or(file.as_os_str()).to_string_lossy();
+                        let name = file
+                            .file_name()
+                            .unwrap_or(file.as_os_str())
+                            .to_string_lossy();
                         format!(" · {}:{line}", crate::dap::safe_text(&name))
                     })
                     .unwrap_or_default();
@@ -986,7 +1290,14 @@ impl DebugWindow {
             })
             .collect();
         if stack.is_empty() {
-            stack.push(if stopped.is_some() { "Ожидание стека…" } else { "Стек доступен после остановки." }.into());
+            stack.push(
+                if stopped.is_some() {
+                    "Ожидание стека…"
+                } else {
+                    "Стек доступен после остановки."
+                }
+                .into(),
+            );
         }
 
         let mut locals = Vec::new();
@@ -1017,7 +1328,11 @@ impl DebugWindow {
         }
         if let Some(list) = self.win.group.find_mut::<ListBox>(self.locals_id) {
             if list.items != locals || frame_changed {
-                let (focus, top) = if frame_changed { (0, 0) } else { (list.focused, list.top_item) };
+                let (focus, top) = if frame_changed {
+                    (0, 0)
+                } else {
+                    (list.focused, list.top_item)
+                };
                 list.set_items(locals);
                 list.top_item = top;
                 list.focus_item(focus);
@@ -1038,7 +1353,9 @@ impl View for DebugWindow {
     tool_window_view!();
 
     fn handle_event(&mut self, ev: &mut Event, ctx: &mut Ctx) {
-        if self.vs().is_focused() && matches!(ev, Event::KeyDown(k) if k.is(kb::key(Key::Tab)) || k.is(KeyEvent::new(Key::Tab, Mods::SHIFT))) {
+        if self.vs().is_focused()
+            && matches!(ev, Event::KeyDown(k) if k.is(kb::key(Key::Tab)) || k.is(KeyEvent::new(Key::Tab, Mods::SHIFT)))
+        {
             self.show_pane(!self.show_locals);
             ev.clear();
             return;
@@ -1104,16 +1421,30 @@ impl ProblemsWindow {
         let r = win.interior();
         // Список вставляется первым — он и получает фокус; Tab — к флажкам.
         let vsb = win.standard_scroll_bar(true);
-        let mut list = ListBox::new(Rect::new(r.a.x, r.a.y + 1, r.b.x, r.b.y), 1, Some(vsb));
+        let mut list = ListBox::new(
+            Rect::new(r.a.x, r.a.y + 1, r.b.x, r.b.y),
+            1,
+            Some(vsb),
+        );
         list.vs.grow_mode = gf::GROW_HI_X | gf::GROW_HI_Y;
         list.vs.help_ctx = HC_PROBLEMS;
         let list_id = win.add(list);
         win.add(Relay::new(list_id, CM_PROB_GOTO));
-        let mut cb = CheckBoxes::check_boxes(Rect::new(r.a.x, r.a.y, r.b.x.min(r.a.x + 44), r.a.y + 1), &["~О~шибки", "~П~редупреждения"]);
+        let mut cb = CheckBoxes::check_boxes(
+            Rect::new(r.a.x, r.a.y, r.b.x.min(r.a.x + 44), r.a.y + 1),
+            &["~О~шибки", "~П~редупреждения"],
+        );
         cb.value = PF_ERRORS | PF_WARNINGS;
         cb.vs.help_ctx = HC_PROBLEMS;
         let filter_id = win.add(cb);
-        let mut w = ProblemsWindow { win, list_id, filter_id, filter: PF_ERRORS | PF_WARNINGS, all: Vec::new(), shown: Vec::new() };
+        let mut w = ProblemsWindow {
+            win,
+            list_id,
+            filter_id,
+            filter: PF_ERRORS | PF_WARNINGS,
+            all: Vec::new(),
+            shown: Vec::new(),
+        };
         w.refill();
         w
     }
@@ -1122,7 +1453,12 @@ impl ProblemsWindow {
     pub fn set_problems(&mut self, mut v: Vec<Problem>) {
         v.sort_by(|a, b| {
             let rank = |k: MsgKind| if k == MsgKind::Error { 0 } else { 1 };
-            (rank(a.kind), &a.shown, a.line, a.col).cmp(&(rank(b.kind), &b.shown, b.line, b.col))
+            (rank(a.kind), &a.shown, a.line, a.col).cmp(&(
+                rank(b.kind),
+                &b.shown,
+                b.line,
+                b.col,
+            ))
         });
         if v != self.all {
             self.all = v;
@@ -1138,7 +1474,11 @@ impl ProblemsWindow {
 
     /// Показанные строки списка.
     pub fn lines(&self) -> Vec<String> {
-        self.win.group.find::<ListBox>(self.list_id).map(|l| l.items.clone()).unwrap_or_default()
+        self.win
+            .group
+            .find::<ListBox>(self.list_id)
+            .map(|l| l.items.clone())
+            .unwrap_or_default()
     }
 
     /// Замечание под курсором списка.
@@ -1163,7 +1503,8 @@ impl ProblemsWindow {
             MsgKind::Error => self.filter & PF_ERRORS != 0,
             _ => self.filter & PF_WARNINGS != 0,
         };
-        self.shown = (0..self.all.len()).filter(|&i| want(self.all[i].kind)).collect();
+        self.shown =
+            (0..self.all.len()).filter(|&i| want(self.all[i].kind)).collect();
         let items: Vec<String> = if self.all.is_empty() {
             vec!["  Ошибок и предупреждений нет".to_string()]
         } else {
@@ -1171,12 +1512,18 @@ impl ProblemsWindow {
                 .iter()
                 .map(|&i| {
                     let p = &self.all[i];
-                    let icon = if p.kind == MsgKind::Error { '■' } else { '▲' };
-                    format!("{} {}:{}:{}  {}  [{}]", icon, p.shown, p.line, p.col, p.text, p.source)
+                    let icon =
+                        if p.kind == MsgKind::Error { '■' } else { '▲' };
+                    format!(
+                        "{} {}:{}:{}  {}  [{}]",
+                        icon, p.shown, p.line, p.col, p.text, p.source
+                    )
                 })
                 .collect()
         };
-        let pos = keep.and_then(|k| self.shown.iter().position(|&i| self.all[i] == k)).unwrap_or(0);
+        let pos = keep
+            .and_then(|k| self.shown.iter().position(|&i| self.all[i] == k))
+            .unwrap_or(0);
         let (e, w) = self.counts();
         self.win.title = format!("Ошибки и предупреждения: ■ {}  ▲ {}", e, w);
         if let Some(l) = self.win.group.find_mut::<ListBox>(self.list_id) {
@@ -1192,7 +1539,12 @@ impl View for ProblemsWindow {
     fn handle_event(&mut self, ev: &mut Event, ctx: &mut Ctx) {
         enter_to_command(&self.win, self.list_id, ev, ctx, CM_PROB_GOTO);
         self.win.handle_window_event(ev, ctx);
-        let f = self.win.group.find::<CheckBoxes>(self.filter_id).map(|c| c.value).unwrap_or(self.filter);
+        let f = self
+            .win
+            .group
+            .find::<CheckBoxes>(self.filter_id)
+            .map(|c| c.value)
+            .unwrap_or(self.filter);
         if f != self.filter {
             self.filter = f;
             self.refill();

@@ -1762,7 +1762,7 @@ fn cargo_metadata_build_test_and_debug_custom_targets() {
 fn test_results_group_packages_jump_and_retry_only_failures() {
     use ride::toolwins::TestResultsWindow;
 
-    let mut t = T::new("workspace_results");
+    let mut t = T::compact("workspace_results");
     std::fs::write(t.dir.join("Cargo.toml"), "[workspace]\nmembers = ['alpha', 'beta']\nresolver = '2'\n").unwrap();
     let root = t.dir.clone();
     for package in ["alpha", "beta"] {
@@ -1780,6 +1780,39 @@ fn test_results_group_packages_jump_and_retry_only_failures() {
     t.cmd(CM_TEST);
     t.wait_for_message("Тесты: с ошибками");
     let id = t.ide.test_results.expect("окно тестов");
+    t.key(panel_key('5'));
+    let items = |t: &T| {
+        let w = t.app.find::<TestResultsWindow>(id).unwrap();
+        w.win.group.find::<ListBox>(w.list_id).unwrap().items.clone()
+    };
+    assert!(items(&t).iter().any(|row| row.contains("[1/3 упало] alpha")));
+    assert!(items(&t).iter().any(|row| row.contains("[1/3 упало] test · checks")));
+    t.keys(&[KeyEvent::new(Key::Home, Mods::CTRL), kb::key(Key::Down), kb::key(Key::Char(' '))]);
+    assert_eq!(items(&t).iter().filter(|row| row.contains("[прошёл] same_name_extra")).count(), 1);
+    t.keys(&[kb::key(Key::Right), kb::key(Key::Down), kb::key(Key::Left)]);
+    assert_eq!(items(&t).iter().filter(|row| row.contains("[прошёл] same_name_extra")).count(), 1);
+    t.key(kb::key(Key::Right));
+
+    t.keys(&[kb::key(Key::Tab), kb::key(Key::Char(' '))]);
+    assert!(t.screen().contains("Только упавшие"));
+    assert_eq!(items(&t).iter().filter(|row| row.contains("[упал] same_name")).count(), 2);
+    assert!(!items(&t).iter().any(|row| row.contains("same_name_extra") || row.contains("[пропущен]")));
+    t.key(KeyEvent::new(Key::Tab, Mods::SHIFT));
+    t.keys(&[KeyEvent::new(Key::End, Mods::CTRL), kb::ENTER]);
+    let current = Ide::current_window(&t.app).unwrap();
+    assert!(t.app.find::<CodeWindow>(current).unwrap().path().ends_with("beta/custom/entry.rs"));
+    t.key(panel_key('5'));
+    assert_eq!(items(&t).iter().filter(|row| row.contains("[упал] same_name")).count(), 2);
+    let list_position = |t: &T| {
+        let w = t.app.find::<TestResultsWindow>(id).unwrap();
+        let list = w.win.group.find::<ListBox>(w.list_id).unwrap();
+        (list.focused, list.top_item)
+    };
+    let position = list_position(&t);
+    t.key(panel_key('0'));
+    t.key(panel_key('5'));
+    assert_eq!(list_position(&t), position);
+    t.keys(&[kb::key(Key::Tab), kb::key(Key::Char(' ')), KeyEvent::new(Key::Tab, Mods::SHIFT)]);
     let window = t.app.find::<TestResultsWindow>(id).unwrap();
     let rows = &window.rows;
     let labels: Vec<_> = rows.iter().map(|(text, _)| text.as_str()).collect();
@@ -1921,6 +1954,17 @@ fn dap_real_breakpoint_step_stack_locals_and_stop() {
     wait(&mut t, "caller");
     assert_eq!(t.app.find::<CodeWindow>(editor).unwrap().editor().fe.editor.cursor().line, 7);
     assert_eq!(marked_line(&t), Some(8), "{}", t.screen());
+    let check_debug_bar = |t: &T| {
+        let screen = t.screen();
+        let bar = screen.lines().last().unwrap();
+        for action in ["Alt+F11 Через", "F11 Внутрь", "Shift+F11 Наружу", "Ctrl+F11 Продолжить", "Ctrl+F7 Стоп"] {
+            assert!(bar.contains(action), "{action}: {bar}");
+        }
+    };
+    check_debug_bar(&t);
+    t.key(panel_key('6'));
+    check_debug_bar(&t);
+    t.key(panel_key('0'));
 
     t.key(kb::alt_f(11));
     wait(&mut t, "main.rs:9");
@@ -1954,6 +1998,10 @@ fn dap_real_breakpoint_step_stack_locals_and_stop() {
     wait(&mut t, "> demo::main");
     t.key(kb::ctrl_f(11));
     wait(&mut t, "Программа выполняется");
+    let screen = t.screen();
+    let bar = screen.lines().last().unwrap();
+    assert!(bar.contains("Ctrl+F7 Стоп"), "{bar}");
+    assert!(!bar.contains("Ctrl+F11 Продолжить"), "{bar}");
     assert_eq!(marked_line(&t), None);
     t.key(panel_key('6'));
     assert!(!t.screen().contains("demo::main"));
@@ -1962,8 +2010,9 @@ fn dap_real_breakpoint_step_stack_locals_and_stop() {
 
     t.cmd(CM_DEBUG_PAUSE);
     wait(&mut t, "Остановлено:");
-    t.cmd(CM_DEBUG_STOP);
+    t.key(kb::ctrl_f(7));
     wait(&mut t, "Сессия завершена");
+    assert!(!t.screen().lines().last().unwrap().contains("Ctrl+F7 Стоп"));
     t.key(panel_key('0'));
     assert_eq!(marked_line(&t), None);
     let pid: usize = std::fs::read_to_string(t.dir.join("debuggee.pid")).unwrap().parse().unwrap();
@@ -2070,6 +2119,19 @@ fn compact_panel_shortcuts_keep_search_and_test_list_positions() {
     let search = t.wait_for_search_results("— Найдено: 32 в файлах: 1");
     assert_eq!(Ide::current_window(&t.app), Some(editor));
     t.key(panel_key('4'));
+    let screen = t.screen();
+    let bar = screen.lines().last().unwrap();
+    assert!(bar.contains("Enter К исходнику") && bar.contains("Ctrl+Alt+0 К редактору"), "{bar}");
+    let search_items = |t: &T| {
+        let w = t.app.find::<SearchResultsWindow>(search).unwrap();
+        w.win.group.find::<ListBox>(w.list_id).unwrap().items.clone()
+    };
+    assert!(search_items(&t).iter().any(|row| row.contains("▼ [32]") && row.contains("main.rs")));
+    t.key(kb::key(Key::Char(' ')));
+    assert!(search_items(&t).iter().any(|row| row.contains("▶ [32]")));
+    assert!(!search_items(&t).iter().any(|row| row.contains("fn case_31")));
+    t.key(kb::key(Key::Right));
+    assert!(search_items(&t).iter().any(|row| row.contains("fn case_31")));
     t.keys(&[KeyEvent::new(Key::End, Mods::CTRL), kb::key(Key::Up)]);
     let search_position = |t: &T| {
         let w = t.app.find::<SearchResultsWindow>(search).unwrap();
@@ -2176,6 +2238,8 @@ fn compact_audit_test_status_stays_visible_and_empty_states_explain_the_outcome(
     assert_eq!(Ide::current_window(&t.app), Some(editor));
     t.key(panel_key('5'));
     let screen = t.screen();
+    let bar = screen.lines().last().unwrap();
+    assert!(bar.contains("Enter К исходнику") && bar.contains("Ctrl+Alt+0 К редактору"), "{bar}");
     for status in ["[упал]", "[прошёл]", "[пропущен]"] {
         assert!(screen.lines().any(|line| line.contains(status) && line.contains('…')), "{status}: {screen}");
     }
@@ -2194,6 +2258,9 @@ fn compact_audit_test_status_stays_visible_and_empty_states_explain_the_outcome(
         assert_eq!(Ide::current_window(&t.app), Some(editor));
         t.key(panel_key('5'));
         assert!(t.screen().contains(caption), "{}", t.screen());
+        let screen = t.screen();
+        let bar = screen.lines().last().unwrap();
+        assert!(!bar.contains("Enter К исходнику") && bar.contains("Ctrl+Alt+0 К редактору"), "{bar}");
         t.key(panel_key('0'));
     }
 }

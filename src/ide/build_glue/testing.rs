@@ -53,8 +53,13 @@ impl Ide {
 
     pub(super) fn refresh_test_window(&self, app: &mut Program) {
         let Some(window) = self.test_results.and_then(|id| app.find_mut::<TestResultsWindow>(id)) else { return };
-        let rows = self.test_run.as_ref().map_or_else(|| vec![("Запустите тесты из меню «Сборка».".into(), None)], |run| run.rows());
-        window.set_results(rows);
+        let report = self.test_run.as_ref().map_or_else(
+            || crate::testresults::Report {
+                rows: vec![("Запустите тесты из меню «Сборка».".into(), None)], ..Default::default()
+            },
+            |run| run.report(),
+        );
+        window.set_results(report);
         app.request_redraw();
     }
 

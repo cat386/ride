@@ -15,6 +15,7 @@ impl Ide {
                     let e = w.editor();
                     w.path() != key.path
                         || e.visual_top() != key.scroll
+                        || e.fe.editor.delta.x != key.scroll_x
                         || e.vs().size != key.size
                         || e.fe.editor.text() != key.text
                         || e.completion.is_some()
@@ -54,6 +55,7 @@ impl Ide {
                     path: w.path(),
                     text: e.fe.editor.text(),
                     scroll: e.visual_top(),
+                    scroll_x: e.fe.editor.delta.x,
                     size: e.vs().size,
                     local,
                 })

@@ -1,7 +1,7 @@
 //! Диалоги среды: новый проект, параметры сборки, поиск в файлах,
 //! параметры среды, недавние проекты.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tvision::*;
 
@@ -398,6 +398,8 @@ pub struct Config {
     pub auto_complete: bool,
     /// Клавиша Tab вставляет пробелы до следующей позиции табуляции.
     pub tab_to_spaces: bool,
+    /// Визуальный перенос длинных строк.
+    pub wrap_lines: bool,
     /// Шаг табуляции в экранных ячейках (1–16).
     pub tab_width: usize,
     /// Форматировать файлы .rs программой rustfmt при сохранении.
@@ -424,6 +426,7 @@ impl Default for Config {
             auto_close: true,
             auto_complete: true,
             tab_to_spaces: true,
+            wrap_lines: true,
             tab_width: DEFAULT_TAB_WIDTH,
             fmt_on_save: true,
             rustfmt: "rustfmt".into(),
@@ -450,6 +453,10 @@ impl Config {
     /// нет файла или он испорчен — настройки по умолчанию.
     pub fn load() -> Config {
         let Some(p) = Self::path() else { return Config::default() };
+        Self::load_from(&p)
+    }
+
+    fn load_from(p: &Path) -> Config {
         let Ok(s) = std::fs::read_to_string(p) else { return Config::default() };
         let Ok(j) = json::parse(&s) else { return Config::default() };
         Self::from_json(&j)
@@ -469,6 +476,7 @@ impl Config {
         c.auto_close = j.bool("auto_close", true);
         c.auto_complete = j.bool("auto_complete", true);
         c.tab_to_spaces = j.bool("tab_to_spaces", true);
+        c.wrap_lines = j.bool("wrap_lines", true);
         if let Some(Json::Num(width)) = j.get("tab_width") {
             if (1.0..=16.0).contains(width) && width.fract() == 0.0 {
                 c.tab_width = *width as usize;
@@ -490,7 +498,12 @@ impl Config {
     /// Записать настройки в `ride.json` (каталог создаётся при необходимости);
     /// ошибки записи молча пропускаются.
     pub fn save(&self) {
-        let Some(p) = Self::path() else { return };
+        if let Some(p) = Self::path() {
+            self.save_to(&p);
+        }
+    }
+
+    fn save_to(&self, p: &Path) {
         if let Some(d) = p.parent() {
             let _ = std::fs::create_dir_all(d);
         }
@@ -512,6 +525,7 @@ impl Config {
             ("auto_close", Json::Bool(self.auto_close)),
             ("auto_complete", Json::Bool(self.auto_complete)),
             ("tab_to_spaces", Json::Bool(self.tab_to_spaces)),
+            ("wrap_lines", Json::Bool(self.wrap_lines)),
             ("tab_width", Json::i(self.tab_width as i64)),
             ("fmt_on_save", Json::Bool(self.fmt_on_save)),
             ("rustfmt", Json::s(&self.rustfmt)),
@@ -602,7 +616,7 @@ pub fn options_dialog(cfg: &Config) -> PagedDialog {
 
     let start = d.win.group.children.len();
     let mut editor = CheckBoxes::check_boxes(
-        Rect::new(2, 4, 63, 10),
+        Rect::new(2, 4, 63, 11),
         &[
             "Подсвечивать ~с~троку курсора",
             "Подсвечивать с~т~олбец курсора",
@@ -610,6 +624,7 @@ pub fn options_dialog(cfg: &Config) -> PagedDialog {
             "~З~акрывать скобки и кавычки",
             "~П~одсказки при наборе",
             "Вставлять пробелы вместо ~T~ab",
+            "~В~изуальный перенос строк",
         ],
     );
     editor.value = u32::from(cfg.hl_line)
@@ -617,10 +632,11 @@ pub fn options_dialog(cfg: &Config) -> PagedDialog {
         | (u32::from(cfg.fmt_on_save) << 2)
         | (u32::from(cfg.auto_close) << 3)
         | (u32::from(cfg.auto_complete) << 4)
-        | (u32::from(cfg.tab_to_spaces) << 5);
+        | (u32::from(cfg.tab_to_spaces) << 5)
+        | (u32::from(cfg.wrap_lines) << 6);
     d.add(editor);
-    let width = d.add(SpinBox::new(Rect::new(27, 11, 35, 12), 1, 16).with_value(cfg.tab_width as i64));
-    d.add(Label::new(Rect::new(2, 11, 27, 12), "~Ш~ирина табуляции", Some(width)));
+    let width = d.add(SpinBox::new(Rect::new(27, 12, 35, 13), 1, 16).with_value(cfg.tab_width as i64));
+    d.add(Label::new(Rect::new(2, 12, 27, 13), "~Ш~ирина табуляции", Some(width)));
     groups.push(pages::ids_since(&d, start));
     d.add(StaticText::new(Rect::new(3, 17, 63, 18), "Ctrl+PgUp/PgDn — разделы."));
     action_cancel(&mut d, 19, "Со~х~ранить");
@@ -646,13 +662,14 @@ pub fn read_options(cfg: &mut Config, v: &Value) {
     }
     // Сервер Cargo.toml (crates-lsp): пустое поле — выключен.
     cfg.toml_lsp_command = s_at(&v, 6).trim().to_string();
-    let hl = v.get(7).and_then(|x| x.as_u32()).unwrap_or(63);
+    let hl = v.get(7).and_then(|x| x.as_u32()).unwrap_or(127);
     cfg.hl_line = hl & 1 != 0;
     cfg.hl_col = hl & 2 != 0;
     cfg.fmt_on_save = hl & 4 != 0;
     cfg.auto_close = hl & 8 != 0;
     cfg.auto_complete = hl & 16 != 0;
     cfg.tab_to_spaces = hl & 32 != 0;
+    cfg.wrap_lines = hl & 64 != 0;
     if let Some(width) = v.get(8).and_then(Value::as_int) {
         cfg.tab_width = width.clamp(1, 16) as usize;
     }

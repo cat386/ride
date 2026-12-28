@@ -37,6 +37,7 @@ impl View for CodeEditor {
         let selected = dc.color(2);
         let size = ed.vs.size;
         let w = size.x.max(0) as usize;
+        let left = ed.delta.x.max(0) as usize;
         let sel = ed.selection();
         let n = ed.line_count();
         let wide = is_bg256(normal) || is_fg256(normal);
@@ -123,11 +124,17 @@ impl View for CodeEditor {
                 let diag_at = |col: usize| -> Option<bool> {
                     self.diags.iter().filter(|d| d.line == li && col >= d.c0 && col < d.c1.max(d.c0 + 1)).map(|d| d.error).reduce(|a, b| a || b)
                 };
-                for cluster in &layout.clusters[fragment.clusters.clone()] {
+                let cells = &layout.clusters[fragment.clusters.clone()];
+                let start = cells.partition_point(|c| fragment.screen_x(c) + c.width <= left);
+                for cluster in &cells[start..] {
                     let col = cluster.cols.start;
-                    let x = fragment.screen_x(cluster);
-                    let width = cluster.width.min(w.saturating_sub(x));
-                    if width == 0 { continue; }
+                    let screen_x = fragment.screen_x(cluster);
+                    let x = screen_x.saturating_sub(left);
+                    if x >= w {
+                        break;
+                    }
+                    let right = (screen_x + cluster.width - left).min(w);
+                    let width = right - x;
                     let mut attr = if in_sel(col) {
                         selected
                     } else {
@@ -153,9 +160,9 @@ impl View for CodeEditor {
                         b.move_str(x, &text, attr);
                     }
                 }
-                if visual.part + 1 == layout.fragments.len() {
+                if visual.part + 1 == layout.fragments.len() && fragment.screen_end() >= left {
                     let eol = layout.chars.len();
-                    let x = fragment.screen_end();
+                    let x = fragment.screen_end() - left;
                     if let Some((_, hint)) = self.hints.iter().find(|(line, _)| *line == li) {
                         let at = x + 2;
                         if at < w {
@@ -205,7 +212,11 @@ impl View for CodeEditor {
         if reveal || viewport_input {
             self.wrap.resize_top = None;
         }
+        let x = self.fe.editor.delta.x;
         self.wrap.sync(&mut self.fe.editor, reveal);
+        if !self.wrap.enabled && self.fe.editor.delta.x != x {
+            self.resync(ctx);
+        }
     }
 
     fn exec_result(&mut self, tag: u16, command: u16, view: Box<dyn View>, ctx: &mut Ctx) {
@@ -225,7 +236,12 @@ impl View for CodeEditor {
 
     fn change_bounds(&mut self, bounds: Rect) {
         let top = self.wrap.resize_top.unwrap_or_else(|| self.visual_top());
+        let old_width = self.vs().size.x;
         self.fe.change_bounds(bounds);
+        if !self.wrap.enabled {
+            let growth = (bounds.width() - old_width).max(0);
+            self.fe.editor.delta.x = (self.fe.editor.delta.x - growth).max(0);
+        }
         self.restore_visual_top(top);
         let restored = self.visual_top();
         self.hover = None;

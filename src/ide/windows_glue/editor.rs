@@ -12,6 +12,7 @@ impl Ide {
         e.auto_complete = self.cfg.auto_complete;
         e.tab_to_spaces = self.cfg.tab_to_spaces;
         e.set_tab_width(self.cfg.tab_width);
+        e.set_wrap_lines(self.cfg.wrap_lines);
         e.fmt_cmd = if self.cfg.fmt_on_save { Some(self.cfg.rustfmt.clone()) } else { None };
     }
 

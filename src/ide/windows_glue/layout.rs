@@ -86,6 +86,9 @@ impl Ide {
     pub(in crate::ide) fn sync_layout(&mut self, app: &mut Program) {
         let size = app.desktop().group.vs.size;
         let old = self.layout_state.size.replace(size);
+        if old != Some(size) && !self.cfg.wrap_lines && !Self::windows::<CodeWindow>(app).is_empty() {
+            app.put_event(tvision::Event::Broadcast(tvision::Message::new(crate::cmds::CM_REFRESH)));
+        }
         let wide = wide_layout(size);
         if compact(size) {
             if old != Some(size) {

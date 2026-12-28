@@ -33,6 +33,7 @@ pub struct CodeEditor {
     /// Редактор файла из tvision: текст, курсор, загрузка и сохранение.
     pub fe: FileEditor,
     pub(super) wrap: super::wrap::Wrap,
+    pub(super) horizontal_scroll: Option<ViewId>,
     pub(super) wrap_scroll: Option<ViewId>,
     /// Язык подсветки — по расширению файла.
     pub lang: Lang,
@@ -119,13 +120,14 @@ impl CodeEditor {
     /// Редактор файла `path`: полосы прокрутки и индикатор — из окна; язык
     /// подсветки определяется по расширению.
     pub fn new(bounds: Rect, h: Option<ViewId>, v: Option<ViewId>, ind: Option<ViewId>, path: &Path) -> Self {
-        let mut fe = FileEditor::new(bounds, h, None, ind, path);
+        let mut fe = FileEditor::new(bounds, None, None, ind, path);
         fe.editor.vs.help_ctx = HC_EDITOR;
         // Настройки среды применяются и к уже открытым редакторам.
         fe.editor.set_tab_width(crate::dialogs::DEFAULT_TAB_WIDTH);
         CodeEditor {
             fe,
             wrap: super::wrap::Wrap::new(Lang::from_path(path)),
+            horizontal_scroll: h,
             wrap_scroll: v,
             lang: Lang::from_path(path),
             diags: Vec::new(),

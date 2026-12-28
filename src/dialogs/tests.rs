@@ -28,6 +28,7 @@ fn options_dialog_round_trip() {
             auto_close: false,
             auto_complete: false,
             tab_to_spaces: false,
+            wrap_lines: false,
             tab_width: 13,
             theme: 1,
             ..Config::default()
@@ -49,6 +50,21 @@ fn tab_settings_round_trip_json_and_default_for_invalid_width() {
         assert!(legacy.tab_to_spaces);
         assert_eq!(legacy.tab_width, DEFAULT_TAB_WIDTH);
     }
+}
+
+#[test]
+fn wrap_setting_survives_saving_and_loading_a_config_file() {
+    let dir = std::env::temp_dir().join(format!("ride_wrap_config_{}", std::process::id()));
+    let path = dir.join("ride.json");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(&path, "{}").unwrap();
+    assert!(Config::load_from(&path).wrap_lines);
+    for wrap_lines in [false, true] {
+        Config { wrap_lines, ..Config::default() }.save_to(&path);
+        assert_eq!(Config::load_from(&path).wrap_lines, wrap_lines);
+    }
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir(dir).unwrap();
 }
 
 /// «Новый проект»: тип читается первым; программе на Rust tvision-rs

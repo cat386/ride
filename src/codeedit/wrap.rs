@@ -138,10 +138,10 @@ impl WrappedLine {
     }
 
     fn col_at(&self, fragment: &Fragment, x: usize) -> usize {
-        self.clusters[fragment.clusters.clone()]
-            .iter()
-            .find(|c| c.x + c.width > fragment.x + x.saturating_sub(fragment.indent))
-            .map_or(fragment.cols.end, |c| c.cols.start)
+        let cells = &self.clusters[fragment.clusters.clone()];
+        let at = fragment.x + x.saturating_sub(fragment.indent);
+        let index = cells.partition_point(|c| c.x + c.width <= at);
+        cells.get(index).map_or(fragment.cols.end, |c| c.cols.start)
     }
 }
 
@@ -190,6 +190,7 @@ struct LineCache {
 }
 
 pub(super) struct Wrap {
+    pub enabled: bool,
     lang: Lang,
     cache: RefCell<LineCache>,
     anchor: VisualRow,
@@ -200,11 +201,11 @@ pub(super) struct Wrap {
 
 impl Wrap {
     pub fn new(lang: Lang) -> Self {
-        Self { lang, cache: RefCell::default(), anchor: VisualRow::default(), resize_top: None, drag: None, goal: None }
+        Self { enabled: true, lang, cache: RefCell::default(), anchor: VisualRow::default(), resize_top: None, drag: None, goal: None }
     }
 
     pub fn line(&self, editor: &Editor, index: usize) -> Rc<WrappedLine> {
-        let width = editor.vs.size.x.max(1) as usize;
+        let width = if self.enabled { editor.vs.size.x.max(1) as usize } else { usize::MAX };
         let key = (editor.revision(), width, editor.tab_width());
         let mut cache = self.cache.borrow_mut();
         if cache.key != Some(key) {
@@ -258,7 +259,9 @@ impl Wrap {
     fn set_top(&mut self, editor: &mut Editor, row: VisualRow) {
         self.anchor = row;
         editor.delta.y = row.line as i32;
-        editor.delta.x = 0;
+        if self.enabled {
+            editor.delta.x = 0;
+        }
     }
 
     fn rows(&self, editor: &Editor) -> Vec<VisualRow> {
@@ -273,6 +276,9 @@ impl Wrap {
     }
 
     pub fn sync(&mut self, editor: &mut Editor, reveal: bool) {
+        if reveal && !self.enabled {
+            editor.track_cursor(false);
+        }
         let caret = self.row_at_pos(editor, editor.cursor());
         let top = self.top(editor);
         let height = editor.vs.size.y.max(1);
@@ -292,8 +298,12 @@ impl Wrap {
         let visual = self.row_at_pos(editor, pos);
         let y = self.rows(editor).iter().position(|row| *row == visual)?;
         let line = self.line(editor, pos.line);
-        let x = line.x_at(&line.fragments[visual.part], pos.col).min(editor.vs.size.x.saturating_sub(1).max(0) as usize);
-        Some(Point::new(x as i32, y as i32))
+        let x = line.x_at(&line.fragments[visual.part], pos.col) as i32 - editor.delta.x;
+        let last = editor.vs.size.x - 1;
+        if !self.enabled && !(0..=last).contains(&x) {
+            return None;
+        }
+        Some(Point::new(x.min(last), y as i32))
     }
 }
 
@@ -321,7 +331,7 @@ impl CodeEditor {
         let row = if exact { rows.get(index)? } else { rows.get(index).or_else(|| rows.last())? };
         let line = self.wrap.line(editor, row.line);
         let fragment = &line.fragments[row.part];
-        let x = local.x.max(0) as usize;
+        let x = (local.x + editor.delta.x).max(0) as usize;
         let end = fragment.screen_end();
         if exact && (x < fragment.indent || x > end || (x == end && row.part + 1 < line.fragments.len())) {
             return None;
@@ -344,11 +354,32 @@ impl CodeEditor {
                 if !end_marker && (to <= f.cols.start || from >= f.cols.end) {
                     return None;
                 }
-                let x = layout.x_at(f, from.max(f.cols.start)) as i32;
-                let end = (layout.x_at(f, to.min(f.cols.end)) as i32).max(x + 1).min(limit);
+                let offset = self.fe.editor.delta.x;
+                let start = layout.x_at(f, from.max(f.cols.start)) as i32 - offset;
+                let x = start.max(0);
+                let end = (layout.x_at(f, to.min(f.cols.end)) as i32 - offset).max(start + 1).min(limit);
                 (end > x).then_some((Point::new(x, y as i32), end - x))
             })
             .collect()
+    }
+
+    pub(crate) fn set_wrap_lines(&mut self, enabled: bool) {
+        if enabled == self.wrap.enabled {
+            return;
+        }
+        let top = self.visual_top();
+        self.wrap.enabled = enabled;
+        self.wrap.resize_top = None;
+        self.wrap.goal = None;
+        self.hover = None;
+        use tvision::View;
+
+        let editor = &mut self.fe.editor;
+        editor.h_scroll = if enabled { None } else { self.horizontal_scroll };
+        // Сбросить кэш сообщений о полосах прокрутки после их подключения.
+        editor.change_bounds(editor.vs.bounds());
+        self.restore_visual_top(top);
+        self.wrap.sync(&mut self.fe.editor, true);
     }
 
     pub(crate) fn set_tab_width(&mut self, width: usize) {

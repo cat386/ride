@@ -446,6 +446,73 @@ fn compact_wrapped_continuation_supports_clicks_and_keyboard_selection() {
 }
 
 #[test]
+fn wrap_setting_updates_open_and_new_editors_in_80_by_24() {
+    let mut t = T::compact("wrap_setting");
+    let source = format!("head{}\t界end_marker\nnext_line\n", "x".repeat(145));
+    let open = |t: &mut T, name| {
+        let path = t.dir.join(name);
+        std::fs::write(&path, &source).unwrap();
+        t.ide.open_file(&mut t.app, &path, None).unwrap()
+    };
+    let first = open(&mut t, "first.txt");
+    let second = open(&mut t, "second.txt");
+    t.pump();
+    assert!(t.screen().contains("end_marker"));
+    let from = Pos::new(0, 3);
+    let to = Pos::new(0, 10);
+    for id in [first, second] {
+        t.app.find_mut::<CodeWindow>(id).unwrap().editor_mut().fe.editor.set_select(from, to);
+    }
+    let toggle = |t: &mut T| {
+        t.app.put_event(Event::command_event(CM_OPTIONS));
+        t.app.put_event(Event::KeyDown(KeyEvent::new(Key::PgUp, Mods::CTRL)));
+        for _ in 0..6 {
+            t.app.put_event(Event::KeyDown(kb::key(Key::Down)));
+        }
+        t.app.put_event(Event::KeyDown(kb::key(Key::Char(' '))));
+        t.app.put_event(Event::KeyDown(kb::ENTER));
+        t.pump();
+    };
+    toggle(&mut t);
+    assert!(!t.ide.cfg.wrap_lines);
+    for id in [first, second] {
+        let ed = &t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor;
+        assert!(ed.h_scroll.is_some());
+        assert_eq!(ed.selection(), Some((from, to)));
+        assert_eq!(ed.cursor(), to);
+        assert_eq!(ed.text(), source);
+        assert!(!ed.modified);
+    }
+
+    let third = open(&mut t, "third.txt");
+    t.pump();
+    assert!(!t.screen().contains("end_marker"));
+    let window = t.app.find::<CodeWindow>(third).unwrap();
+    let bar_id = window.editor().fe.editor.h_scroll.unwrap();
+    let bar = t.app.find::<ScrollBar>(bar_id).unwrap();
+    assert!(bar.vs.is_visible());
+    let pos = t.app.desktop().group.vs.origin + window.vs().origin + bar.vs.origin + Point::new(bar.vs.size.x - 1, 0);
+    let mouse = MouseEvent { pos, buttons: tvision::event::MB_LEFT, double: false, mods: Mods::NONE, wheel: 0 };
+    t.app.put_event(Event::MouseDown(mouse));
+    t.app.put_event(Event::MouseUp(mouse));
+    t.pump();
+    assert_eq!(t.app.find::<CodeWindow>(third).unwrap().editor().fe.editor.delta.x, 1);
+    t.key(kb::key(Key::End));
+    assert!(t.app.find::<CodeWindow>(third).unwrap().editor().fe.editor.delta.x > 1);
+    assert!(t.screen().contains("end_marker"));
+
+    toggle(&mut t);
+    assert!(t.ide.cfg.wrap_lines);
+    assert!(!t.app.find::<ScrollBar>(bar_id).unwrap().vs.is_visible());
+    for id in [first, second, third] {
+        let ed = &t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor;
+        assert!(ed.h_scroll.is_none());
+        assert_eq!(ed.delta.x, 0);
+        assert_eq!(ed.text(), source);
+    }
+}
+
+#[test]
 fn tab_options_apply_to_open_and_new_editors_without_touching_text() {
     let mut t = T::new("tab_options");
     let path = t.dir.join("src/tabs.txt");

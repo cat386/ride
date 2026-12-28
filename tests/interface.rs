@@ -335,3 +335,46 @@ fn editor_soft_wrap_realigns_arguments_without_changing_selection_or_file() {
     std::fs::remove_file(path).unwrap();
     std::fs::remove_dir(dir).unwrap();
 }
+
+#[test]
+fn horizontal_scroll_follows_cursor_and_updates_range_on_resize() {
+    use ride::codeedit::CodeWindow;
+    use tvision::platform::RawEvent;
+
+    let mut backend = HeadlessBackend::new(80, 24);
+    backend.esc_budget = 0;
+    backend.input.push_back(RawEvent::Resize(Point::new(120, 40)));
+    let mut app = Program::new(Box::new(backend), Some(menu_bar()), Some(status_line()));
+    let mut ide = Ide::new(Config { lsp_enabled: false, wrap_lines: false, ..Config::default() }, true);
+    ide.startup(&mut app, vec![]);
+    let id = ide.open_file(&mut app, std::path::Path::new(""), None).unwrap();
+    let source = format!("\t{}界TAIL\nnext_line\n", "x".repeat(145));
+    let editor = &mut app.find_mut::<CodeWindow>(id).unwrap().editor_mut().fe.editor;
+    editor.set_text(&source);
+    let at = Pos::new(0, editor.line(0).chars().count());
+    editor.set_select(Pos::new(0, at.col - 4), at);
+    editor.track_cursor(false);
+    let expected = (editor.cursor(), editor.selection(), editor.revision());
+    let offset = editor.delta.x;
+    assert!(offset > 0);
+    app.redraw();
+    assert!(app.screen_text().contains("界TAIL"));
+
+    for _ in 0..20 {
+        app.step(&mut ide);
+        if app.desktop().group.vs.size == Point::new(120, 38) {
+            break;
+        }
+    }
+    app.pump(&mut ide);
+    assert_eq!(app.desktop().group.vs.size, Point::new(120, 38));
+    let ed = &app.find::<CodeWindow>(id).unwrap().editor().fe.editor;
+    assert_eq!((ed.cursor(), ed.selection(), ed.revision()), expected);
+    assert_eq!(ed.text(), source);
+    assert!(ed.delta.x < offset);
+    assert!((0..ed.vs.size.x).contains(&ed.vs.cursor.x));
+    let bar = app.find::<ScrollBar>(ed.h_scroll.unwrap()).unwrap();
+    assert_eq!(bar.max, ed.col_to_x(at.line, at.col) as i32 + 1 - ed.vs.size.x);
+    assert_eq!(bar.value, ed.delta.x);
+    assert!(app.screen_text().contains("界TAIL"));
+}

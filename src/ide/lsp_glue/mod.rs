@@ -175,6 +175,7 @@ pub struct HoverKey {
     text: String,
     /// Прокрутка редактора.
     scroll: Pos,
+    scroll_x: i32,
     size: Point,
     /// Координаты мыши внутри редактора.
     local: Point,

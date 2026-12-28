@@ -381,40 +381,68 @@ fn cursor_line_and_column_highlight() {
     assert_eq!(at(&t, xa + 4, ya), at(&t, xa + 3, ya));
 }
 
-/// Курсор у скобки — обе скобки пары другим цветом; курсор не у скобки —
-/// подсветки нет. Выделение текста при этом не появляется.
 #[test]
-fn horizontal_scroll_limit_tracks_line_width_after_edit_undo_and_redo() {
-    let mut t = T::new("line_width_cache");
+fn wrapped_rows_follow_edit_undo_and_redo() {
+    let mut t = T::compact("wrap_edit_undo");
     let path = t.dir.join("src/widths.txt");
-    std::fs::write(&path, format!("\t{}\n{}\n", "界".repeat(90), "x".repeat(140))).unwrap();
+    let first = format!("\t{} wide_end", "界".repeat(90));
+    std::fs::write(&path, format!("{first}\n{} ascii_end\n", "x".repeat(140))).unwrap();
     let id = t.ide.open_file(&mut t.app, &path, None).unwrap();
     t.pump();
 
-    let assert_width = |t: &T, width: i32| {
-        let e = &t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor;
-        let scrollbar = t.app.find::<ScrollBar>(e.h_scroll.unwrap()).unwrap();
-        assert_eq!(scrollbar.max, (width + 1 - e.vs.size.x).max(0), "{}", e.text());
+    let check = |t: &T, has_first| {
+        let editor = &t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor;
+        assert!(editor.h_scroll.is_none());
+        let screen = t.screen();
+        assert_eq!(screen.contains("wide_end"), has_first, "{screen}");
+        assert!(screen.contains("ascii_end"), "{screen}");
     };
-    assert_width(&t, 184);
-
-    let editor = &mut t.app.find_mut::<CodeWindow>(id).unwrap().editor_mut().fe.editor;
-    editor.set_select(Pos::new(0, 0), Pos::new(1, 0));
+    check(&t, true);
+    t.app.find_mut::<CodeWindow>(id).unwrap().editor_mut().fe.editor.set_select(Pos::new(0, 0), Pos::new(1, 0));
     t.cmd(cm::CLEAR);
-    assert_width(&t, 140);
+    check(&t, false);
     t.cmd(cm::UNDO);
-    assert_width(&t, 184);
+    check(&t, true);
     t.cmd(cm::REDO);
-    assert_width(&t, 140);
+    check(&t, false);
+}
 
-    let editor = &mut t.app.find_mut::<CodeWindow>(id).unwrap().editor_mut().fe.editor;
-    editor.set_text("short\n");
-    t.key(kb::key(Key::Right));
-    assert_width(&t, 5);
-    let editor = &mut t.app.find_mut::<CodeWindow>(id).unwrap().editor_mut().fe.editor;
-    editor.insert_text(&format!("\n{}\n", "界".repeat(100)), false);
-    t.key(kb::key(Key::Right));
-    assert_width(&t, 200);
+#[test]
+fn compact_wrapped_continuation_supports_clicks_and_keyboard_selection() {
+    let mut t = T::compact("wrap_click_and_keys");
+    let id = t.ide.open_file(&mut t.app, std::path::Path::new(""), None).unwrap();
+    let window = t.app.find_mut::<CodeWindow>(id).unwrap();
+    let window_origin = window.vs().origin + t.app.desktop().group.vs.origin;
+    let window = t.app.find_mut::<CodeWindow>(id).unwrap();
+    let editor = &mut window.editor_mut().fe.editor;
+    let width = editor.vs.size.x as usize;
+    let origin = window_origin + editor.vs.origin;
+    editor.set_text(&format!("{}👩‍💻z\nnext\n", "x".repeat(width)));
+    t.pump();
+    let screen = t.screen();
+    let row = screen.lines().nth(origin.y as usize + 1).unwrap();
+    assert!(row.contains('👩'), "{screen}");
+    assert_eq!(row.chars().position(|ch| ch == '👩'), Some(origin.x as usize + 4), "{screen}");
+    assert_eq!(row.chars().nth(origin.x as usize - 2), Some(' '), "{screen}");
+
+    let mouse = MouseEvent {
+        pos: origin + Point::new(5, 1),
+        buttons: tvision::event::MB_LEFT,
+        double: false,
+        mods: Mods::NONE,
+        wheel: 0,
+    };
+    t.app.put_event(Event::MouseDown(mouse));
+    t.app.put_event(Event::MouseUp(mouse));
+    t.pump();
+    let cursor = |t: &T| t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor.cursor();
+    assert_eq!(cursor(&t), Pos::new(0, width));
+    t.key(KeyEvent::new(Key::Right, Mods::SHIFT));
+    assert_eq!(cursor(&t), Pos::new(0, width + 3));
+    let editor = &t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor;
+    assert_eq!(editor.selection(), Some((Pos::new(0, width), Pos::new(0, width + 3))));
+    t.key(kb::key(Key::Up));
+    assert_eq!(cursor(&t), Pos::new(0, 6));
 }
 
 #[test]
@@ -2085,13 +2113,12 @@ fn compact_panel_shortcuts_open_switch_and_return_to_the_same_editor() {
     t.app.focus(primary);
     let editor = t.app.find_mut::<CodeWindow>(primary).unwrap();
     editor.goto(61, 110);
-    editor.editor_mut().fe.editor.scroll_to(83, 54);
     let state = |t: &T| {
         let editor = t.app.find::<CodeWindow>(primary).unwrap().editor();
         (editor.fe.editor.cursor(), editor.fe.editor.delta)
     };
     let expected = state(&t);
-    assert!(expected.1.x > 0 && expected.1.y > 0, "{expected:?}");
+    assert!(expected.1.x == 0 && expected.1.y > 0, "{expected:?}");
     let panel_id = |t: &T, key| match key {
         '1' => t.ide.project_win,
         '2' => t.ide.messages,

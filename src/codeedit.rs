@@ -20,6 +20,7 @@ mod menu;
 mod pairs;
 mod view;
 mod window;
+mod wrap;
 
 pub use crate::names::is_ident_char;
 pub use completion::{Completion, AUTO_COMPLETE, COMPLETION_ROWS};

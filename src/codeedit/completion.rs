@@ -192,8 +192,9 @@ impl CodeEditor {
         let label_w = c.shown.iter().map(|&i| c.items[i].label.chars().count()).max().unwrap_or(0);
         let detail_w = c.shown.iter().map(|&i| c.items[i].detail.chars().count()).max().unwrap_or(0).min(30);
         let w = (label_w + if detail_w > 0 { detail_w + 2 } else { 0 } + 4).clamp(16, 64).min(size.x.max(1) as usize) as i32;
-        let cur_row = e.cursor().line as i32 - e.delta.y;
-        let x0 = e.col_to_x(c.start.line, c.start.col) as i32 - e.delta.x - 2;
+        let Some(caret) = self.visual_point(e.cursor()) else { return Vec::new() };
+        let cur_row = caret.y;
+        let x0 = self.visual_point(c.start).filter(|p| p.y == cur_row).unwrap_or(caret).x - 2;
         let x = x0.clamp(0, (size.x - w).max(0));
         // Под курсором, если помещается; иначе — над ним.
         let y = if cur_row + 1 + rows as i32 <= size.y { cur_row + 1 } else { (cur_row - rows as i32).max(0) };

@@ -20,6 +20,7 @@ pub struct Gutter {
     /// Точки останова (номера строк с 0) — «♦», важнее пометки ошибки.
     pub breaks: Vec<usize>,
     pub execution: Option<usize>,
+    pub(super) visual: std::cell::RefCell<Vec<(usize, bool)>>,
 }
 
 impl Gutter {
@@ -27,7 +28,7 @@ impl Gutter {
     pub fn new(bounds: Rect) -> Self {
         let mut vs = ViewState::new(bounds);
         vs.grow_mode = gf::GROW_HI_Y;
-        Gutter { vs, top: 0, count: 1, cur: 0, marks: Vec::new(), breaks: Vec::new(), execution: None }
+        Gutter { vs, top: 0, count: 1, cur: 0, marks: Vec::new(), breaks: Vec::new(), execution: None, visual: Default::default() }
     }
 }
 
@@ -43,11 +44,11 @@ impl View for Gutter {
         let execution = if wide { with_fg256(base, 142) } else { with_fore(base, 10) };
         let warn = if wide { with_fg256(base, 214) } else { with_fore(base, 14) };
         let w = self.vs.size.x.max(1) as usize;
+        let visual = self.visual.borrow();
         for row in 0..self.vs.size.y {
-            let li = self.top + row as usize;
             let mut b = DrawBuffer::new(w);
             b.move_char(0, ' ', dim, w);
-            if li < self.count {
+            if let Some(&(li, true)) = visual.get(row as usize) {
                 let s = format!("{:>width$}", li + 1, width = w.saturating_sub(2));
                 b.move_str(1, &s, if li == self.cur { cur } else { dim });
                 if self.execution == Some(li) {

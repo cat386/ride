@@ -48,8 +48,8 @@ fn hover_symbol_hit_test_handles_tabs_unicode_and_scroll() {
     assert_eq!(symbol_at(&ed, Point::new(25, 0)), None);
     assert_eq!(symbol_at(&ed, Point::new(0, 1)), None);
     assert_eq!(symbol_at(&ed, Point::new(0, 5)), None);
-    ed.fe.editor.delta = Point::new(tab + 5, 0);
-    assert_eq!(symbol_at(&ed, Point::new(0, 0)), Some(Pos::new(0, 4)));
+    ed.fe.editor.vs.size.x = tab + 5;
+    assert_eq!(symbol_at(&ed, Point::new(0, 1)), Some(Pos::new(0, 4)));
     ed.fe.editor.delta = Point::new(0, 2);
     assert_eq!(symbol_at(&ed, Point::new(1, 0)), Some(Pos::new(2, 1)));
 }

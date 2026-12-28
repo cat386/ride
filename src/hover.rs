@@ -177,14 +177,9 @@ pub fn activate(pointer: &SharedPointer, ed: &CodeEditor, at: Pos, local: Point)
     // Участок текста в экранных координатах — область, уход мыши из которой
     // (и из рамки подсказки) закрывает подсказку. Невидимые части отбрасываются.
     let mut add_span = |line: usize, c0: usize, c1: usize| {
-        let y = line as i32 - e.delta.y;
-        if y < 0 || y >= e.vs.size.y {
-            return;
-        }
-        let x0 = e.col_to_x(line, c0) as i32 - e.delta.x;
-        let x1 = (e.col_to_x(line, c1) as i32 - e.delta.x).max(x0 + 1);
-        if x1 > 0 && x0 < e.vs.size.x {
-            source.push(Rect::new(origin.x + x0.max(0), origin.y + y, origin.x + x1.min(e.vs.size.x), origin.y + y + 1));
+        for (start, width) in ed.visual_spans(line, c0, c1) {
+            let start = origin + start;
+            source.push(Rect::new(start.x, start.y, start.x + width, start.y + 1));
         }
     };
     // Под мышью диагностика — её участки; иначе слово под мышью (или один символ).
@@ -354,34 +349,7 @@ pub fn symbol_at(ed: &CodeEditor, local: Point) -> Option<Pos> {
 /// Позиция любой ячейки текста, включая пробел, табуляцию и ровно одну
 /// ячейку за концом строки для видимого маркера пустого диапазона.
 pub fn position_at(ed: &CodeEditor, local: Point) -> Option<Pos> {
-    let e = &ed.fe.editor;
-    if local.x < 0 || local.y < 0 || local.x >= e.vs.size.x || local.y >= e.vs.size.y {
-        return None;
-    }
-    // delta хранит смещение прокрутки: y — строки, x — экранные ячейки.
-    // Складываем смещения до поиска символа; модель редактора держит их
-    // неотрицательными, а local выше проверена на попадание в видимую область.
-    let line = (local.y + e.delta.y) as usize;
-    if line >= e.line_count() {
-        return None;
-    }
-    let x = (local.x + e.delta.x) as usize;
-    let mut left = 0;
-    // chars() даёт индекс Unicode-символа, а left считает экранные ячейки.
-    // Это разные величины для табуляции и широких символов, например иероглифов.
-    for (col, ch) in e.line(line).chars().enumerate() {
-        // Табуляция идёт до следующей позиции от начала строки,
-        // а не от левого края экрана. Минимум одна ячейка согласован
-        // с отрисовкой редактора; полноценный разбор графем здесь не выполняется.
-        let width = if ch == '\t' { e.tab_width() - left % e.tab_width() } else { tvision::text::char_width(ch).max(1) };
-        // Попадание в любую ячейку широкого символа возвращает один и тот же
-        // индекс. Пробелы и табуляция сохраняют собственную позицию диагностики.
-        if x < left + width {
-            return Some(Pos::new(line, col));
-        }
-        left += width;
-    }
-    (x == left).then(|| Pos::new(line, e.line(line).chars().count()))
+    ed.visual_hit(local, true)
 }
 
 /// Данные подсказки для отрисовки поверх текста, без собственного View.

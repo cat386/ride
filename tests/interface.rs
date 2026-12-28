@@ -267,3 +267,71 @@ fn compact_layout_restores_wide_bounds_and_editor_position_after_resize() {
     assert!(editor.editor().fe.editor.modified);
     assert_eq!(editor.editor().fe.editor.text(), source);
 }
+
+#[test]
+fn editor_soft_wrap_realigns_arguments_without_changing_selection_or_file() {
+    use ride::codeedit::CodeWindow;
+    use tvision::platform::RawEvent;
+
+    let wide_size = Point::new(120, 40);
+    let mut backend = HeadlessBackend::new(wide_size.x, wide_size.y);
+    backend.esc_budget = 0;
+    backend.input.push_back(RawEvent::Resize(Point::new(80, 24)));
+    backend.input.push_back(RawEvent::Resize(wide_size));
+    let mut app = Program::new(Box::new(backend), Some(menu_bar()), Some(status_line()));
+    let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+    ide.startup(&mut app, vec![]);
+    let dir = std::env::temp_dir().join(format!("ride_soft_wrap_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("wrap.txt");
+    let prefix = format!("{}\t", "word ".repeat(17));
+    let call = format!("\t{}(界, {}continued)\n", "n".repeat(59), "argument_".repeat(5));
+    let source = format!("{prefix}界e\u{301}👩‍💻 tail\n{call}");
+    std::fs::write(&path, &source).unwrap();
+    let id = ide.open_file(&mut app, &path, None).unwrap();
+    let window = app.find_mut::<CodeWindow>(id).unwrap();
+    window.change_bounds(Rect::new(1, 1, 114, 35));
+    let ed = &mut window.editor_mut().fe.editor;
+    ed.set_select(Pos::new(0, prefix.len()), Pos::new(0, prefix.len() + 6));
+    let expected = (ed.cursor(), ed.selection(), ed.revision());
+    AppHandler::idle(&mut ide, &mut app);
+
+    let step_to = |app: &mut Program, ide: &mut Ide, size: Point| {
+        for _ in 0..20 {
+            app.step(ide);
+            if app.desktop().group.vs.size == size {
+                return;
+            }
+        }
+        panic!("Размер рабочего стола не изменился до {size:?}");
+    };
+    let check = |app: &Program| {
+        let ed = &app.find::<CodeWindow>(id).unwrap().editor().fe.editor;
+        assert_eq!((ed.cursor(), ed.selection(), ed.revision()), expected);
+        assert_eq!(ed.text(), source);
+        assert!(!ed.modified);
+        assert_eq!(ed.delta.x, 0);
+        let screen = app.screen_text();
+        let tail = screen.lines().position(|row| row.contains("tail")).unwrap_or_else(|| panic!("{screen}"));
+        let start = screen.lines().position(|row| row.contains("word word")).unwrap();
+        let arguments = screen.lines().find(|row| row.contains("argument_")).unwrap();
+        let argument_x = arguments.find("argument_").unwrap();
+        let indent = tvision::text::str_width(&arguments[..argument_x]) as i32
+            - app.find::<CodeWindow>(id).unwrap().vs().origin.x
+            - app.desktop().group.vs.origin.x
+            - ed.vs.origin.x;
+        (tail - start, indent)
+    };
+
+    step_to(&mut app, &mut ide, Point::new(80, 22));
+    app.redraw();
+    assert_eq!(check(&app), (1, 8));
+    step_to(&mut app, &mut ide, Point::new(120, 38));
+    app.redraw();
+    assert_eq!(check(&app), (0, 64));
+    app.put_event(Event::command_event(cm::SAVE));
+    app.pump(&mut ide);
+    assert_eq!(std::fs::read(&path).unwrap(), source.as_bytes());
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+}

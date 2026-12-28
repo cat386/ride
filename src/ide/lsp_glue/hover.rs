@@ -14,7 +14,8 @@ impl Ide {
                 app.find::<CodeWindow>(key.win).is_none_or(|w| {
                     let e = w.editor();
                     w.path() != key.path
-                        || e.fe.editor.delta != key.scroll
+                        || e.visual_top() != key.scroll
+                        || e.vs().size != key.size
                         || e.fe.editor.text() != key.text
                         || e.completion.is_some()
                         || (self.lsp_state.pointer.borrow().active.is_some() && e.hover.is_none())
@@ -52,7 +53,8 @@ impl Ide {
                     pos,
                     path: w.path(),
                     text: e.fe.editor.text(),
-                    scroll: e.fe.editor.delta,
+                    scroll: e.visual_top(),
+                    size: e.vs().size,
                     local,
                 })
             })

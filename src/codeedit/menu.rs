@@ -4,7 +4,6 @@
 
 use std::rc::Rc;
 
-use tvision::event::MB_LEFT;
 use tvision::*;
 
 use crate::cmds::*;
@@ -33,19 +32,9 @@ impl CodeEditor {
     /// Правый щелчок: вне выделения курсор переходит в точку щелчка (и
     /// выделение снимается), внутри — выделение остаётся; затем меню.
     pub(super) fn right_click(&mut self, m: MouseEvent, ctx: &mut Ctx) {
-        let before = self.fe.editor.selection().map(|(a, b)| {
-            let cur = self.fe.editor.cursor();
-            let anchor = if cur == b { a } else { b };
-            (a, b, anchor, cur)
-        });
-        // Перевод точки щелчка в позицию текста — обычным щелчком левой.
-        let left = MouseEvent { buttons: MB_LEFT, double: false, mods: Mods::NONE, ..m };
-        self.fe.handle_event(&mut Event::MouseDown(left), ctx);
-        self.fe.handle_event(&mut Event::MouseUp(left), ctx);
-        let p = self.fe.editor.cursor();
-        if let Some((a, b, anchor, cur)) = before {
-            if a <= p && p <= b {
-                self.fe.editor.set_select(anchor, cur);
+        if let Some(p) = self.visual_hit(self.fe.editor.vs.make_local(m.pos), false) {
+            if self.fe.editor.selection().is_none_or(|(a, b)| p < a || p > b) {
+                self.fe.editor.set_select(p, p);
                 self.resync(ctx);
             }
         }
@@ -56,6 +45,7 @@ impl CodeEditor {
     pub(super) fn menu_at_cursor(&mut self, ctx: &mut Ctx) {
         // Курсор на экране — по текущей позиции в тексте.
         self.resync(ctx);
+        self.wrap.sync(&mut self.fe.editor, true);
         let vs = &self.fe.editor.vs;
         let pos = vs.origin + vs.cursor + Point::new(0, 1);
         self.popup(pos, ctx);

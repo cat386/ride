@@ -1009,10 +1009,20 @@ impl SearchResultsWindow {
         list.vs.grow_mode = gf::GROW_HI_X | gf::GROW_HI_Y;
         let list_id = win.add(list);
         win.add(Relay::new(list_id, CM_SEARCH_GOTO));
-        Self { win, list_id, entries: Rc::default(), labels: Vec::new(), groups: ResultGroups::default() }
+        Self {
+            win,
+            list_id,
+            entries: Rc::default(),
+            labels: Vec::new(),
+            groups: ResultGroups::default(),
+        }
     }
 
-    pub(crate) fn set_results(&mut self, entries: Rc<[MsgEntry]>, shown: Vec<String>) {
+    pub(crate) fn set_results(
+        &mut self,
+        entries: Rc<[MsgEntry]>,
+        shown: Vec<String>,
+    ) {
         let mut groups = Vec::new();
         let mut first = None;
         let mut i = 0;
@@ -1024,10 +1034,19 @@ impl SearchResultsWindow {
             let row = i;
             first.get_or_insert(row);
             i += 1;
-            while entries.get(i).and_then(|e| e.loc.as_ref()).is_some_and(|(path, _, _)| path == file) {
+            while entries
+                .get(i)
+                .and_then(|e| e.loc.as_ref())
+                .is_some_and(|(path, _, _)| path == file)
+            {
                 i += 1;
             }
-            groups.push(ResultGroup { row, end: i, total: i - row - 1, failed: None });
+            groups.push(ResultGroup {
+                row,
+                end: i,
+                total: i - row - 1,
+                failed: None,
+            });
         }
         self.entries = entries;
         self.labels = shown;
@@ -1037,12 +1056,17 @@ impl SearchResultsWindow {
 
     fn render(&mut self, first: usize) {
         if let Some(list) = self.win.group.find_mut::<ListBox>(self.list_id) {
-            self.groups.render(list, self.labels.len(), first, None, |row| &self.labels[row]);
+            self.groups.render(list, self.labels.len(), first, None, |row| {
+                &self.labels[row]
+            });
         }
     }
 
     pub(crate) fn can_open_source(&self) -> bool {
-        self.win.group.current_view().is_some_and(|view| view.vs().id == self.list_id)
+        self.win
+            .group
+            .current_view()
+            .is_some_and(|view| view.vs().id == self.list_id)
             && self.selected().is_some()
     }
 
@@ -1057,7 +1081,12 @@ impl View for SearchResultsWindow {
 
     fn handle_event(&mut self, ev: &mut Event, ctx: &mut Ctx) {
         if let Event::KeyDown(key) = ev {
-            if let Some(list) = self.win.group.find::<ListBox>(self.list_id).filter(|list| list.vs.is_focused()) {
+            if let Some(list) = self
+                .win
+                .group
+                .find::<ListBox>(self.list_id)
+                .filter(|list| list.vs.is_focused())
+            {
                 if self.groups.toggle(list.focused, *key) {
                     self.render(0);
                     ev.clear();
@@ -1094,35 +1123,58 @@ impl TestResultsWindow {
         list.vs.help_ctx = HC_TEST_RESULTS;
         list.vs.grow_mode = gf::GROW_HI_X | gf::GROW_HI_Y;
         let list_id = win.add(list);
-        let filter = win.add(CheckBoxes::check_boxes(Rect::new(1, 1, interior.b.x.min(25), 2), &["Только упа~в~шие"]));
+        let filter = win.add(CheckBoxes::check_boxes(
+            Rect::new(1, 1, interior.b.x.min(25), 2),
+            &["Только упа~в~шие"],
+        ));
         win.add(Relay::new(list_id, CM_TEST_GOTO));
         let y = interior.b.y;
         let mut retry = Button::new(
             Rect::new(1, y + 1, (interior.b.x - 1).clamp(2, 24), y + 2),
-            "Повторить упавшие", CM_TEST_FAILED, bf::COMPACT,
+            "Повторить упавшие",
+            CM_TEST_FAILED,
+            bf::COMPACT,
         );
         retry.vs.grow_mode = gf::GROW_LO_Y | gf::GROW_HI_Y;
         win.add(retry);
         win.select(list_id);
-        Self { win, list_id, rows: Vec::new(), filter, only_failed: false, groups: ResultGroups::default(), failures: Default::default() }
+        Self {
+            win,
+            list_id,
+            rows: Vec::new(),
+            filter,
+            only_failed: false,
+            groups: ResultGroups::default(),
+            failures: Default::default(),
+        }
     }
 
     pub(crate) fn set_results(&mut self, report: crate::testresults::Report) {
         self.rows = report.rows;
         self.failures = report.failures;
         self.groups.reset(report.groups);
-        let first = self.rows.iter().position(|row| row.1.is_some()).unwrap_or(0);
+        let first =
+            self.rows.iter().position(|row| row.1.is_some()).unwrap_or(0);
         self.render(first);
     }
 
     fn render(&mut self, first: usize) {
         if let Some(list) = self.win.group.find_mut::<ListBox>(self.list_id) {
-            self.groups.render(list, self.rows.len(), first, self.only_failed.then_some(&self.failures), |row| &self.rows[row].0);
+            self.groups.render(
+                list,
+                self.rows.len(),
+                first,
+                self.only_failed.then_some(&self.failures),
+                |row| &self.rows[row].0,
+            );
         }
     }
 
     pub(crate) fn can_open_source(&self) -> bool {
-        self.win.group.current_view().is_some_and(|view| view.vs().id == self.list_id)
+        self.win
+            .group
+            .current_view()
+            .is_some_and(|view| view.vs().id == self.list_id)
             && self.selected().is_some()
     }
 
@@ -1137,7 +1189,12 @@ impl View for TestResultsWindow {
 
     fn handle_event(&mut self, ev: &mut Event, ctx: &mut Ctx) {
         if let Event::KeyDown(key) = ev {
-            if let Some(list) = self.win.group.find::<ListBox>(self.list_id).filter(|list| list.vs.is_focused()) {
+            if let Some(list) = self
+                .win
+                .group
+                .find::<ListBox>(self.list_id)
+                .filter(|list| list.vs.is_focused())
+            {
                 if self.groups.toggle(list.focused, *key) {
                     self.render(0);
                     ev.clear();

@@ -174,7 +174,8 @@ pub struct HoverKey {
     /// Текст файла в момент запроса.
     text: String,
     /// Прокрутка редактора.
-    scroll: Point,
+    scroll: Pos,
+    size: Point,
     /// Координаты мыши внутри редактора.
     local: Point,
 }

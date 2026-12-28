@@ -33,7 +33,6 @@ impl View for CodeEditor {
 
     fn draw(&self, dc: &mut DrawCtx) {
         let ed = &self.fe.editor;
-        let tab_width = ed.tab_width();
         let normal = dc.color(1);
         let selected = dc.color(2);
         let size = ed.vs.size;
@@ -54,9 +53,10 @@ impl View for CodeEditor {
         let cur_bg = shade_bg(normal);
         let hl_line = active && self.hl_line;
         // Экранный столбец курсора (с учётом табуляций и широких символов).
-        let cur_x = if active && self.hl_col { Some(ed.col_to_x(cur.line, cur.col)) } else { None };
-        let top = ed.delta.y.max(0) as usize;
-        let dx = ed.delta.x.max(0) as usize;
+        let cursor = self.visual_point(cur);
+        let cur_x = cursor.filter(|_| active && self.hl_col).map(|p| p.x as usize);
+        let rows = self.visual_rows();
+        let top = rows.first().map_or(0, |row| row.line);
         // Состояние разбора на первой видимой строке. Немного строк выше
         // экрана — прямой разбор (он не дороже сверки кэша с текстом), много —
         // кэш: после изменения ревизии сверяет текст и разбирает только
@@ -98,95 +98,78 @@ impl View for CodeEditor {
             find_pair(|i| ed.line(i), n, self.lang, cur, Some(&mut start))
         };
         let pair_attr = if wide { attr256(231, 28) } else { attr(15, 2) };
+        let mut classes = Vec::new();
+        let mut highlighted = None;
         for row in 0..size.y {
             let mut b = DrawBuffer::new(w);
-            let li = top + row as usize;
-            let on_line = hl_line && li == cur.line;
-            // Фон ячейки: строка или столбец курсора.
+            let on_line = hl_line && cursor.is_some_and(|p| p.y == row);
             let shade = |a: Attr, x: usize, cw: usize| {
-                let on_col = cur_x.map(|cx| cx >= x && cx < x + cw).unwrap_or(false);
-                if on_line || on_col {
-                    with_bg_of(a, cur_bg)
-                } else {
-                    a
-                }
+                let on_col = cur_x.is_some_and(|cx| cx >= x && cx < x + cw);
+                if on_line || on_col { with_bg_of(a, cur_bg) } else { a }
             };
             b.move_char(0, ' ', if on_line { with_bg_of(normal, cur_bg) } else { normal }, w);
-            if let Some(cx) = cur_x {
-                if cx >= dx && cx - dx < w {
-                    b.move_char(cx - dx, ' ', with_bg_of(normal, cur_bg), 1);
-                }
+            if let Some(cx) = cur_x.filter(|&x| x < w) {
+                b.move_char(cx, ' ', with_bg_of(normal, cur_bg), 1);
             }
-            if li < n {
-                let line: Vec<char> = ed.line(li).chars().collect();
-                let classes = highlight_line(&line, &mut state, self.lang);
-                let in_sel = |col: usize| sel.map(|(a, bb)| Pos::new(li, col) >= a && Pos::new(li, col) < bb).unwrap_or(false);
-                // Диагностика на символе: ошибка «главнее» предупреждения.
+            if let Some(visual) = rows.get(row as usize) {
+                let li = visual.line;
+                let layout = self.wrap.line(ed, li);
+                let fragment = &layout.fragments[visual.part];
+                if highlighted != Some(li) {
+                    classes = highlight_line(&layout.chars, &mut state, self.lang);
+                    highlighted = Some(li);
+                }
+                let in_sel = |col: usize| sel.is_some_and(|(a, end)| Pos::new(li, col) >= a && Pos::new(li, col) < end);
                 let diag_at = |col: usize| -> Option<bool> {
-                    let mut r = None;
-                    for d in self.diags.iter().filter(|d| d.line == li) {
-                        let c1 = if d.c1 > d.c0 { d.c1 } else { d.c0 + 1 };
-                        if col >= d.c0 && col < c1 {
-                            r = Some(r.unwrap_or(false) || d.error);
-                        }
-                    }
-                    r
+                    self.diags.iter().filter(|d| d.line == li && col >= d.c0 && col < d.c1.max(d.c0 + 1)).map(|d| d.error).reduce(|a, b| a || b)
                 };
-                let mut x = 0usize;
-                for (ci, &c) in line.iter().enumerate() {
-                    let cw = if c == '\t' { tab_width - x % tab_width } else { tvision::text::char_width(c).max(1) };
-                    let mut attr = if in_sel(ci) { selected } else { class_attr(normal, classes.get(ci).copied().unwrap_or(Class::Normal)) };
-                    if !in_sel(ci) {
-                        match diag_at(ci) {
-                            Some(true) => attr = err_bg(attr),
-                            Some(false) => attr = warn_bg(attr),
-                            None => attr = shade(attr, x, cw),
+                for cluster in &layout.clusters[fragment.clusters.clone()] {
+                    let col = cluster.cols.start;
+                    let x = fragment.screen_x(cluster);
+                    let width = cluster.width.min(w.saturating_sub(x));
+                    if width == 0 { continue; }
+                    let mut attr = if in_sel(col) {
+                        selected
+                    } else {
+                        let color = class_attr(normal, classes.get(col).copied().unwrap_or(Class::Normal));
+                        match diag_at(col) {
+                            Some(true) => err_bg(color),
+                            Some(false) => warn_bg(color),
+                            None => shade(color, x, width),
                         }
-                    }
-                    if pair.is_some_and(|(a, bb)| a == Pos::new(li, ci) || bb == Pos::new(li, ci)) {
+                    };
+                    if pair.is_some_and(|(a, end)| a == Pos::new(li, col) || end == Pos::new(li, col)) {
                         attr = pair_attr;
                     }
-                    let vis_a = x.max(dx);
-                    let vis_b = (x + cw).min(dx + w);
-                    if vis_a < vis_b {
-                        if c == '\t' || vis_b - vis_a < cw {
-                            b.move_char(vis_a - dx, ' ', attr, vis_b - vis_a);
-                        } else {
-                            let mut tmp = [0u8; 4];
-                            b.move_str(x - dx, c.encode_utf8(&mut tmp), attr);
+                    if layout.chars[col] == '\t' || width < cluster.width {
+                        b.move_char(x, ' ', attr, width);
+                    } else if cluster.cols.len() == 1 && layout.chars[col].is_ascii_graphic() {
+                        b.move_char(x, layout.chars[col], attr, 1);
+                    } else if cluster.cols.len() == 1 {
+                        let mut buf = [0; 4];
+                        b.move_str(x, layout.chars[col].encode_utf8(&mut buf), attr);
+                    } else {
+                        let text: String = layout.chars[cluster.cols.clone()].iter().collect();
+                        b.move_str(x, &text, attr);
+                    }
+                }
+                if visual.part + 1 == layout.fragments.len() {
+                    let eol = layout.chars.len();
+                    let x = fragment.screen_end();
+                    if let Some((_, hint)) = self.hints.iter().find(|(line, _)| *line == li) {
+                        let at = x + 2;
+                        if at < w {
+                            let dim = if wide { with_fg256(normal, 244) } else { with_fore(normal, 8) };
+                            let dim = if on_line { with_bg_of(dim, cur_bg) } else { dim };
+                            b.move_str_limited(at, hint, dim, w - at);
                         }
                     }
-                    x += cw;
-                    if x >= dx + w {
-                        break;
-                    }
-                }
-                if let Some((a, bb)) = sel {
-                    let eol = Pos::new(li, line.len());
-                    if eol >= a && eol < bb && x >= dx && x - dx < w {
-                        b.move_char(x - dx, ' ', selected, 1);
-                    }
-                }
-                // Подсказка в тексте — серым через два пробела после конца строки.
-                if let Some((_, h)) = self.hints.iter().find(|(l, _)| *l == li) {
-                    let hx = x + 2;
-                    let dim = if wide { with_fg256(normal, 244) } else { with_fore(normal, 8) };
-                    let dim = if on_line { with_bg_of(dim, cur_bg) } else { dim };
-                    let chars: Vec<char> = h.chars().collect();
-                    // Видимая часть: подсказка может начинаться левее края при прокрутке.
-                    let skip = dx.saturating_sub(hx);
-                    let at = hx.max(dx) - dx;
-                    if at < w && skip < chars.len() {
-                        let vis: String = chars[skip..].iter().collect();
-                        b.move_str_limited(at, &vis, dim, w - at);
-                    }
-                }
-                // Диагностика «в конце строки» (например, нет `;`) — пробел с фоном.
-                if x >= dx && x - dx < w {
-                    match diag_at(line.len()) {
-                        Some(true) => b.move_char(x - dx, ' ', err_bg(normal), 1),
-                        Some(false) => b.move_char(x - dx, ' ', warn_bg(normal), 1),
-                        None => {}
+                    if x < w {
+                        if in_sel(eol) {
+                            b.move_char(x, ' ', selected, 1);
+                        } else if let Some(error) = diag_at(eol) {
+                            b.move_char(x, ' ', if error { err_bg(normal) } else { warn_bg(normal) }, 1);
+                        }
                     }
                 }
             }
@@ -214,6 +197,51 @@ impl View for CodeEditor {
     }
 
     fn handle_event(&mut self, ev: &mut Event, ctx: &mut Ctx) {
+        let cursor = self.fe.editor.cursor();
+        let revision = self.fe.editor.revision();
+        let viewport_input = matches!(ev, Event::KeyDown(_) | Event::MouseDown(_) | Event::MouseWheel(_));
+        self.handle_code_event(ev, ctx);
+        let reveal = cursor != self.fe.editor.cursor() || revision != self.fe.editor.revision();
+        if reveal || viewport_input {
+            self.wrap.resize_top = None;
+        }
+        self.wrap.sync(&mut self.fe.editor, reveal);
+    }
+
+    fn exec_result(&mut self, tag: u16, command: u16, view: Box<dyn View>, ctx: &mut Ctx) {
+        self.fe.exec_result(tag, command, view, ctx);
+        self.wrap.sync(&mut self.fe.editor, true);
+        // Ответ «Сохранить как»: файл записан под новым именем.
+        self.mark_saved();
+    }
+
+    fn update_commands(&self, ctx: &mut Ctx) {
+        self.fe.update_commands(ctx);
+    }
+
+    fn valid(&mut self, command: u16, ctx: &mut Ctx) -> bool {
+        self.fe.valid(command, ctx)
+    }
+
+    fn change_bounds(&mut self, bounds: Rect) {
+        let top = self.wrap.resize_top.unwrap_or_else(|| self.visual_top());
+        self.fe.change_bounds(bounds);
+        self.restore_visual_top(top);
+        let restored = self.visual_top();
+        self.hover = None;
+        self.wrap.sync(&mut self.fe.editor, true);
+        // Сам терминал и компактная раскладка могут менять границы окна
+        // последовательно. Сохраняем исходную верхнюю строку до примерки.
+        self.wrap.resize_top = (self.visual_top() != restored).then_some(top);
+    }
+
+    fn set_state(&mut self, flag: u16, enable: bool) {
+        self.fe.set_state(flag, enable);
+    }
+}
+
+impl CodeEditor {
+    fn handle_code_event(&mut self, ev: &mut Event, ctx: &mut Ctx) {
         let focused = self.fe.editor.vs.is_focused();
         if matches!(ev, Event::KeyDown(_) | Event::MouseDown(_) | Event::Command(_)) {
             self.hover = None;
@@ -305,6 +333,9 @@ impl View for CodeEditor {
                 return;
             }
         }
+        if self.handle_wrap_input(ev, ctx) {
+            return;
+        }
         // Скобки и кавычки: пара, перешагивание, удаление пары, Enter в {}.
         if let Event::KeyDown(k) = ev {
             let key = k.key;
@@ -350,25 +381,4 @@ impl View for CodeEditor {
         }
     }
 
-    fn exec_result(&mut self, tag: u16, command: u16, view: Box<dyn View>, ctx: &mut Ctx) {
-        self.fe.exec_result(tag, command, view, ctx);
-        // Ответ «Сохранить как»: файл записан под новым именем.
-        self.mark_saved();
-    }
-
-    fn update_commands(&self, ctx: &mut Ctx) {
-        self.fe.update_commands(ctx);
-    }
-
-    fn valid(&mut self, command: u16, ctx: &mut Ctx) -> bool {
-        self.fe.valid(command, ctx)
-    }
-
-    fn change_bounds(&mut self, bounds: Rect) {
-        self.fe.change_bounds(bounds);
-    }
-
-    fn set_state(&mut self, flag: u16, enable: bool) {
-        self.fe.set_state(flag, enable);
-    }
 }

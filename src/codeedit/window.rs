@@ -27,11 +27,10 @@ impl CodeWindow {
         let mut win = Window::new(bounds, "", number);
         win.group.vs.options |= of::TILEABLE;
         let size = win.group.vs.size;
-        let hsb = win.add(ScrollBar::new(Rect::new(18, size.y - 1, size.x - 2, size.y)));
         let vsb = win.standard_scroll_bar(true);
         let ind = win.add(Indicator::new(Rect::new(2, size.y - 1, 16, size.y)));
         let gutter_id = win.add(Gutter::new(Rect::new(1, 1, 1 + GUTTER_W, size.y - 1)));
-        let ed = CodeEditor::new(Rect::new(1 + GUTTER_W, 1, size.x - 1, size.y - 1), Some(hsb), Some(vsb), Some(ind), path);
+        let ed = CodeEditor::new(Rect::new(1 + GUTTER_W, 1, size.x - 1, size.y - 1), None, Some(vsb), Some(ind), path);
         let editor_id = win.add(ed);
         let mut w = CodeWindow { win, editor_id, gutter_id, base };
         w.sync();
@@ -60,6 +59,8 @@ impl CodeWindow {
         let p = Pos::new(line.saturating_sub(1), col.saturating_sub(1));
         e.set_select(p, p);
         e.track_cursor(true);
+        let editor = self.editor_mut();
+        editor.wrap.sync(&mut editor.fe.editor, true);
         self.sync();
     }
 
@@ -101,7 +102,7 @@ impl CodeWindow {
 
     /// Обновить полосу номеров и заголовок.
     fn sync(&mut self) {
-        let (top, count, cur, title) = {
+        let (top, count, cur, page, scroll, title) = {
             let ce = self.editor();
             let e = &ce.fe.editor;
             let path = &ce.fe.file_name;
@@ -113,13 +114,16 @@ impl CodeWindow {
                     None => path.display().to_string(),
                 }
             };
-            (e.delta.y.max(0) as usize, e.line_count(), e.cursor().line, title)
+            (e.delta.y.max(0) as usize, e.line_count(), e.cursor().line, e.vs.size.y, ce.wrap_scroll, title)
         };
         let gid = self.gutter_id;
         if let Some(g) = self.win.group.find_mut::<Gutter>(gid) {
             g.top = top;
             g.count = count;
             g.cur = cur;
+        }
+        if let Some(scroll) = scroll.and_then(|id| self.win.group.find_mut::<ScrollBar>(id)) {
+            scroll.set_params(top as i32, 0, count.saturating_sub(1) as i32, (page - 1).max(1), 1);
         }
         if self.win.title != title {
             self.win.title = title;
@@ -135,6 +139,10 @@ impl View for CodeWindow {
     }
 
     fn draw(&self, dc: &mut DrawCtx) {
+        if let Some(gutter) = self.win.group.find::<Gutter>(self.gutter_id) {
+            let rows = self.editor().visual_rows();
+            gutter.visual.replace(rows.into_iter().map(|row| (row.line, row.part == 0)).collect());
+        }
         self.win.draw_window(dc);
     }
 

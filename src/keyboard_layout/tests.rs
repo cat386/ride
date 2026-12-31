@@ -8,3 +8,12 @@ fn language_labels_fit_indicator() {
     assert_eq!(language_label("ja").as_deref(), Some("JA"));
     assert_eq!(language_label("und"), None);
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn native_layout_is_unavailable_on_worker_threads() {
+    assert_eq!(
+        std::thread::spawn(super::native::language).join().unwrap(),
+        None
+    );
+}

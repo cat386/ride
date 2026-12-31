@@ -1209,7 +1209,7 @@ impl View for NotesWindow {
 pub struct TestResultsWindow {
     pub win: Window,
     pub list_id: ViewId,
-    pub rows: Vec<(String, Option<(String, usize, usize)>)>,
+    pub rows: Vec<crate::testresults::TestResultRow>,
     filter: ViewId,
     only_failed: bool,
     groups: ResultGroups,
@@ -1266,7 +1266,7 @@ impl TestResultsWindow {
 
     pub(crate) fn relabel_rows(
         &mut self,
-        rows: Vec<(String, Option<(String, usize, usize)>)>,
+        rows: Vec<crate::testresults::TestResultRow>,
     ) {
         if rows.len() == self.rows.len() {
             self.rows = rows;

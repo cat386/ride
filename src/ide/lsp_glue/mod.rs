@@ -181,6 +181,8 @@ pub struct HoverKey {
     local: Point,
 }
 
+type SymbolReply = ((Srv, i64), Result<Vec<crate::lsp::Symbol>, String>);
+
 /// Всё, что среда держит для LSP.
 #[derive(Default)]
 pub struct LspState {
@@ -204,7 +206,7 @@ pub struct LspState {
     pub inlay_want: HashSet<PathBuf>,
     /// Ожидаемые ответы: (сервер, номер запроса).
     pub wait: HashMap<(Srv, i64), Wait>,
-    pub(in crate::ide) symbol_replies: Vec<((Srv, i64), Result<Vec<crate::lsp::Symbol>, String>)>,
+    pub(in crate::ide) symbol_replies: Vec<SymbolReply>,
     /// Откуда уходили переходом к определению (для Alt+←).
     pub nav: Vec<(PathBuf, usize, usize)>,
     /// Ход индексации («Indexing 40%»), пусто — сервер свободен.

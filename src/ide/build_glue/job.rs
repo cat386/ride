@@ -246,7 +246,7 @@ impl Ide {
 
         // Подводим итог только после всех строк, предшествовавших Done.
         let Some(code) = code_done else { return };
-        let job = self.job.take().expect(tr("фоновая задача передала код завершения", "the worker reported an exit code"));
+        let job = self.job.take().unwrap_or_else(|| panic!("{}", tr("фоновая задача передала код завершения", "the worker reported an exit code")));
         let stopped = job.stopped();
         let secs = if self.test_counts.is_some() {
             self.test_run.as_ref().and_then(|run| run.started).unwrap_or(job.started).elapsed().as_secs_f32()

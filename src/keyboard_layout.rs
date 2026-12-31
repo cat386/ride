@@ -157,12 +157,20 @@ mod native {
         fn CFRelease(object: Cf);
     }
 
+    extern "C" {
+        fn pthread_main_np() -> std::ffi::c_int;
+    }
+
     /// Язык текущего источника ввода (Text Input Source).
     pub(super) fn language() -> Option<String> {
         const UTF8: u32 = 0x08000100;
         // Источник принадлежит вызывающему коду. Массив языков и строки
         // заимствованы у источника и читаются до CFRelease.
         unsafe {
+            // Carbon требует главный поток; headless-рендер может идти из потока теста.
+            if pthread_main_np() == 0 {
+                return None;
+            }
             let source = TISCopyCurrentKeyboardInputSource();
             if source.is_null() {
                 return None;

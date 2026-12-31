@@ -87,7 +87,7 @@ fn table_mut<'a>(root: &'a mut Json, path: &[String], p: &Parser) -> Result<&'a 
         if find_mut(tbl, k).is_none() {
             tbl.push((k.clone(), Json::Obj(Vec::new())));
         }
-        let next = find_mut(tbl, k).expect(tr("только что добавлен", "just inserted"));
+        let next = find_mut(tbl, k).unwrap_or_else(|| panic!("{}", tr("только что добавлен", "just inserted")));
         cur = match next {
             Json::Arr(a) => a.last_mut().filter(|x| matches!(x, Json::Obj(_))).ok_or_else(|| p.err(&crate::ui_format!("«{}» — не таблица", "'{}' is not a table", k)))?,
             Json::Obj(_) => next,

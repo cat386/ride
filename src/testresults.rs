@@ -24,10 +24,12 @@ enum Status {
 }
 
 type Location = (String, usize, usize);
+/// Текст строки результатов и место в исходнике, если оно известно.
+pub type TestResultRow = (String, Option<Location>);
 
 #[derive(Default)]
 pub(crate) struct Report {
-    pub rows: Vec<(String, Option<Location>)>,
+    pub rows: Vec<TestResultRow>,
     pub groups: Vec<crate::toolwins::result_groups::Group>,
     pub failures: BTreeSet<usize>,
 }

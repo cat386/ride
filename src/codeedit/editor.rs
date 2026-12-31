@@ -214,7 +214,7 @@ impl CodeEditor {
     /// дальнейшее сохранение использует исходный текст.
     pub(crate) fn format_in(app: &mut Program, id: ViewId) {
         let Some(editor) = app.find::<Self>(id).filter(|e| e.should_format()) else { return };
-        let cmd = editor.fmt_cmd.clone().expect(tr("форматирование включено", "formatting is enabled"));
+        let cmd = editor.fmt_cmd.clone().unwrap_or_else(|| panic!("{}", tr("форматирование включено", "formatting is enabled")));
         let path = editor.fe.file_name.clone();
         let text = editor.fe.editor.text();
         let input = text.clone();

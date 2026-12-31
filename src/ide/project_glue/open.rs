@@ -22,8 +22,12 @@ impl Ide {
         }
         self.save_open_files(app);
         self.search = None;
+        self.notes_task = None;
         self.search_entries = Default::default();
         self.last_editor = None;
+        if let Some(id) = self.notes_window.take() {
+            app.desktop_mut().group.remove(id);
+        }
         if let Some(id) = self.search_results.take() {
             app.desktop_mut().group.remove(id);
         }

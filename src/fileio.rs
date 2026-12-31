@@ -78,6 +78,8 @@ fn write_atomic_inner(path: &Path, text: &str, original: Option<&str>) -> io::Re
 pub(crate) struct FileWalk<'a> {
     /// Расширения нужных файлов.
     pub exts: &'a [&'a str],
+    /// Сопоставлять расширения без учёта регистра ASCII.
+    pub ignore_extension_case: bool,
     /// Имена каталогов, в которые не заходить.
     pub skip_dirs: &'a [&'a str],
     /// Не заходить в скрытые каталоги (имя начинается с точки).
@@ -97,6 +99,7 @@ impl<'a> FileWalk<'a> {
     pub(crate) const fn new(exts: &'a [&'a str]) -> Self {
         FileWalk {
             exts,
+            ignore_extension_case: false,
             skip_dirs: &[],
             skip_hidden_dirs: false,
             skip_hidden_files: false,
@@ -144,7 +147,10 @@ impl<'a> FileWalk<'a> {
                 if !(self.skip_hidden_dirs && hidden) && !self.skip_dirs.contains(&name.as_str()) {
                     self.walk(&p, out, depth + 1, stop);
                 }
-            } else if !(self.skip_hidden_files && hidden) && p.extension().is_some_and(|x| self.exts.iter().any(|e| x == *e)) {
+            } else if !(self.skip_hidden_files && hidden)
+                && p.extension()
+                    .is_some_and(|ext| self.exts.iter().any(|e| if self.ignore_extension_case { ext.eq_ignore_ascii_case(e) } else { ext == *e }))
+            {
                 out.push(p);
             }
         }

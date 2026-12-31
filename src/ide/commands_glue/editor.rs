@@ -34,6 +34,20 @@ impl Ide {
                 }
                 true
             }
+            CM_PROJECT_NOTE_GOTO => {
+                if let Info::Id(list) = info {
+                    self.goto_project_note(app, *list);
+                }
+                true
+            }
+            CM_PROJECT_NOTES_READY => {
+                self.poll_project_notes(app);
+                true
+            }
+            CM_PROJECT_NOTES => {
+                self.project_notes(app);
+                true
+            }
             CM_FIND_FILES => {
                 self.find_in_files(app);
                 true

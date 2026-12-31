@@ -5,6 +5,7 @@ mod deps;
 mod editor;
 mod files;
 mod imports;
+mod notes;
 mod project;
 mod quick_search;
 mod search;
@@ -12,6 +13,7 @@ mod tree;
 mod ui;
 
 pub(super) use search::SearchTask;
+pub(super) use notes::NotesTask;
 
 use imports::*;
 

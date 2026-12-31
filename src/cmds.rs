@@ -105,6 +105,8 @@ pub const CM_LSP_RESTART: u16 = 1112;
 pub const CM_SHOW_PROBLEMS: u16 = 1113;
 /// Список открытых файлов: перейти к выбранному окну (Alt+W).
 pub const CM_GOTO_OPEN_WINDOW: u16 = 1114;
+/// Пометки TODO и FIX в комментариях проекта.
+pub const CM_PROJECT_NOTES: u16 = 1115;
 
 // --- Внутренние ---
 /// Сообщения: перейти к месту (Info::Id списка или Info::Int строки).
@@ -212,6 +214,8 @@ pub const CM_DEBUG_STEP_OUT: u16 = 230;
 pub const CM_DEBUG_PAUSE: u16 = 231;
 pub const CM_DEBUG_STOP: u16 = 232;
 pub(crate) const CM_DEBUG_FRAME: u16 = 1294;
+pub(crate) const CM_PROJECT_NOTES_READY: u16 = 1295;
+pub(crate) const CM_PROJECT_NOTE_GOTO: u16 = 1296;
 /// Показать последнее окно поиска в файлах.
 pub const CM_SHOW_SEARCH_RESULTS: u16 = 233;
 /// Вернуться к последнему активному окну редактора.

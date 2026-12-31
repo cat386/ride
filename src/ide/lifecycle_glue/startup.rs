@@ -49,6 +49,7 @@ impl Ide {
     /// Завершение: запомнить открытые файлы и настройки.
     pub fn shutdown(&mut self, app: &mut Program) {
         self.search = None;
+        self.notes_task = None;
         if let Some(session) = self.debug_session.take() {
             session.shutdown();
         }

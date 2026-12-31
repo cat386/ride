@@ -33,7 +33,7 @@ impl Ide {
         set(app, CM_TEST_FAILED, !running && self.test_run.as_ref().is_some_and(|run| run.can_retry()));
         set(app, CM_STOP, running || self.metadata.command.is_some());
         set(app, CM_CANCEL_SEARCH, self.search.is_some());
-        for c in [CM_CLOSE_PROJECT, CM_FIND_FILES, CM_REPLACE_FILES, CM_GOTO_FILE, CM_DEPENDENCIES] {
+        for c in [CM_CLOSE_PROJECT, CM_FIND_FILES, CM_REPLACE_FILES, CM_GOTO_FILE, CM_DEPENDENCIES, CM_PROJECT_NOTES] {
             set(app, c, has_p);
         }
         let code = Self::current_window(app).map(|id| app.find::<CodeWindow>(id).is_some()).unwrap_or(false);

@@ -43,6 +43,7 @@ pub struct Ide {
     pub messages: Option<ViewId>,
     /// Окно «Результаты поиска».
     pub search_results: Option<ViewId>,
+    pub(super) notes_window: Option<ViewId>,
     pub(super) search_entries: Rc<[MsgEntry]>,
     pub(super) last_editor: Option<ViewId>,
     pub test_results: Option<ViewId>,
@@ -81,6 +82,7 @@ pub struct Ide {
     /// Последний запрос «Найти / Заменить в файлах».
     pub(super) last_search: crate::textsearch::SearchOptions,
     /// Фоновый поиск текущего проекта.
+    pub(super) notes_task: Option<super::commands_glue::NotesTask>,
     pub(super) search: Option<super::commands_glue::SearchTask>,
 }
 
@@ -107,6 +109,7 @@ impl Ide {
             project_win: None,
             messages: None,
             search_results: None,
+            notes_window: None,
             search_entries: Rc::default(),
             last_editor: None,
             test_results: None,
@@ -129,6 +132,7 @@ impl Ide {
             bp_track: HashMap::new(),
             last_search: Default::default(),
             search: None,
+            notes_task: None,
         }
     }
 }

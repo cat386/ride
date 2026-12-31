@@ -1099,6 +1099,65 @@ impl View for SearchResultsWindow {
     }
 }
 
+/// Пометки TODO и FIX в файлах проекта.
+pub struct NotesWindow {
+    pub win: Window,
+    pub list_id: ViewId,
+    locations: Vec<(PathBuf, usize, usize)>,
+}
+
+impl NotesWindow {
+    pub(crate) fn new(bounds: Rect) -> Self {
+        let mut win = Window::new(bounds, "TODO и FIX", 0);
+        win.palette = tool_palette();
+        let scroll = win.standard_scroll_bar(true);
+        let mut list = ListBox::new(win.interior(), 1, Some(scroll));
+        list.vs.grow_mode = gf::GROW_HI_X | gf::GROW_HI_Y;
+        list.set_items(vec!["Поиск пометок…".into()]);
+        let list_id = win.add(list);
+        win.add(Relay::new(list_id, CM_PROJECT_NOTE_GOTO));
+        Self { win, list_id, locations: Vec::new() }
+    }
+
+    pub(crate) fn set_results(&mut self, labels: Vec<String>, locations: Vec<(PathBuf, usize, usize)>) {
+        if locations.is_empty() {
+            self.set_status("Пометки TODO и FIX не найдены");
+            return;
+        }
+        let Some(list) = self.win.group.find_mut::<ListBox>(self.list_id) else { return };
+        let row = list.focused;
+        let top = list.top_item;
+        let focused = self.locations.get(row)
+            .and_then(|location| locations.iter().position(|candidate| candidate == location))
+            .unwrap_or(row);
+        self.locations = locations;
+        list.set_items(labels);
+        list.top_item = top.min(list.range().saturating_sub(list.vs.size.y.max(1) as usize));
+        list.focus_item(focused);
+    }
+
+    pub(crate) fn set_status(&mut self, message: &str) {
+        self.locations.clear();
+        if let Some(list) = self.win.group.find_mut::<ListBox>(self.list_id) {
+            list.set_items(vec![message.into()]);
+        }
+    }
+
+    pub(crate) fn selected(&self) -> Option<&(PathBuf, usize, usize)> {
+        let list = self.win.group.find::<ListBox>(self.list_id)?;
+        self.locations.get(list.focused)
+    }
+}
+
+impl View for NotesWindow {
+    tool_window_view!();
+
+    fn handle_event(&mut self, ev: &mut Event, ctx: &mut Ctx) {
+        enter_to_command(&self.win, self.list_id, ev, ctx, CM_PROJECT_NOTE_GOTO);
+        self.win.handle_window_event(ev, ctx);
+    }
+}
+
 /// Результаты последнего прогона тестов.
 pub struct TestResultsWindow {
     pub win: Window,

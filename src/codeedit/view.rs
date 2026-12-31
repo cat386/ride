@@ -5,6 +5,7 @@ use tvision::event::MB_RIGHT;
 use tvision::*;
 
 use crate::cmds::*;
+use crate::comments::{self, Kind};
 use crate::highlight::{highlight_line, Class, Lang, State};
 
 use super::pairs::find_pair;
@@ -100,6 +101,7 @@ impl View for CodeEditor {
         };
         let pair_attr = if wide { attr256(231, 28) } else { attr(15, 2) };
         let mut classes = Vec::new();
+        let mut comment_notes = Vec::new();
         let mut highlighted = None;
         for row in 0..size.y {
             let mut b = DrawBuffer::new(w);
@@ -117,7 +119,14 @@ impl View for CodeEditor {
                 let layout = self.wrap.line(ed, li);
                 let fragment = &layout.fragments[visual.part];
                 if highlighted != Some(li) {
+                    let before = state;
                     classes = highlight_line(&layout.chars, &mut state, self.lang);
+                    comment_notes.clear();
+                    for span in comments::spans(&layout.chars, &classes, self.lang, before) {
+                        comment_notes.extend(comments::markers(&layout.chars[span.clone()]).map(|(range, kind)| {
+                            (span.start + range.start..span.start + range.end, kind)
+                        }));
+                    }
                     highlighted = Some(li);
                 }
                 let in_sel = |col: usize| sel.is_some_and(|(a, end)| Pos::new(li, col) >= a && Pos::new(li, col) < end);
@@ -137,6 +146,16 @@ impl View for CodeEditor {
                     let width = right - x;
                     let mut attr = if in_sel(col) {
                         selected
+                    } else if let Some((_, kind)) = comment_notes
+                        .get(comment_notes.partition_point(|(range, _)| range.end <= col))
+                        .filter(|(range, _)| range.contains(&col))
+                    {
+                        match (kind, wide) {
+                            (Kind::Todo, true) => attr256(231, 77),
+                            (Kind::Fix, true) => attr256(231, 160),
+                            (Kind::Todo, false) => attr(15, 10),
+                            (Kind::Fix, false) => attr(15, 4),
+                        }
                     } else {
                         let color = class_attr(normal, classes.get(col).copied().unwrap_or(Class::Normal));
                         match diag_at(col) {

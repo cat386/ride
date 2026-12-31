@@ -63,6 +63,8 @@ pub fn menu_bar() -> Menu {
                 .command(CM_SYMBOL_FILE)
                 .command(CM_SYMBOL_PROJECT)
                 .separator()
+                .item("~T~ODO и FIX...", CM_PROJECT_NOTES)
+                .separator()
                 .command(CM_COMPLETE)
                 .command(CM_GOTO_DEF)
                 .command(CM_FIND_REFS)

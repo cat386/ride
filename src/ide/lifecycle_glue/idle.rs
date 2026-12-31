@@ -12,6 +12,7 @@ impl Ide {
         self.poll_metadata(app);
         self.poll_git(app);
         self.poll_search(app);
+        self.poll_project_notes(app);
         self.collect_fmt_errors(app);
         self.check_disk(app, false);
         self.sync_breakpoints(app);

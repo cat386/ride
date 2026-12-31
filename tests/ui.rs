@@ -2392,3 +2392,200 @@ fn compact_audit_test_status_stays_visible_and_empty_states_explain_the_outcome(
         t.key(panel_key('0'));
     }
 }
+
+fn wait_for_notes(t: &mut T, text: &str) -> ViewId {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        t.pump();
+        if let Some(id) = Ide::windows::<ride::toolwins::NotesWindow>(&t.app).first().copied() {
+            if t.screen().contains(text) {
+                return id;
+            }
+        }
+        assert!(std::time::Instant::now() < deadline, "{}", t.screen());
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn compact_project_notes_lists_all_matches_in_closed_and_unsaved_files() {
+    let mut t = T::compact("project_notes");
+    let disk = t.dir.join("src/a_notes.RS");
+    let draft = t.dir.join("src/b_notes.rs");
+    std::fs::write(&disk, b"\xEF\xBB\xBF// to do on disk; FIX ME; Todo \xFF\r\n").unwrap();
+    let saved = "// FIX removed from the buffer\n";
+    std::fs::write(&draft, saved).unwrap();
+    let draft_id = t.ide.open_file(&mut t.app, &draft, None).unwrap();
+    let draft_text = concat!(
+        r#"const S: &str = "// TODO ignored";"#,
+        "\n/* start\n\n  FIXME in memory\n*/\n",
+    );
+    let ed = &mut t.app.find_mut::<CodeWindow>(draft_id).unwrap().editor_mut().fe.editor;
+    ed.set_select(Pos::new(0, 0), Pos::new(1, 0));
+    ed.insert_text(draft_text, false);
+    assert!(ed.modified);
+
+    t.keys(&[kb::alt('к'), kb::key(Key::Char('t'))]);
+    let notes = wait_for_notes(&mut t, "FIXME in memory");
+    let screen = t.screen();
+    for location in ["a_notes.RS:1:4", "a_notes.RS:1:19", "a_notes.RS:1:27", "b_notes.rs:4:3"] {
+        assert!(screen.contains(location), "{location}: {screen}");
+    }
+    assert_eq!(screen.matches("a_notes.RS:").count(), 3, "{screen}");
+    assert!(!screen.contains("removed from the buffer"), "{screen}");
+    assert!(t.app.modal_top().is_none());
+
+    t.keys(&[kb::key(Key::Down), kb::key(Key::Down), kb::key(Key::Down), kb::ENTER]);
+    assert_eq!(Ide::current_window(&t.app), Some(draft_id), "{}", t.screen());
+    let ed = &t.app.find::<CodeWindow>(draft_id).unwrap().editor().fe.editor;
+    assert_eq!(ed.cursor(), Pos::new(3, 2), "{}", t.screen());
+    assert_eq!(ed.text(), draft_text);
+    assert_eq!(std::fs::read_to_string(&draft).unwrap(), saved);
+
+    for (row, column) in [3, 18, 26].into_iter().enumerate() {
+        t.app.focus(notes);
+        t.key(KeyEvent::new(Key::Home, Mods::CTRL));
+        for _ in 0..row {
+            t.key(kb::key(Key::Down));
+        }
+        t.key(kb::ENTER);
+        let id = Ide::current_window(&t.app).unwrap();
+        let window = t.app.find::<CodeWindow>(id).unwrap();
+        assert_eq!(window.path().file_name(), disk.file_name());
+        assert_eq!(window.editor().fe.editor.cursor(), Pos::new(0, column));
+    }
+}
+
+#[test]
+fn compact_notes_window_survives_navigation_and_is_reused_on_refresh() {
+    use ride::toolwins::NotesWindow;
+
+    let mut inner = HeadlessBackend::new(80, 24);
+    inner.esc_budget = 0;
+    let answers = std::rc::Rc::new(std::cell::RefCell::new(std::collections::VecDeque::new()));
+    let backend = Answering { inner, answers: answers.clone(), before_read: None, answer_when: Some("Открытые окна") };
+    let mut t = T::with_backend("notes_window_return", Box::new(backend));
+    let path = t.dir.join("src/many.rs");
+    let source: String = (0..45).map(|i| format!("// TODO note_{i:02}\n")).collect();
+    std::fs::write(&path, &source).unwrap();
+
+    t.keys(&[kb::alt('к'), kb::key(Key::Char('t'))]);
+    let notes = wait_for_notes(&mut t, "note_00");
+    assert_eq!(Ide::current_window(&t.app), Some(notes));
+    assert!(t.app.modal_top().is_none());
+    let position = |t: &T| {
+        let w = t.app.find::<NotesWindow>(notes).unwrap();
+        let l = w.win.group.find::<ListBox>(w.list_id).unwrap();
+        (l.focused, l.top_item)
+    };
+    t.keys(&[kb::key(Key::PgDn), kb::key(Key::Down)]);
+    let expected = position(&t);
+    assert!(expected.1 > 0);
+    t.key(kb::ENTER);
+    let editor = Ide::current_window(&t.app).unwrap();
+    assert_eq!(t.app.find::<CodeWindow>(editor).unwrap().editor().fe.editor.cursor(), Pos::new(expected.0, 3));
+
+    answers.borrow_mut().push_back(kb::ENTER);
+    t.key(kb::alt('w'));
+    assert!(answers.borrow().is_empty());
+    assert_eq!(Ide::current_window(&t.app), Some(notes));
+    assert_eq!(position(&t), expected);
+
+    let e = &mut t.app.find_mut::<CodeWindow>(editor).unwrap().editor_mut().fe.editor;
+    e.set_select(Pos::new(expected.0, 0), Pos::new(expected.0 + 1, 0));
+    e.insert_text("// TODO refreshed from buffer\n", false);
+    t.keys(&[kb::alt('к'), kb::key(Key::Char('t'))]);
+    assert_eq!(wait_for_notes(&mut t, "refreshed from buffer"), notes);
+    assert_eq!(Ide::windows::<NotesWindow>(&t.app), [notes]);
+    assert_eq!(position(&t), expected);
+
+    let window = t.app.find::<NotesWindow>(notes).unwrap();
+    let list = window.win.group.find::<ListBox>(window.list_id).unwrap();
+    let scroll = window.win.group.find::<ScrollBar>(list.v_scroll.unwrap()).unwrap();
+    assert_eq!(scroll.value, expected.0 as i32);
+    let mouse = MouseEvent {
+        pos: t.app.desktop().group.vs.origin + window.vs().origin + list.vs.origin + Point::new(2, (expected.0 - expected.1) as i32),
+        buttons: tvision::event::MB_LEFT,
+        double: true,
+        mods: Mods::NONE,
+        wheel: 0,
+    };
+    t.app.put_event(Event::MouseDown(mouse));
+    t.app.put_event(Event::MouseUp(mouse));
+    t.pump();
+    assert_eq!(Ide::current_window(&t.app), Some(editor));
+    assert_eq!(position(&t), expected);
+}
+
+#[test]
+fn compact_comment_notes_color_only_the_marker_cells() {
+    use tvision::color::{attr, attr256, palettes};
+
+    let mut t = T::compact("comment_note_colors");
+    let path = t.dir.join("src/colors.rs");
+    let source = concat!(
+        "// mixed to do GreenTail TODO and fIx mE RedTail
+",
+        "/* BlockStart
+
+  FIXME BlockMiddle
+   BlockEnd */
+",
+        "/* FIX ShortFix */
+",
+        "// TODO_item FIXED NormalTail
+",
+        r#"const S: &str = "// FIXME StringTail";"#, "
+",
+        "// PlainComment
+",
+        r#"const P: &str = "PlainString";"#, "
+",
+    );
+    std::fs::write(&path, source).unwrap();
+    let id = t.ide.open_file(&mut t.app, &path, None).unwrap();
+    t.app.focus(id);
+    let editor = t.app.find_mut::<CodeWindow>(id).unwrap().editor_mut();
+    editor.hl_line = false;
+    editor.hl_col = false;
+    t.pump();
+
+    for (palette, todo, fix) in [
+        (palettes::APP_COLOR, attr(15, 10), attr(15, 4)),
+        (palettes::GRUVBOX, attr256(231, 77), attr256(231, 160)),
+    ] {
+        t.app.palette = palette.to_vec();
+        t.app.redraw();
+        let screen = t.screen();
+        let colors_at = |row_label: &str, needle: &str| {
+            let (y, row) = screen.lines().enumerate().find(|(_, line)| line.contains(row_label)).unwrap_or_else(|| panic!("{row_label}: {screen}"));
+            let x = tvision::text::str_width(&row[..row.find(needle).unwrap()]);
+            (x..x + needle.len()).map(|x| t.app.screen().get(x, y).attr).collect::<Vec<_>>()
+        };
+        for (row, marker, expected) in [
+            ("GreenTail", "to do", todo),
+            ("GreenTail", "TODO", todo),
+            ("RedTail", "fIx mE", fix),
+            ("BlockMiddle", "FIXME", fix),
+            ("ShortFix", "FIX", fix),
+        ] {
+            assert_eq!(colors_at(row, marker), vec![expected; marker.len()], "{marker}");
+        }
+        let plain_comment = colors_at("PlainComment", "PlainComment")[0];
+        for text in ["GreenTail", "RedTail", "BlockStart", "BlockMiddle", "BlockEnd", "ShortFix", "TODO_item", "FIXED"] {
+            assert_eq!(colors_at(text, text), vec![plain_comment; text.len()], "{text}");
+        }
+        let plain_string = colors_at("PlainString", "PlainString")[0];
+        assert_eq!(colors_at("StringTail", "FIXME"), vec![plain_string; 5]);
+    }
+}
+
+#[test]
+fn compact_project_notes_explains_empty_results_in_the_window() {
+    let mut t = T::compact("no_project_notes");
+    t.keys(&[kb::alt('к'), kb::key(Key::Char('t'))]);
+    let id = wait_for_notes(&mut t, "Пометки TODO и FIX не найдены");
+    assert!(t.app.modal_top().is_none());
+    t.key(kb::ENTER);
+    assert_eq!(Ide::current_window(&t.app), Some(id));
+}

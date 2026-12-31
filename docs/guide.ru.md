@@ -31,8 +31,8 @@ cargo test --locked --test screenshots -- --ignored
 
 ## Запуск и тестовый проект
 
-Для сборки нужны Rust, Cargo и доступ к зависимостям. В Cargo.toml среды
-tvision-rs подключена из Git, Cargo.lock фиксирует ревизию. Подготовка
+Для сборки нужны Rust, Cargo и доступ к зависимостям. Cargo загружает
+`cat386-tvision` из crates.io, а `Cargo.lock` фиксирует версию. Подготовка
 описана в [README](../README.md).
 
 Из каталога репозитория:

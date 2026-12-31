@@ -10,9 +10,14 @@ text-mode interface inspired by Turbo Pascal.
 
 ## Build and run
 
-You need Rust and Cargo. tvision-rs is declared in `Cargo.toml` as a Git
-dependency, with its revision pinned in `Cargo.lock`. Cargo needs access to
-the dependencies on the first build.
+You need Rust and Cargo. After the crates.io release, install RIDE with:
+
+```sh
+cargo install --locked ride-ide --bin ride
+```
+
+The package is named `ride-ide` and the executable is `ride`. Cargo fetches
+`cat386-tvision` from crates.io; the library is imported as `tvision`.
 
 From the repository directory:
 

@@ -33,9 +33,8 @@ Menu labels in bold are quoted in Russian, as they appear in the current UI.
 
 ## Launch and a sample project
 
-To build RIDE, you need Rust, Cargo, and access to its dependencies. tvision-rs
-is configured as a Git dependency in `Cargo.toml`; `Cargo.lock` pins its
-revision. See the [README](../README.md) for setup instructions.
+To build RIDE, you need Rust, Cargo, and access to its dependencies.
+`cat386-tvision` is fetched from crates.io, and `Cargo.lock` records its version. See the [README](../README.md) for setup instructions.
 
 From the repository directory:
 

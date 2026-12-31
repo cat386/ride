@@ -26,7 +26,7 @@
 - **«До» и «после» — в одинаковых условиях.** Оба стенда (на коммите `66654dc` и с изменениями) собраны из одного исходника стенда и запущены друг за другом.
 
 Запуск: `cd tools/ride-bench && cargo build --release && ./run.sh target/release/ride-bench out.jsonl 5 && python agg.py out.jsonl`.
-Для `idle_lsp` нужен путь к серверу в переменной `RIDE_FAKE_LSP`; сервер собирается командой `cargo build --release -p ride --bin ride-fake-lsp`.
+Для `idle_lsp` нужен путь к серверу в переменной `RIDE_FAKE_LSP`; сервер собирается командой `cargo build --release -p ride-ide --bin ride-fake-lsp`.
 
 ## Сценарии
 

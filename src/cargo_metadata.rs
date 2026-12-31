@@ -54,7 +54,10 @@ pub(crate) struct Workspace {
 }
 
 fn path(s: &str) -> PathBuf {
-    model::normalize(Path::new(&model::cargo_path(s)))
+    let path = model::normalize(Path::new(&model::cargo_path(s)));
+    #[cfg(unix)]
+    let path = path.canonicalize().unwrap_or(path);
+    path
 }
 
 impl Workspace {

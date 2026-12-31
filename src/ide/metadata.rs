@@ -201,6 +201,21 @@ mod tests {
         let (package, target) = workspace.runnable("", "", Some(&dir.join("crates/first/code/start.rs"))).unwrap();
         assert_eq!(package.name, "first");
         assert_eq!(target.args(), ["--bin", "console"]);
+
+        #[cfg(unix)]
+        {
+            // На macOS временный каталог сам может быть доступен через symlink.
+            let alias = dir.join("workspace-alias");
+            std::os::unix::fs::symlink(dir.join("crates"), &alias).unwrap();
+            let source = alias.join("first/code/start.rs");
+            let (package, target) =
+                workspace.runnable("", "", Some(&source)).unwrap();
+            assert_eq!(package.name, "first");
+            assert_eq!(target.args(), ["--bin", "console"]);
+            let test = alias.join("first/checks/entry.rs");
+            assert_eq!(workspace.test_target(&test, "").unwrap().0.name, "first");
+        }
+
         let (package, target, modules) = workspace.test_target(&dir.join("crates/first/checks/entry.rs"), "").unwrap();
         assert_eq!(package.name, "first");
         assert_eq!(target.args(), ["--test", "smoke"]);

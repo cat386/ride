@@ -2,7 +2,7 @@
 name = "ride"
 version = "0.5.0"
 edition = "2021"
-description = "RIDE — консольная среда разработки на Rust (tvision-rs)"
+description = "RIDE — a terminal-based Rust IDE / консольная среда разработки на Rust (tvision-rs)"
 license = "MIT"
 
 [dependencies]

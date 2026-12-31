@@ -70,16 +70,13 @@ pub fn menu_bar() -> Menu {
                 .command(CM_FIND_REFS)
                 .command(CM_NAV_BACK)
                 .command(CM_CODE_ACTIONS)
-                .command(CM_RENAME)
-                .submenu(
-                    "С~е~рверы LSP",
-                    Menu::new()
-                        .item("~Д~иагностика", CM_DIAGNOSTICS)
-                        .item("~П~ерезапустить серверы", CM_LSP_RESTART),
-                )
-                .separator()
-                .command(CM_NEXT_ERR)
-                .command(CM_PREV_ERR),
+                .command(CM_RENAME),
+        )
+        .submenu(
+            "С~е~рверы LSP",
+            Menu::new()
+                .item("~Д~иагностика", CM_DIAGNOSTICS)
+                .item("~П~ерезапустить серверы", CM_LSP_RESTART),
         )
         .submenu(
             "Про~е~кт",
@@ -95,6 +92,9 @@ pub fn menu_bar() -> Menu {
                 .command(CM_CHECK)
                 .command(CM_BUILD)
                 .command(CM_RUN)
+                .separator()
+                .command(CM_NEXT_ERR)
+                .command(CM_PREV_ERR)
                 //.command(CM_DEBUG)
                 //.command(CM_BREAKPOINT)
                 //.item("~У~брать точки останова", CM_BREAKPOINTS_CLEAR)
@@ -118,7 +118,7 @@ pub fn menu_bar() -> Menu {
                 .command(CM_DEBUG)
                 .command(CM_DEBUG_WINDOW)
                 .command(CM_BREAKPOINT)
-                //.separator()
+                .separator()
                 .item("~У~брать точки останова", CM_BREAKPOINTS_CLEAR)
                 .separator()
                 .command(CM_DEBUG_CONTINUE)

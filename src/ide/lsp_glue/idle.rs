@@ -76,7 +76,7 @@ impl Ide {
         if !self.any_lsp() {
             return;
         }
-        self.say(app, &format!("— LSP: открыт пакет {}, перезапуск серверов…", member.display()));
+        self.say(app, &crate::ui_format!("— LSP: открыт пакет {}, перезапуск серверов…", "— LSP: opened package {}, restarting servers…", member.display()));
         self.lsp_restart(app);
     }
 }

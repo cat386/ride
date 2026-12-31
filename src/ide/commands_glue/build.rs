@@ -1,5 +1,6 @@
 //! Сборка и cargo.
 
+use crate::i18n::tr;
 use super::imports::*;
 
 impl Ide {
@@ -24,18 +25,18 @@ impl Ide {
             CM_CHECK => {
                 let clippy = self.project.as_ref().is_some_and(|p| p.build.clippy);
                 let tool = if clippy { "clippy" } else { "check" };
-                self.cargo(app, &[tool, "--message-format=short"], "Проверка", After::Nothing);
+                self.cargo(app, &[tool, "--message-format=short"], tr("Проверка", "Check"), After::Nothing);
                 true
             }
             CM_BUILD => {
-                self.cargo(app, &["build", "--message-format=short"], "Сборка", After::Nothing);
+                self.cargo(app, &["build", "--message-format=short"], tr("Сборка", "Build"), After::Nothing);
                 true
             }
             CM_RUN => {
                 if self.project.as_ref().is_some_and(|p| p.build.run_in_messages) {
                     self.run_in_messages(app);
                 } else {
-                    self.cargo(app, &["build", "--message-format=short"], "Сборка", After::Run);
+                    self.cargo(app, &["build", "--message-format=short"], tr("Сборка", "Build"), After::Run);
                 }
                 true
             }
@@ -54,7 +55,7 @@ impl Ide {
                 true
             }
             CM_TEST => {
-                self.run_tests(app, Vec::new(), "все тесты".into());
+                self.run_tests(app, Vec::new(), tr("все тесты", "all tests").into());
                 true
             }
             CM_TEST_HERE => {
@@ -70,12 +71,12 @@ impl Ide {
                 true
             }
             CM_TEST_AGAIN => {
-                let (args, label) = self.last_test.clone().unwrap_or_else(|| (Vec::new(), "все тесты".into()));
+                let (args, label) = self.last_test.clone().unwrap_or_else(|| (Vec::new(), tr("все тесты", "all tests").into()));
                 self.run_tests(app, args, label);
                 true
             }
             CM_CLEAN => {
-                self.cargo(app, &["clean"], "Очистка", After::Nothing);
+                self.cargo(app, &["clean"], tr("Очистка", "Clean"), After::Nothing);
                 true
             }
             CM_BUILD_OPTS => {

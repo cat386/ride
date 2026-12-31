@@ -6,6 +6,7 @@
 //! `.rustfmt.toml` проекта; редакция языка берётся из ближайшего
 //! `Cargo.toml` (иначе 2021).
 
+use crate::i18n::tr;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -45,7 +46,7 @@ pub fn format(src: &str, file: &Path, cmd: &str) -> Result<String, String> {
 
 pub(crate) fn format_cancellable(src: &str, file: &Path, cmd: &str, cancelled: &AtomicBool) -> Result<String, String> {
     let mut parts = cmd.split_whitespace();
-    let prog = parts.next().ok_or("не задана программа форматирования")?;
+    let prog = parts.next().ok_or(tr("не задана программа форматирования", "no formatter configured"))?;
     let dir = file.parent().filter(|d| d.is_dir()).map(|d| d.to_path_buf()).unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
     let mut command = Command::new(prog);
     command.args(parts).args(["--edition", &edition_for(file), "--emit", "stdout", "--quiet"]).current_dir(dir);
@@ -62,10 +63,10 @@ fn read_stream(mut stream: impl Read + Send + 'static) -> std::thread::JoinHandl
 
 fn run_formatter(mut command: Command, src: &str, cancelled: &AtomicBool, timeout: Duration) -> Result<String, String> {
     if cancelled.load(Ordering::Relaxed) {
-        return Err("форматирование отменено".into());
+        return Err(tr("форматирование отменено", "formatting canceled").into());
     }
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let (mut child, tree) = ProcessTree::spawn(&mut command).map_err(|e| format!("не удалось запустить {:?}: {e}", command.get_program()))?;
+    let (mut child, tree) = ProcessTree::spawn(&mut command).map_err(|e| crate::ui_format!("не удалось запустить {:?}: {e}", "couldn't start {:?}: {e}", command.get_program()))?;
     let mut stdin = child.stdin.take().expect("stdin is piped");
     let input = src.to_string();
     let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
@@ -76,12 +77,12 @@ fn run_formatter(mut command: Command, src: &str, cancelled: &AtomicBool, timeou
         let stopped = cancelled.load(Ordering::Relaxed);
         if stopped || started.elapsed() >= timeout {
             let reason = if stopped {
-                "форматирование отменено".into()
+                tr("форматирование отменено", "formatting canceled").into()
             } else {
-                format!("форматтер не завершился за {} с", timeout.as_secs_f32())
+                crate::ui_format!("форматтер не завершился за {} с", "formatter did not finish within {} s", timeout.as_secs_f32())
             };
             if let Err(e) = tree.terminate(&mut child) {
-                return Err(format!("{reason}. Не удалось остановить форматтер: {e}"));
+                return Err(crate::ui_format!("{reason}. Не удалось остановить форматтер: {e}", "{reason}. Couldn't stop formatter: {e}"));
             }
             let _ = child.wait();
             return Err(reason);
@@ -93,17 +94,17 @@ fn run_formatter(mut command: Command, src: &str, cancelled: &AtomicBool, timeou
         }
         std::thread::sleep(Duration::from_millis(10));
     };
-    let out = stdout.join().map_err(|_| "сбой чтения stdout")?.map_err(|e| e.to_string())?;
-    let err = stderr.join().map_err(|_| "сбой чтения stderr")?.map_err(|e| e.to_string())?;
+    let out = stdout.join().map_err(|_| tr("сбой чтения stdout", "couldn't read stdout"))?.map_err(|e| e.to_string())?;
+    let err = stderr.join().map_err(|_| tr("сбой чтения stderr", "couldn't read stderr"))?.map_err(|e| e.to_string())?;
     // При ошибке rustfmt мог закрыть stdin раньше времени. Сначала
     // показываем его диагностику, а ошибку записи учитываем при успехе.
-    let written = writer.join().map_err(|_| "сбой записи stdin")?;
+    let written = writer.join().map_err(|_| tr("сбой записи stdin", "couldn't write stdin"))?;
     if status.success() {
         written.map_err(|e| e.to_string())?;
     }
     if !status.success() || out.is_empty() && !src.trim().is_empty() {
         let msg = err.lines().filter(|l| !l.trim().is_empty()).take(6).collect::<Vec<_>>().join("\n");
-        return Err(if msg.is_empty() { format!("rustfmt завершился с кодом {:?}", status.code()) } else { msg });
+        return Err(if msg.is_empty() { crate::ui_format!("rustfmt завершился с кодом {:?}", "rustfmt exited with code {:?}", status.code()) } else { msg });
     }
     Ok(same_newlines(src, out))
 }

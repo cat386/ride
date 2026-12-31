@@ -74,7 +74,7 @@ impl Groups {
                     hidden_until = group.end;
                 }
                 let arrow = if folded { "▶" } else { "▼" };
-                let counts = group.failed.map_or_else(|| format!("{}", group.total), |failed| format!("{}/{} упало", failed, group.total));
+                let counts = group.failed.map_or_else(|| format!("{}", group.total), |failed| crate::ui_format!("{}/{} упало", "{}/{} failed", failed, group.total));
                 let name = text(row);
                 let name_trimmed = name.trim_start();
                 format!("{}{arrow} [{counts}] {name_trimmed}", &name[..name.len() - name_trimmed.len()])
@@ -88,7 +88,7 @@ impl Groups {
             labels.push(crate::start_page::middle(&label, width));
         }
         if failures.is_some_and(BTreeSet::is_empty) && !self.groups.is_empty() {
-            labels.push("Упавших тестов нет".into());
+            labels.push(crate::i18n::tr("Упавших тестов нет", "No failed tests").into());
         }
         let index = |row| self.visible.partition_point(|&visible| visible < row).min(self.visible.len().saturating_sub(1));
         list.set_items(labels);
@@ -104,6 +104,7 @@ mod tests {
 
     #[test]
     fn nested_groups_and_failure_filter_keep_result_indices_in_80_columns() {
+        tvision::locale::set_language(tvision::locale::Language::Ru);
         let mut groups = Groups::default();
         groups.reset(vec![
             Group { row: 1, end: 6, total: 3, failed: Some(1) },

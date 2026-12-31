@@ -33,7 +33,7 @@ fn clone_command_opens_real_cargo_project_and_editor() {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 
     let mut app = Program::new(Box::new(HeadlessBackend::new(100, 30)), Some(menu_bar()), Some(status_line()));
-    let cfg = Config { lsp_enabled: false, recent: vec![destination.join("previous").to_string_lossy().into_owned()], ..Config::default() };
+    let cfg = Config { language: tvision::locale::Language::Ru, lsp_enabled: false, recent: vec![destination.join("previous").to_string_lossy().into_owned()], ..Config::default() };
     let mut ide = Ide::new(cfg, true);
     for ch in bundle.to_str().unwrap().chars() {
         app.put_event(Event::KeyDown(KeyEvent::new(Key::Char(ch), Mods::NONE)));

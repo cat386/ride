@@ -30,7 +30,7 @@ impl Fixture {
         backend.esc_budget = 0;
         let mut app = Program::new(Box::new(backend), Some(menu_bar()), Some(status_line()));
         app.ctx.clipboard = Clipboard::internal();
-        let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+        let mut ide = Ide::new(Config { language: tvision::locale::Language::Ru, lsp_enabled: false, ..Config::default() }, true);
         ide.startup(&mut app, vec![]);
         let win = ide.open_file(&mut app, &file, None).unwrap();
         app.pump(&mut ide);
@@ -84,6 +84,7 @@ impl Drop for Fixture {
 
 #[test]
 fn menu_items_and_unique_hotkeys() {
+        tvision::locale::set_language(tvision::locale::Language::Ru);
     let menu = context_menu();
     let names: Vec<&str> = menu
         .items

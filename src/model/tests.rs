@@ -5,6 +5,7 @@ use super::*;
 /// открыть можно по файлу проекта, Cargo.toml или каталогу.
 #[test]
 fn rust_project() {
+    tvision::locale::set_language(tvision::locale::Language::Ru);
     let base = std::env::temp_dir().join(format!("ride_proj_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     let p = Project::create(&base, "plain").unwrap();
@@ -146,6 +147,7 @@ fn workspace_layout() {
 /// Каталог с Cargo.toml берётся в проект на Rust; имя — из [package].
 #[test]
 fn adopt_cargo_dir() {
+    tvision::locale::set_language(tvision::locale::Language::Ru);
     assert_eq!(cargo_package_name("[package]\nname = \"my-tool\" # имя\n[dependencies]\nname = \"x\"\n").as_deref(), Some("my-tool"));
     assert_eq!(cargo_package_name("[dependencies]\nname = \"x\"\n[package]\nversion = \"1\"\nname='q'\n").as_deref(), Some("q"));
     assert_eq!(cargo_package_name("[workspace]\nmembers = [\"a\"]\n"), None);

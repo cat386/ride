@@ -50,6 +50,7 @@ fn formatter_with_full_stderr() {
 
 #[test]
 fn stops_formatter_at_deadline() {
+    tvision::locale::set_language(tvision::locale::Language::Ru);
     let mut cmd = Command::new(std::env::current_exe().unwrap());
     cmd.args(["--exact", "rustfmt::tests::stalled_formatter", "--nocapture"]);
     let started = Instant::now();

@@ -2,6 +2,7 @@
 //! Shift+F10 у курсора. Пункты — те же команды, что в главном меню;
 //! недоступные сейчас (нет выделения, нет сервера LSP) остаются серыми.
 
+use crate::i18n::tr;
 use std::rc::Rc;
 
 use tvision::*;
@@ -25,7 +26,7 @@ pub fn context_menu() -> Menu {
         .command(CM_GOTO)
         .separator()
         .command(CM_CODE_ACTIONS)
-        .item_key("Пере~и~меновать...", CM_RENAME, rename.key, rename.shortcut)
+        .item_key(tr("Пере~и~меновать...", "Rena~m~e..."), CM_RENAME, rename.key, rename.shortcut)
 }
 
 impl CodeEditor {

@@ -1,5 +1,6 @@
 //! Cargo's workspace members and declared build targets.
 
+use crate::i18n::tr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -70,7 +71,7 @@ impl Workspace {
         let defaults = doc.strings("workspace_default_members");
         let packages = doc
             .get("packages")
-            .ok_or("Cargo metadata: нет списка пакетов")?
+            .ok_or(tr("Cargo metadata: нет списка пакетов", "Cargo metadata: missing package list"))?
             .as_arr()
             .iter()
             .filter_map(|p| {

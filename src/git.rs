@@ -1,6 +1,7 @@
 //! Работа с системным Git. Машинный вывод остаётся байтами до разбора;
 //! текст для экрана обрабатывается отдельно, чтобы сохранить пути файлов.
 
+use crate::i18n::tr;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -43,7 +44,7 @@ impl RepoState {
     pub fn label(self) -> &'static str {
         match self {
             Self::Normal => "",
-            Self::Merge => "слияние",
+            Self::Merge => tr("слияние", "merge"),
             Self::Rebase => "rebase",
             Self::CherryPick => "cherry-pick",
         }
@@ -106,7 +107,7 @@ impl Git<'_> {
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,
     {
-        let output = self.command(args).output().map_err(|e| format!("Не удалось запустить Git: {e}"))?;
+        let output = self.command(args).output().map_err(|e| crate::ui_format!("Не удалось запустить Git: {e}", "Couldn't start Git: {e}"))?;
         git_output(output.status, output.stdout, output.stderr)
     }
 
@@ -119,7 +120,7 @@ impl Git<'_> {
         use std::io::Write;
         let mut command = self.command(args);
         command.stdin(Stdio::piped());
-        let mut child = command.spawn().map_err(|e| format!("Не удалось запустить Git: {e}"))?;
+        let mut child = command.spawn().map_err(|e| crate::ui_format!("Не удалось запустить Git: {e}", "Couldn't start Git: {e}"))?;
         if let Some(mut input) = child.stdin.take() {
             input.write_all(stdin).map_err(|e| e.to_string())?;
         }
@@ -194,7 +195,7 @@ impl Git<'_> {
     /// Ошибка, если в каталоге уже есть `.git`.
     pub fn init(&self, branch: &str) -> Result<Snapshot> {
         if self.cwd.join(".git").exists() {
-            return Err(format!("Каталог {} уже содержит репозиторий Git", self.cwd.display()));
+            return Err(crate::ui_format!("Каталог {} уже содержит репозиторий Git", "{} already contains a Git repository", self.cwd.display()));
         }
         self.run(["init", "--initial-branch", branch, "--", "."])?;
         self.snapshot()
@@ -221,19 +222,19 @@ impl Git<'_> {
             use io::Read;
             let path = self.cwd.join(&change.path);
             if !fs::symlink_metadata(&path).map_err(|e| e.to_string())?.is_file() {
-                return Ok(format!("Новый файл: {} (особый тип)", change.path.display()));
+                return Ok(crate::ui_format!("Новый файл: {} (особый тип)", "New file: {} (special type)", change.path.display()));
             }
             let mut bytes = Vec::new();
             fs::File::open(&path).and_then(|file| file.take(256 * 1024 + 1).read_to_end(&mut bytes)).map_err(|e| e.to_string())?;
             if bytes.contains(&0) {
-                return Ok(format!("Новый двоичный файл: {}", change.path.display()));
+                return Ok(crate::ui_format!("Новый двоичный файл: {}", "New binary file: {}", change.path.display()));
             }
             let truncated = bytes.len() > 256 * 1024;
             bytes.truncate(256 * 1024);
-            let mut text = format!("Новый файл: {}\n", change.path.display());
+            let mut text = crate::ui_format!("Новый файл: {}\n", "New file: {}\n", change.path.display());
             text.push_str(&display(&bytes));
             if truncated {
-                text.push_str("\n… Показаны первые 256 КиБ");
+                text.push_str(tr("\n… Показаны первые 256 КиБ", "\n… Showing the first 256 KiB"));
             }
             return Ok(text);
         }
@@ -303,13 +304,13 @@ impl Git<'_> {
         let scope = if local { "--local" } else { "--global" };
         self.run(["config", scope, "user.name", name])?;
         self.run(["config", scope, "user.email", email])?;
-        Ok("Имя и email сохранены в настройках Git.".into())
+        Ok(tr("Имя и email сохранены в настройках Git.", "Saved name and email in Git settings.").into())
     }
 
     /// Добавить удалённый репозиторий `origin` с адресом `url`.
     pub fn add_origin(&self, url: &str) -> Result<String> {
         self.run(["remote", "add", "--", "origin", url])?;
-        Ok("Добавлен remote origin.".into())
+        Ok(tr("Добавлен remote origin.", "Added origin remote.").into())
     }
 
     /// Отправить текущую ветку в `origin` и сделать её upstream (`push --set-upstream`).
@@ -320,7 +321,7 @@ impl Git<'_> {
     /// Получить новые ссылки с `origin` (`git fetch origin`).
     pub fn fetch(&self) -> Result<String> {
         self.run(["fetch", "origin"])?;
-        Ok("Обновлены ссылки origin.".into())
+        Ok(tr("Обновлены ссылки origin.", "Updated origin refs.").into())
     }
 }
 
@@ -381,7 +382,7 @@ fn run_with_idle_timeout(mut command: Command, idle: Duration) -> Result<Vec<u8>
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
-    let mut child = command.spawn().map_err(|e| format!("Не удалось запустить Git: {e}"))?;
+    let mut child = command.spawn().map_err(|e| crate::ui_format!("Не удалось запустить Git: {e}", "Couldn't start Git: {e}"))?;
     let stdout = child.stdout.take().expect("stdout is piped");
     let stderr = child.stderr.take().expect("stderr is piped");
     let (send, receive) = mpsc::channel();
@@ -395,7 +396,7 @@ fn run_with_idle_timeout(mut command: Command, idle: Duration) -> Result<Vec<u8>
     // Окончательный результат выдаём после завершения обоих читателей.
     let mut deadline = Instant::now() + idle;
     loop {
-        let status = child.try_wait().map_err(|e| format!("Ожидание Git: {e}"))?;
+        let status = child.try_wait().map_err(|e| crate::ui_format!("Ожидание Git: {e}", "Waiting for Git: {e}"))?;
         if let Some(status) = status {
             if closed == 2 {
                 let [stdout, stderr] = output;
@@ -407,7 +408,7 @@ fn run_with_idle_timeout(mut command: Command, idle: Duration) -> Result<Vec<u8>
             if status.is_none() {
                 terminate_git(&mut child);
             }
-            return Err(format!("Git не прислал данных за {} сек. Проверьте адрес, сеть или вход в репозиторий.", idle.as_secs()));
+            return Err(crate::ui_format!("Git не прислал данных за {} сек. Проверьте адрес, сеть или вход в репозиторий.", "Git returned no data for {} seconds. Check the URL, network or credentials.", idle.as_secs()));
         }
         let interval = remaining.min(Duration::from_millis(100));
         match receive.recv_timeout(interval) {
@@ -420,7 +421,7 @@ fn run_with_idle_timeout(mut command: Command, idle: Duration) -> Result<Vec<u8>
                 if status.is_none() {
                     terminate_git(&mut child);
                 }
-                return Err(format!("Чтение вывода Git: {e}"));
+                return Err(crate::ui_format!("Чтение вывода Git: {e}", "Reading Git output: {e}"));
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => {
@@ -478,8 +479,8 @@ fn parse_status(root: PathBuf, raw: &[u8]) -> Result<Snapshot> {
             let unmerged = row[0] == b'u';
             let mut fields = row.splitn(if unmerged { 11 } else { 9 }, |&b| b == b' ');
             fields.next();
-            let xy = fields.next().filter(|xy| xy.len() == 2).ok_or("Некорректный статус Git")?;
-            let path = fields.nth(if unmerged { 8 } else { 6 }).ok_or("Git не вернул путь файла")?;
+            let xy = fields.next().filter(|xy| xy.len() == 2).ok_or(tr("Некорректный статус Git", "Invalid Git status"))?;
+            let path = fields.nth(if unmerged { 8 } else { 6 }).ok_or(tr("Git не вернул путь файла", "Git did not return a file path"))?;
             snapshot.changes.push(Change { path: relative_path(path)?, index: xy[0] as char, worktree: xy[1] as char, unmerged });
         }
     }
@@ -491,7 +492,7 @@ fn parse_status(root: PathBuf, raw: &[u8]) -> Result<Snapshot> {
 fn relative_path(bytes: &[u8]) -> Result<PathBuf> {
     let path = native_path(bytes)?;
     if path.as_os_str().is_empty() || !path.components().all(|c| matches!(c, std::path::Component::Normal(_))) {
-        return Err("Git вернул некорректный относительный путь".into());
+        return Err(tr("Git вернул некорректный относительный путь", "Git returned an invalid relative path").into());
     }
     Ok(path)
 }
@@ -505,7 +506,7 @@ fn native_path(bytes: &[u8]) -> Result<PathBuf> {
     }
     #[cfg(not(unix))]
     {
-        let path = std::str::from_utf8(bytes).map_err(|e| format!("Путь Git не в UTF-8: {e}"))?;
+        let path = std::str::from_utf8(bytes).map_err(|e| crate::ui_format!("Путь Git не в UTF-8: {e}", "Git path is not UTF-8: {e}"))?;
         Ok(PathBuf::from(path))
     }
 }
@@ -528,7 +529,9 @@ pub fn display(bytes: &[u8]) -> String {
 /// Так долгие команды Git (clone, fetch, push) не останавливают интерфейс.
 pub fn background<T: Send + 'static>(task: impl FnOnce() -> T + Send + 'static) -> std::io::Result<Receiver<T>> {
     let (send, receive) = mpsc::channel();
+    let language = tvision::locale::language();
     thread::Builder::new().name("ride-git".into()).spawn(move || {
+        tvision::locale::set_language(language);
         let _ = send.send(task());
     })?;
     Ok(receive)
@@ -579,7 +582,7 @@ impl Git<'_> {
         for row in raw.split(|&b| b == b'\n').filter(|r| !r.is_empty()) {
             let mut fields = row.split(|&b| b == 0);
             let current = fields.next() == Some(b"*");
-            let reference = fields.next().ok_or("Git не вернул имя ветки")?;
+            let reference = fields.next().ok_or(tr("Git не вернул имя ветки", "Git did not return a branch name"))?;
             if fields.next().is_some_and(|symbol| !symbol.is_empty() && symbol != b"\r") {
                 continue;
             }
@@ -679,7 +682,7 @@ impl Git<'_> {
         let git = Git { cwd: &root, ..*self };
         let state = git.repo_state();
         if state == RepoState::Normal {
-            return Err("Нет незавершённого merge, rebase или cherry-pick".into());
+            return Err(tr("Нет незавершённого merge, rebase или cherry-pick", "No merge, rebase or cherry-pick in progress").into());
         }
         let old = git.head();
         match state {
@@ -703,7 +706,7 @@ impl Git<'_> {
         let git = Git { cwd: &root, ..*self };
         let state = git.repo_state();
         if state == RepoState::Normal {
-            return Err("Нечего отменять: нет незавершённой операции Git".into());
+            return Err(tr("Нечего отменять: нет незавершённой операции Git", "Nothing to abort: no Git operation in progress").into());
         }
         let old = git.head();
         match state {
@@ -756,7 +759,7 @@ impl Git<'_> {
     /// Принимает только полный шестнадцатеричный идентификатор.
     pub fn show_commit(&self, oid: &str) -> Result<String> {
         if !matches!(oid.len(), 40 | 64) || !oid.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err("Некорректный идентификатор коммита".into());
+            return Err(tr("Некорректный идентификатор коммита", "Invalid commit identifier").into());
         }
         self.run(["show", "--no-ext-diff", "--no-textconv", "--no-color", "--format=fuller", oid, "--"]).map(|raw| display(&raw))
     }
@@ -764,7 +767,7 @@ impl Git<'_> {
 
 /// Имя ветки из байтов вывода; не UTF-8 — ошибка.
 fn ref_name(raw: &[u8]) -> Result<String> {
-    String::from_utf8(raw.to_vec()).map_err(|_| "Имя ветки Git не в UTF-8".into())
+    String::from_utf8(raw.to_vec()).map_err(|_| tr("Имя ветки Git не в UTF-8", "Git branch name is not UTF-8").into())
 }
 
 /// Каталог клонирования по имени последнего компонента URL.
@@ -773,11 +776,11 @@ fn ref_name(raw: &[u8]) -> Result<String> {
 pub fn clone_destination(parent: &Path, url: &str) -> Result<PathBuf> {
     let url = url.trim();
     if url.is_empty() {
-        return Err("Укажите адрес репозитория.".into());
+        return Err(tr("Укажите адрес репозитория.", "Enter a repository URL.").into());
     }
     if let Some(address) = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")) {
         if address.split('/').next().is_some_and(|authority| authority.contains('@')) {
-            return Err("Введите URL без учётных данных. Для HTTPS Git использует credential helper.".into());
+            return Err(tr("Введите URL без учётных данных. Для HTTPS Git использует credential helper.", "Enter a URL without credentials. For HTTPS, Git uses its credential helper.").into());
         }
     }
     let path = if let Some((_, rest)) = url.split_once("://") { rest.split_once('/').map(|(_, path)| path).unwrap_or("") } else { url };
@@ -786,7 +789,7 @@ pub fn clone_destination(parent: &Path, url: &str) -> Result<PathBuf> {
     let leaf = path.rsplit(['/', '\\', ':']).next().unwrap_or_default();
     let name = leaf.strip_suffix(".git").or_else(|| leaf.strip_suffix(".bundle")).unwrap_or(leaf);
     if name.is_empty() || !matches!(Path::new(name).components().collect::<Vec<_>>().as_slice(), [std::path::Component::Normal(_)]) {
-        return Err("Не удалось получить имя папки из адреса репозитория.".into());
+        return Err(tr("Не удалось получить имя папки из адреса репозитория.", "Couldn't determine the directory name from the repository URL.").into());
     }
     Ok(parent.join(name))
 }

@@ -28,7 +28,7 @@ impl Ide {
         }
         for (p, e) in errs {
             let name = self.project.as_ref().map(|pr| pr.rel(&p)).unwrap_or_else(|| p.display().to_string());
-            self.say(app, &format!("rustfmt: {} не отформатирован (сохранён как есть):", name));
+            self.say_localized(app, crate::ui_variants!("rustfmt: {} не отформатирован (сохранён как есть):", "rustfmt: couldn't format {} (saved as is):", name));
             for l in e.lines() {
                 let entry = match l.trim_start().strip_prefix("--> <stdin>:") {
                     Some(rest) => {

@@ -1,5 +1,6 @@
 //! Поиск текста по файлам проекта.
 
+use crate::i18n::tr;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -24,6 +25,7 @@ struct SearchResult {
     shown: Vec<String>,
     found: Vec<Replacement>,
     matches: usize,
+    matching_files: usize,
 }
 
 pub(in crate::ide) struct SearchTask {
@@ -40,6 +42,26 @@ impl Drop for SearchTask {
     }
 }
 
+fn search_heading(o: &SearchOptions, replace: bool) -> String {
+    let mut how = Vec::new();
+    if o.case {
+        how.push(tr("с учётом регистра", "match case"));
+    }
+    if o.whole {
+        how.push(tr("целые слова", "whole words"));
+    }
+    if !o.mask.is_empty() {
+        how.push(&o.mask);
+    }
+    let how = if how.is_empty() { String::new() } else { format!(" ({})", how.join(", ")) };
+    let title = if replace { tr("Замена", "Replace") } else { tr("Поиск", "Search") };
+    format!("— {title} «{}»{how}", o.text)
+}
+
+fn search_summary(matches: usize, matching_files: usize) -> String {
+    crate::ui_format!("— Найдено: {matches} в файлах: {matching_files}", "— Found: {matches} in {matching_files} files")
+}
+
 fn search_project(dir: &Path, o: &SearchOptions, replace: bool, snapshots: Vec<Replacement>, cancelled: &AtomicBool) -> Option<SearchResult> {
     let stop = || cancelled.load(Ordering::Relaxed);
     let mut files = Vec::new();
@@ -53,19 +75,7 @@ fn search_project(dir: &Path, o: &SearchOptions, replace: bool, snapshots: Vec<R
         }
         buffers.entry(file_key(&snapshot.path)).or_insert(snapshot);
     }
-    let mut how = Vec::new();
-    if o.case {
-        how.push("с учётом регистра");
-    }
-    if o.whole {
-        how.push("целые слова");
-    }
-    if !o.mask.is_empty() {
-        how.push(&o.mask);
-    }
-    let how = if how.is_empty() { String::new() } else { format!(" ({})", how.join(", ")) };
-    let title = if replace { "Замена" } else { "Поиск" };
-    let mut messages = vec![MsgEntry { text: format!("— {title} «{}»{how}", o.text), kind: MsgKind::Info, loc: None }];
+    let mut messages = vec![MsgEntry { text: search_heading(o, replace), kind: MsgKind::Info, loc: None }];
     let mut found = Vec::new();
     let (mut matches, mut matching_files) = (0, 0);
     for path in files {
@@ -112,9 +122,9 @@ fn search_project(dir: &Path, o: &SearchOptions, replace: bool, snapshots: Vec<R
             }
         }
     }
-    messages.push(MsgEntry { text: format!("— Найдено: {matches} в файлах: {matching_files}"), kind: MsgKind::Info, loc: None });
+    messages.push(MsgEntry { text: search_summary(matches, matching_files), kind: MsgKind::Info, loc: None });
     let shown = messages.iter().take_while(|_| !stop()).map(|entry| if replace { entry.display_text() } else { entry.text.clone() }).collect();
-    (!stop()).then_some(SearchResult { messages, shown, found, matches })
+    (!stop()).then_some(SearchResult { messages, shown, found, matches, matching_files })
 }
 
 impl Ide {
@@ -132,7 +142,9 @@ impl Ide {
         let stop = cancelled.clone();
         let (root, query) = (dir.clone(), options.clone());
         let proxy = app.event_proxy();
+        let language = tvision::locale::language();
         let worker = std::thread::Builder::new().name("ride-file-search".into()).spawn(move || {
+            tvision::locale::set_language(language);
             if let Some(result) = search_project(&root, &query, replace, snapshots, &stop) {
                 if send.send(result).is_ok() {
                     let _ = proxy.send(Event::command_event(CM_SEARCH_READY));
@@ -147,20 +159,21 @@ impl Ide {
                     self.msgs(app).clear();
                 } else {
                     self.search_entries = Default::default();
-                    self.show_search_status(app, "Поиск в файлах…");
+                self.search_captions = None;
+                    self.show_search_status(app, tr("Поиск в файлах…", "Searching files…"));
                 }
-                self.say(app, "— Поиск в файлах… Код → Остановить поиск");
+                self.say_localized(app, crate::ui_variants!("— Поиск в файлах… Код → Остановить поиск", "— Searching files… Code → Stop search"));
             }
-            Err(e) => self.say(app, &format!("Не удалось запустить поиск: {e}")),
+            Err(e) => self.say_localized(app, crate::ui_variants!("Не удалось запустить поиск: {e}", "Couldn't start search: {e}")),
         }
     }
 
     pub(super) fn cancel_file_search(&mut self, app: &mut Program) {
         if let Some(task) = self.search.take() {
             if !task.replace {
-                self.show_search_status(app, "Поиск остановлен.");
+                self.show_search_status(app, tr("Поиск остановлен.", "Search stopped."));
             }
-            self.say(app, "— Поиск остановлен.");
+            self.say_localized(app, crate::ui_variants!("— Поиск остановлен.", "— Search stopped."));
         }
     }
 
@@ -178,10 +191,10 @@ impl Ide {
             Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => {
                 if !task.replace {
-                    self.show_search_status(app, "Фоновый поиск прерван.");
+                    self.show_search_status(app, tr("Фоновый поиск прерван.", "Background search interrupted."));
                 }
                 self.search = None;
-                self.say(app, "— Фоновый поиск прерван.");
+                self.say_localized(app, crate::ui_variants!("— Фоновый поиск прерван.", "— Background search interrupted."));
                 return;
             }
         };
@@ -191,14 +204,16 @@ impl Ide {
         }
         if !task.replace {
             self.search_entries = result.messages.into();
+            self.search_captions = Some((task.options.clone(), result.matches, result.matching_files));
             let id = self.ensure_search_results(app);
             if let Some(window) = app.find_mut::<SearchResultsWindow>(id) {
                 window.set_results(self.search_entries.clone(), result.shown);
             }
+            self.relabel_search_results(app);
             app.notify(
                 tvision::ToastLevel::Info,
-                "Поиск",
-                &format!("Совпадений: {} · Ctrl+Alt+4 — результаты", result.matches),
+                tr("Поиск", "Search"),
+                &crate::ui_format!("Совпадений: {} · Ctrl+Alt+4 — результаты", "Matches: {} · Ctrl+Alt+4 — results", result.matches),
             );
             app.request_redraw();
             return;
@@ -235,9 +250,9 @@ impl Ide {
         if !existing {
             let shown = if self.search_entries.is_empty() {
                 let message = if self.search.as_ref().is_some_and(|task| !task.replace) {
-                    "Поиск в файлах…"
+                    tr("Поиск в файлах…", "Searching files…")
                 } else {
-                    "Запустите «Найти в файлах» из меню «Код»."
+                    tr("Запустите «Найти в файлах» из меню «Код».", "Choose Find in Files from the Code menu.")
                 };
                 vec![message.into()]
             } else {
@@ -247,7 +262,16 @@ impl Ide {
                 window.set_results(self.search_entries.clone(), shown);
             }
         }
+        self.relabel_search_results(app);
         app.focus(id);
+    }
+
+    pub(in crate::ide) fn relabel_search_results(&self, app: &mut Program) {
+        let Some(window) = self.search_results.and_then(|id| app.find_mut::<SearchResultsWindow>(id)) else { return };
+        let captions = self.search_captions.as_ref().map(|(options, matches, files)| {
+            (search_heading(options, false), search_summary(*matches, *files))
+        });
+        window.relabel_results(captions);
     }
 
     pub(super) fn goto_search_result(&mut self, app: &mut Program, list: tvision::ViewId) {
@@ -297,8 +321,8 @@ impl Ide {
     }
 
     fn confirm_replace(&mut self, app: &mut Program, o: &SearchOptions, found: Vec<Replacement>, n: usize) {
-        let question = format!(
-            "Заменить вхождений: {n} в файлах: {} на «{}»?\n\nОткрытые файлы меняются в редакторе (Ctrl+Z отменит), остальные записываются на диск.",
+        let question = crate::ui_format!(
+            "Заменить вхождений: {n} в файлах: {} на «{}»?\n\nОткрытые файлы меняются в редакторе (Ctrl+Z отменит), остальные записываются на диск.", "Replace {n} matches in {} files with “{}”?\n\nOpen files are changed in the editor (Ctrl+Z to undo). Other files are saved to disk.",
             found.len(),
             o.replace
         );
@@ -321,7 +345,7 @@ impl Ide {
             dialog.select(id);
         }
         if dialogs::exec(app, dialog).0 != cm::YES {
-            return self.say(app, "— Замена отменена.");
+            return self.say_localized(app, crate::ui_variants!("— Замена отменена.", "— Replacement canceled."));
         }
         // Открытые файлы меняются в редакторе (правку можно отменить Ctrl+Z,
         // сохранение — за пользователем), закрытые — атомарной записью на диск.
@@ -337,11 +361,11 @@ impl Ide {
             match f.open {
                 Some(id) => {
                     let Some(w) = app.find_mut::<CodeWindow>(id) else {
-                        errors.push(format!("{}: окно закрыто, замена пропущена", f.path.display()));
+                        errors.push(crate::ui_format!("{}: окно закрыто, замена пропущена", "{}: window closed; replacement skipped", f.path.display()));
                         continue;
                     };
                     if !crate::ide::same_file(&w.path(), &f.path) || w.editor().fe.editor.text() != f.text {
-                        errors.push(format!("{}: документ изменился после предпросмотра, замена пропущена", f.path.display()));
+                        errors.push(crate::ui_format!("{}: документ изменился после предпросмотра, замена пропущена", "{}: document changed after preview; replacement skipped", f.path.display()));
                         continue;
                     }
                     w.editor_mut().replace_text(&text);
@@ -349,7 +373,7 @@ impl Ide {
                     replaced += count;
                 }
                 None if !open_now.is_empty() && open_now.contains(&file_key(&f.path)) => {
-                    errors.push(format!("{}: файл открыт после запуска поиска, замена пропущена", f.path.display()));
+                    errors.push(crate::ui_format!("{}: файл открыт после запуска поиска, замена пропущена", "{}: file opened after search began; replacement skipped", f.path.display()));
                 }
                 None => match crate::fileio::write_atomic_if_unchanged(&f.path, &text, &f.text) {
                     Ok(()) => {
@@ -366,7 +390,7 @@ impl Ide {
         // Текст правился не из события: CM_REFRESH обновит полосы прокрутки,
         // индикаторы и доступность команд.
         app.put_event(Event::Broadcast(Message::new(CM_REFRESH)));
-        self.say(app, &format!("— Заменено: {replaced}; файлов в редакторе: {in_editor} (не сохранены — Shift+F2), на диске: {on_disk}."));
+        self.say_localized(app, crate::ui_variants!("— Заменено: {replaced}; файлов в редакторе: {in_editor} (не сохранены — Shift+F2), на диске: {on_disk}.", "— Replaced: {replaced}; {in_editor} files in editors (unsaved — Shift+F2), {on_disk} on disk."));
     }
 }
 

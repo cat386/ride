@@ -5,6 +5,7 @@
 //! Буквы — в запрос, Backspace — стереть, ↑↓ PgUp PgDn — выбор,
 //! Enter (или двойной щелчок) — выбрать, Esc — отмена.
 
+use crate::i18n::tr;
 use tvision::layout::{item, HBox, VBox};
 use tvision::*;
 
@@ -91,7 +92,7 @@ impl QuickList {
             shown: Vec::new(),
             focused: 0,
             top: 0,
-            empty: "Ничего не найдено".into(),
+            empty: tr("Ничего не найдено", "No results").into(),
             replace_query: false,
             server_filtered: false,
         };
@@ -182,7 +183,7 @@ impl View for QuickList {
         let (normal, focused, divider) = (dc.color(1), if active { dc.color(3) } else { dc.color(4) }, dc.color(5));
         let mut b = DrawBuffer::new(w);
         b.move_char(0, ' ', normal, w);
-        let count = format!("{} из {}", self.shown.len(), self.items.len());
+        let count = crate::ui_format!("{} из {}", "{} of {}", self.shown.len(), self.items.len());
         b.move_str(0, &format!("› {}▏", self.query), normal);
         let cw = tvision::text::cstr_width(&count);
         if cw + 2 < w {
@@ -266,8 +267,8 @@ pub fn quick_pick(app: &mut Program, title: &str, items: Vec<PickItem>, query: &
     let h = (area.height() - 2).clamp(10, 24);
     let mut dialog = Dialog::centered(w, h, title);
     let list = dialog.add(QuickList::new(items, query));
-    let choose = dialog.add(Button::new(Rect::default(), "~В~ыбрать", cm::OK, bf::DEFAULT));
-    let cancel = dialog.add(Button::new(Rect::default(), "Отмена", cm::CANCEL, bf::NORMAL));
+    let choose = dialog.add(Button::new(Rect::default(), tr("~В~ыбрать", "~S~elect"), cm::OK, bf::DEFAULT));
+    let cancel = dialog.add(Button::new(Rect::default(), tr("Отмена", "Cancel"), cm::CANCEL, bf::NORMAL));
     dialog.set_layout(VBox::new().add(item(list).expand().stretch(1)).add(HBox::new().spacing(1).add(choose).add(cancel)));
     dialog.select(list);
     let (command, dialog) = exec(app, dialog);

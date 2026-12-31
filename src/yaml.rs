@@ -22,6 +22,7 @@
 //! `.inf`/`.nan`. Якоря, ссылки, теги и сложные ключи (`? `) не
 //! поддерживаются — разбор сообщает об этом с номером строки.
 
+use crate::i18n::tr;
 use std::fmt::Write;
 
 use crate::json::Json;
@@ -285,7 +286,7 @@ pub fn parse(src: &str) -> Result<Json, String> {
             if marker {
                 let tail = l[3..].trim();
                 if !tail.is_empty() && !tail.starts_with('#') {
-                    return Err(format!("YAML, строка {}: значение после «---» не поддерживается", i + 1));
+                    return Err(crate::ui_format!("YAML, строка {}: значение после «---» не поддерживается", "YAML, line {}: a value after '---' is unsupported", i + 1));
                 }
                 started = true;
             }
@@ -310,7 +311,7 @@ pub fn parse(src: &str) -> Result<Json, String> {
     let v = p.node(ind, ind)?;
     p.skip_blank();
     if p.i < p.lines.len() {
-        return Err(p.err_at(p.i, "лишний текст (неверный отступ?)"));
+        return Err(p.err_at(p.i, tr("лишний текст (неверный отступ?)", "unexpected text (check indentation)")));
     }
     Ok(v)
 }
@@ -323,7 +324,7 @@ struct Parser {
 impl Parser {
     /// Текст ошибки разбора со строкой (номер с 0 → с 1).
     fn err_at(&self, line: usize, msg: &str) -> String {
-        format!("YAML, строка {}: {}", line + 1, msg)
+        crate::ui_format!("YAML, строка {}: {}", "YAML, line {}: {}", line + 1, msg)
     }
 
     /// Отступ строки `i` в пробелах.
@@ -350,7 +351,7 @@ impl Parser {
     fn node(&mut self, ind: usize, parent: usize) -> Result<Json, String> {
         let line = self.lines[self.i].clone();
         if line[..ind].contains('\t') || line[ind..].starts_with('\t') {
-            return Err(self.err_at(self.i, "табуляция в отступе"));
+            return Err(self.err_at(self.i, tr("табуляция в отступе", "tab in indentation")));
         }
         let rest = &line[ind..];
         if rest == "-" || rest.starts_with("- ") || rest.starts_with("-\t") {
@@ -411,13 +412,13 @@ impl Parser {
             let li = self.i;
             let cur = self.indent(li);
             if self.lines[li][cur..].starts_with('\t') {
-                return Err(self.err_at(li, "табуляция в отступе"));
+                return Err(self.err_at(li, tr("табуляция в отступе", "tab in indentation")));
             }
             // Строка с меньшим отступом закрывает объект; с большим — ошибка (значение
             // могло начаться только после двоеточия).
             if cur != ind {
                 if cur > ind {
-                    return Err(self.err_at(li, "неверный отступ"));
+                    return Err(self.err_at(li, tr("неверный отступ", "invalid indentation")));
                 }
                 break;
             }
@@ -427,13 +428,13 @@ impl Parser {
                 break;
             }
             if rest.starts_with("? ") {
-                return Err(self.err_at(li, "сложные ключи («? ») не поддерживаются"));
+                return Err(self.err_at(li, tr("сложные ключи («? ») не поддерживаются", "complex keys ('? ') are unsupported")));
             }
             // Двоеточие ключа — вне кавычек и скобок, за ним пробел или конец строки.
-            let Some(c) = find_colon(&rest) else { return Err(self.err_at(li, "ожидалось «ключ: значение»")) };
+            let Some(c) = find_colon(&rest) else { return Err(self.err_at(li, tr("ожидалось «ключ: значение»", "expected 'key: value'"))) };
             let k = parse_key(rest[..c].trim_end()).map_err(|e| self.err_at(li, &e))?;
             if pairs.iter().any(|(x, _)| *x == k) {
-                return Err(self.err_at(li, &format!("ключ «{}» повторяется", k)));
+                return Err(self.err_at(li, &crate::ui_format!("ключ «{}» повторяется", "duplicate key '{}'", k)));
             }
             let after = rest[c + 1..].to_string();
             let content = strip_comment(after.trim_start_matches([' ', '\t'])).to_string();
@@ -467,7 +468,7 @@ impl Parser {
     fn value_after(&mut self, text: String, ind: usize, li: usize) -> Result<Json, String> {
         let t = text.trim_start();
         if t.starts_with('&') || t.starts_with('*') || t.starts_with('!') {
-            return Err(self.err_at(li, "якоря, ссылки и теги не поддерживаются"));
+            return Err(self.err_at(li, tr("якоря, ссылки и теги не поддерживаются", "anchors, aliases and tags are unsupported")));
         }
         if t.starts_with('|') || t.starts_with('>') {
             return self.block_scalar(t, ind, li);
@@ -482,7 +483,7 @@ impl Parser {
                     Ok(v) => {
                         f.ws();
                         if f.i < f.s.len() {
-                            return Err(self.err_at(j, "лишний текст после «]» или «}»"));
+                            return Err(self.err_at(j, tr("лишний текст после «]» или «}»", "unexpected text after ']' or '}'")));
                         }
                         self.i = j + 1;
                         return Ok(v);
@@ -492,7 +493,7 @@ impl Parser {
                         buf.push('\n');
                         buf.push_str(&self.lines[j]);
                     }
-                    Err(FlowErr::Eof) => return Err(self.err_at(li, "не закрыта «]» или «}»")),
+                    Err(FlowErr::Eof) => return Err(self.err_at(li, tr("не закрыта «]» или «}»", "unterminated ']' or '}'"))),
                     Err(FlowErr::Msg(m)) => return Err(self.err_at(j, &m)),
                 }
             }
@@ -509,7 +510,7 @@ impl Parser {
                         let tail: String = f.s[f.i..].iter().collect();
                         let tail = tail.trim();
                         if !tail.is_empty() && !tail.starts_with('#') {
-                            return Err(self.err_at(j, "лишний текст после строки в кавычках"));
+                            return Err(self.err_at(j, tr("лишний текст после строки в кавычках", "unexpected text after a quoted string")));
                         }
                         self.i = j + 1;
                         return Ok(Json::Str(s));
@@ -519,7 +520,7 @@ impl Parser {
                         buf.push('\n');
                         buf.push_str(&self.lines[j]);
                     }
-                    Err(FlowErr::Eof) => return Err(self.err_at(li, "не закрыта кавычка")),
+                    Err(FlowErr::Eof) => return Err(self.err_at(li, tr("не закрыта кавычка", "unterminated quote"))),
                     Err(FlowErr::Msg(m)) => return Err(self.err_at(j, &m)),
                 }
             }
@@ -537,7 +538,7 @@ impl Parser {
             }
             let more = self.lines[j].trim();
             if find_colon(more).is_some() {
-                return Err(self.err_at(j, "неверный отступ"));
+                return Err(self.err_at(j, tr("неверный отступ", "invalid indentation")));
             }
             let blanks = j - self.i;
             if blanks > 0 {
@@ -561,7 +562,7 @@ impl Parser {
             match c {
                 '-' | '+' => chomp = c,
                 '1'..='9' => explicit = Some(c as usize - '0' as usize),
-                _ => return Err(self.err_at(li, "неверный заголовок блока «|» / «>»")),
+                _ => return Err(self.err_at(li, tr("неверный заголовок блока «|» / «>»", "invalid literal or folded block header"))),
             }
         }
         let mut j = li + 1;
@@ -685,10 +686,10 @@ pub fn find_colon(s: &str) -> Option<usize> {
 fn parse_key(s: &str) -> Result<String, String> {
     if s.starts_with('"') || s.starts_with('\'') {
         let mut f = Flow { s: s.chars().collect(), i: 0 };
-        return f.quoted().map_err(|_| "неверный ключ в кавычках".to_string());
+        return f.quoted().map_err(|_| tr("неверный ключ в кавычках", "invalid quoted key").to_string());
     }
     if s.starts_with('&') || s.starts_with('*') || s.starts_with('!') {
-        return Err("якоря, ссылки и теги не поддерживаются".into());
+        return Err(tr("якоря, ссылки и теги не поддерживаются", "anchors, aliases and tags are unsupported").into());
     }
     Ok(s.to_string())
 }
@@ -840,7 +841,7 @@ impl Flow {
                         None => return Err(FlowErr::Eof),
                         Some(',') => self.i += 1,
                         Some(']') => {}
-                        Some(c) => return Err(FlowErr::Msg(format!("в списке ожидалась «,» или «]», а не «{}»", c))),
+                        Some(c) => return Err(FlowErr::Msg(crate::ui_format!("в списке ожидалась «,» или «]», а не «{}»", "expected ',' or ']' in list, found '{}'", c))),
                     }
                 }
             }
@@ -883,12 +884,12 @@ impl Flow {
                         None => return Err(FlowErr::Eof),
                         Some(',') => self.i += 1,
                         Some('}') => {}
-                        Some(c) => return Err(FlowErr::Msg(format!("в объекте ожидалась «,» или «}}», а не «{}»", c))),
+                        Some(c) => return Err(FlowErr::Msg(crate::ui_format!("в объекте ожидалась «,» или «}}», а не «{}»", "expected ',' or '}}' in object, found '{}'", c))),
                     }
                 }
             }
             Some('"') | Some('\'') => Ok(Json::Str(self.quoted()?)),
-            Some('&') | Some('*') | Some('!') => Err(FlowErr::Msg("якоря, ссылки и теги не поддерживаются".into())),
+            Some('&') | Some('*') | Some('!') => Err(FlowErr::Msg(tr("якоря, ссылки и теги не поддерживаются", "anchors, aliases and tags are unsupported").into())),
             _ => self.plain(false),
         }
     }
@@ -990,13 +991,13 @@ impl Flow {
                                 _ => 8,
                             };
                             if self.i + n > self.s.len() {
-                                return Err(FlowErr::Msg("неполная escape-последовательность".into()));
+                                return Err(FlowErr::Msg(tr("неполная escape-последовательность", "incomplete escape sequence").into()));
                             }
                             let h: String = self.s[self.i..self.i + n].iter().collect();
                             self.i += n;
                             let code =
-                                u32::from_str_radix(&h, 16).map_err(|_| FlowErr::Msg(format!("неверная escape-последовательность \\{}{}", e, h)))?;
-                            out.push(char::from_u32(code).ok_or_else(|| FlowErr::Msg("неверный код символа".into()))?);
+                                u32::from_str_radix(&h, 16).map_err(|_| FlowErr::Msg(crate::ui_format!("неверная escape-последовательность \\{}{}", "invalid escape sequence \\{}{}", e, h)))?;
+                            out.push(char::from_u32(code).ok_or_else(|| FlowErr::Msg(tr("неверный код символа", "invalid character code").into()))?);
                         }
                         // Перевод строки после «\» — продолжение без пробела.
                         '\n' => {
@@ -1004,7 +1005,7 @@ impl Flow {
                                 self.i += 1;
                             }
                         }
-                        x => return Err(FlowErr::Msg(format!("неизвестная escape-последовательность \\{}", x))),
+                        x => return Err(FlowErr::Msg(crate::ui_format!("неизвестная escape-последовательность \\{}", "unknown escape sequence \\{}", x))),
                     }
                 }
                 c => out.push(c),

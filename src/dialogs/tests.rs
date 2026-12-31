@@ -155,3 +155,22 @@ fn path_completions_list_matching_entries() {
     assert!(path_completions(&format!("{root}nothing/x")).is_empty());
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn interface_language_is_loaded_from_disk_and_defaults_to_english() {
+    use tvision::locale::Language;
+    let dir = std::env::temp_dir().join(format!("ride_language_{}", std::process::id()));
+    let path = dir.join("ride.json");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(&path, "{}").unwrap();
+    assert_eq!(Config::load_from(&path).language, Language::En);
+    for language in [Language::Ru, Language::En] {
+        Config { language, ..Config::default() }.save_to(&path);
+        let cfg = Config::load_from(&path);
+        assert_eq!(cfg.language, language);
+        let _restart = crate::ide::Ide::new(cfg, true);
+        assert_eq!(tvision::locale::language(), language);
+    }
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+}

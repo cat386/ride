@@ -1,0 +1,168 @@
+.topic Nocontext=0
+
+RIDE Help
+
+{Getting started:Start}  {Editor:Editor}  {Language servers:Lsp}
+{Build and test:Build}  {Project tree:ProjectTree}
+{Messages:Messages}  {Problems:Problems}  {Git:Git}
+{Keyboard shortcuts:Keys}  {Dialogs:Dialog}  {Settings:Settings}
+
+.topic Start
+
+Getting started
+
+Create or open a Rust project from the File menu. You can also pass a Cargo.toml, project directory, or source file on the command line.
+Ctrl+O opens a file. Ctrl+P finds a project file. F10 opens the menu. F1 opens help for the current window.
+
+File → New Project creates a directory containing Cargo.toml and src/main.rs, then opens main.rs. Press Ctrl+F9 to build and run it, and press Enter when the program exits to return to RIDE.
+
+A project is a directory containing Cargo.toml. You can run ride DIRECTORY or select Cargo.toml in File → Open Project. RIDE stores open files, build options and breakpoints in .ride/project.yaml, which it creates on first open. The .ride directory also gets a .gitignore.
+
+Workspace members from [workspace] members, including patterns such as crates/*, appear individually in the project tree. F9 builds the workspace. Ctrl+F9 normally selects the member containing the active editor's file. File → Clone Repository opens a cloned Cargo project.
+
+{Contents:Nocontext}  {Editor:Editor}  {Settings:Settings}
+
+.topic Editor=1001
+
+Editor
+
+Use F2 to save and Shift+F2 to save all. Ctrl+Z undoes changes. F3 searches the current file, and Ctrl+H replaces text. Use Code → Find in Files to search the project. Its results stay open when you jump to a match.
+Code → TODO and FIX lists markers in project comments, including unsaved edits. Enter or double-click jumps to the selected marker. Alt+W returns to the list.
+The Editor page in Settings controls indent width, tabs, visual wrapping, rustfmt, bracket completion, and hints.
+
+Syntax highlighting supports Rust, TOML, YAML and JSON. The gutter shows line numbers, breakpoints and build diagnostics. Highlighting the caret line and column is configurable.
+
+When enabled, rustfmt formats .rs files on save using project configuration and the Cargo edition. On a syntax error the file is saved as-is, and the formatter diagnostic appears in Messages. Ctrl+Z undoes formatting in one step.
+
+Automatic pairs place the cursor between brackets or quotation marks. In a string, comment or before an identifier, typing an opening bracket inserts a single character. Typing a closing bracket skips its inserted counterpart. Backspace removes an empty pair, and Enter inside braces expands the pair with indentation. With a selection, typing the opening character wraps the selected text. Single quotes are not inserted automatically. Use the editor's Paste command to insert text without triggering pairs or completion.
+
+Visual wrapping accounts for tabs and wide characters, and aligns continuation rows inside argument lists when room permits. Disable wrapping in Settings → Editor to use horizontal scrolling. These options do not change the file.
+
+In Quick Search, Tab and Shift+Tab switch modes and preserve each query. File name matches rank ahead of matches in path components. The file, symbol, project symbol and command modes also open with Ctrl+P, Ctrl+F12, Ctrl+N and Ctrl+F10 respectively.
+
+Ctrl+Alt+0 returns to the last editor; Ctrl+Alt+1 through Ctrl+Alt+6 open Project, Messages, Problems, Search Results, Tests and Debug.
+
+Find in Files supports masks such as *.rs *.toml, case matching and whole words. A file header in Search Results jumps to its first match. Code → Stop Search cancels a search. Replace in Files previews matches before changing open buffers and closed files. Ctrl+Z undoes replacements in open editors.
+
+RIDE notices edits to open files made by other tools. Clean buffers reload automatically and can be reverted with Ctrl+Z. If the editor has unsaved changes, RIDE asks whether to reload. A deleted file remains in its editor and F2 can save it again.
+
+{Contents:Nocontext}  {Language servers:Lsp}  {Keyboard shortcuts:Keys}
+
+.topic Lsp
+
+Language servers
+
+Enable LSP servers on the Servers page in Settings. RIDE uses rust-analyzer for Rust and crates-lsp for TOML. An empty TOML server field disables that server.
+Use F12 to go to a definition, Shift+F12 for references, Alt+Left to go back, and Alt+Enter for quick fixes. The Code menu contains diagnostics and server restart commands.
+
+Install the servers with rustup component add rust-analyzer and cargo install --locked crates-lsp. A crates-lsp lookup of published dependency versions needs network access.
+
+Ctrl+Space opens completion. Completion can also open after a dot or ::, when typing an identifier in Rust, or when editing a dependency version in TOML. Select with arrows or Page Up and Page Down, insert with Tab, and dismiss with Esc. An automatically opened list leaves Enter available for a new line until a candidate is selected. Rust completion can insert imports; without a server RIDE offers a project word list.
+
+Ctrl+F6 renames a symbol across files. The affected buffers remain unsaved until you save them. Typing ( or , shows the signature in the status line until you close the call, with the current parameter marked. Ctrl+. also opens quick fixes.
+
+Pause the mouse over a symbol to display its type, signature or documentation. Hover requires both server support and terminal mouse motion reporting. The tooltip keeps editor focus and closes when you type, click or scroll.
+
+TOML dependency hints show ✓ for current versions and a newer version when available. Diagnostics mark the gutter and offending text. The status line shows the diagnostic under the cursor. The Messages window title shows server progress. Use LSP Servers → Restart Servers to restart both servers.
+
+{Contents:Nocontext}  {Editor:Editor}
+
+.topic Build=1007
+
+Build, test and debug
+
+Alt+F9 checks the project, F9 builds, and Ctrl+F9 runs it. Build Options selects the package, target, profile and arguments.
+The Tests window lists test results. Enter opens the source of a failure. You can filter to failed tests and rerun them.
+Shift+F5 starts debugging. Ctrl+B toggles a breakpoint. When paused, the Debug window shows the stack and local variables. Tab switches panes. The status line shows the available stepping commands.
+
+F7 runs exactly the Rust test under the caret. Outside a test it runs the enclosing module's tests, or all tests at the crate root. Integration tests, binary targets and examples use the corresponding Cargo target. Shift+F7 repeats the previous test command.
+
+Autosave before builds is configurable. Cargo runs in the background and sends output to Messages. Build → Stop interrupts the running task. For console programs, the Build Options checkbox can send Ctrl+F9 output to Messages, without standard input. Run interactive terminal applications in the normal foreground mode.
+
+The integrated debugger uses lldb-dap from PATH or an explicit path in Settings. ▶ in the gutter marks the paused instruction; changing the selected stack frame does not move it. Ctrl+B toggles a breakpoint marked ♦. Breakpoints persist in the project and follow line insertions or deletions. The Debug menu can clear them or pause execution.
+
+Alt+F11 steps over, F11 steps in, Shift+F11 steps out, Ctrl+F11 continues and Ctrl+F7 stops debugging.
+
+Build Options includes Debug, Release or a custom Cargo profile, features, a target triple, workspace package selection, extra Cargo arguments and arguments for the launched program. Enable Clippy there to use it with Alt+F9 instead of cargo check. Save and Build applies the project settings before building.
+
+{Contents:Nocontext}  {Messages:Messages}  {Problems:Problems}
+
+.topic ProjectTree=1004
+
+Project tree
+
+Enter opens the selected file. Insert creates a file, Ctrl+R renames, and Delete removes it. You can also use the context menu.
+In small terminals the active window fills the workspace. Alt+W switches between editors and results windows. Ctrl+Alt+0 returns to the last editor.
+
+Workspace members and folders such as src, tests, examples and benches appear under the project. Rust file operations update the corresponding mod declaration when applicable. Open editors and breakpoints follow renamed files.
+
+Project → Dependencies lists Cargo.toml dependencies. Add uses cargo add, Remove uses cargo remove, and Update Versions uses cargo update. RIDE shows their output in Messages and reloads Cargo.toml.
+
+{Contents:Nocontext}  {Keyboard shortcuts:Keys}
+
+.topic Messages=1005
+
+Messages
+
+The Messages window displays build output and RIDE messages. Select a diagnostic and press Enter to open its source. Use F8 and Shift+F8 to visit the next and previous diagnostics.
+
+Build, test, run and Git summaries also appear as notifications. Notifications do not take focus and disappear automatically or when clicked. External tool output keeps its original language.
+
+{Contents:Nocontext}  {Problems:Problems}
+
+.topic Problems=1009
+
+Problems
+
+Use Ctrl+F8 to open Problems. The list combines build and language server diagnostics. Tab moves to the error and warning filters. Enter opens the selected diagnostic.
+
+Only diagnostics with a source location appear here. Fresh language server diagnostics replace build diagnostics for the same file. Errors appear before warnings, with separate totals in the window title.
+
+{Contents:Nocontext}  {Messages:Messages}
+
+.topic Keys=1008
+
+Keyboard shortcuts
+
+{{COMMAND_KEYS}}
+
+{Contents:Nocontext}
+
+.topic Dialog=1010
+
+Dialogs
+
+Tab and Shift+Tab move between controls. Enter confirms and Esc cancels. In a results list, use Enter to open the selected item. Ctrl+PgUp and Ctrl+PgDn switch pages in Settings.
+
+{Contents:Nocontext}  {Settings:Settings}
+
+.topic Settings=1011
+
+Settings
+
+Open File → Settings. General contains the theme, autosave and interface language. Choose English or Русский and save to apply the change. RIDE remembers your choice between launches.
+Tools configures Cargo and the debugger. Servers configures LSP. Editor controls formatting, completion, tabs and wrapping.
+
+A dot marks the active page. Path fields suggest file and directory names. Right or End accepts the suggestion, and the up/down arrows cycle candidates. The same completion is available for project and clone destinations and the Git executable.
+
+Settings fits an 80×24 terminal. Use a larger terminal for side-by-side windows. Save commits the changes; Esc closes the dialog without applying them.
+
+{Contents:Nocontext}  {Editor:Editor}  {Language servers:Lsp}
+
+.topic Git
+
+Git
+
+Use the Git menu to inspect status and diffs, stage changes, commit, and work with branches and remotes. The Clone command is also available on the start page.
+
+Set the Git executable under Project → Git if it is not on PATH. Repository Author sets a local identity, while Global Author updates your Git configuration. To clone, supply the URL and an existing destination directory. Leave the branch blank to use the remote default, or use List Branches to select one.
+
+Save open editors before staging changes. Refresh reloads status from disk. Filter cycles through all, conflicts, untracked, staged and working-tree changes. Enter opens the working-tree diff. Changes compares the index to the working tree; Index Diff compares HEAD to the index. F8 and Shift+F8 move between diff changes. Binary or large files use Git's text diff.
+
+Open jumps to the first conflict marker when present. Discard restores the working-tree file from the index after confirmation. Stage and Unstage operate on the whole file; Hunks + and Hunks - act on individual hunks. Commit records the current index locally. Commit History shows the branch history.
+
+Add Origin sets the remote. Fetch refreshes remote refs, Pull fast-forwards, and Pull with Merge merges upstream if necessary. You can also merge or rebase explicitly. Push publishes the current branch to origin. Switch Branch and New Branch change the checked-out branch.
+
+To resolve conflicts, filter to conflicts, open the relevant files, resolve and stage them, then choose Continue. Abort cancels an unfinished merge or rebase. Git handles HTTPS credentials and SSH authentication. Errors appear in Messages.
+
+{Contents:Nocontext}

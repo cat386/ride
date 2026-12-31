@@ -21,6 +21,7 @@ fn render<V: View>(view: V, width: i32, height: i32) -> String {
 
 #[test]
 fn settings_sections_fit_and_preserve_hidden_values() {
+    locale::set_language(locale::Language::Ru);
     let cfg =
         Config { theme: 2, cargo: "custom-cargo".into(), lsp_command: "custom-ra".into(), auto_close: false, autosave: false, ..Config::default() };
     for (width, height) in [(80, 24), (80, 25), (100, 30), (120, 40)] {
@@ -40,7 +41,7 @@ fn settings_sections_fit_and_preserve_hidden_values() {
 #[test]
 fn pages_switch_by_keyboard_without_losing_edits_and_cancel_is_safe() {
     let mut app = app(80, 24);
-    let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+    let mut ide = Ide::new(Config { language: tvision::locale::Language::Ru, lsp_enabled: false, ..Config::default() }, true);
     let mut d = dialogs::options_dialog(&Config::default());
     let mut values = match d.get_data() {
         Value::List(values) => values,
@@ -68,6 +69,7 @@ fn pages_switch_by_keyboard_without_losing_edits_and_cancel_is_safe() {
 
 #[test]
 fn new_project_dialog_fits_in_80_columns() {
+    locale::set_language(locale::Language::Ru);
     let d = dialogs::new_project_dialog(&Config::default(), "audit");
     assert_eq!(dialogs::read_new_project(&d.get_data()).unwrap().name, "audit");
     let screen = render(d, 80, 25);
@@ -78,7 +80,7 @@ fn new_project_dialog_fits_in_80_columns() {
 #[test]
 fn start_page_and_entire_menu_fit_in_80_columns() {
     let mut app = app(80, 25);
-    let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+    let mut ide = Ide::new(Config { language: tvision::locale::Language::Ru, lsp_enabled: false, ..Config::default() }, true);
     ide.startup(&mut app, vec![]);
     app.redraw();
     let screen = app.screen_text();
@@ -125,18 +127,24 @@ fn menu_mnemonics_do_not_hide_other_items() {
         for item in &menu.items {
             if let Some(letter) = tvision::text::hotkey(item.name()) {
                 let letter = letter.to_lowercase().collect::<String>();
-                assert!(used.insert(letter, item.name()).is_none(), "повтор горячей буквы: {}", item.name());
+                if let Some(previous) = used.insert(letter, item.name()) {
+                    panic!("duplicate menu mnemonic: {previous} / {}", item.name());
+                }
             }
             if let MenuItem::SubMenu { menu, .. } = item {
                 check(menu);
             }
         }
     }
-    check(&menu_bar());
+    for language in [locale::Language::Ru, locale::Language::En] {
+        locale::set_language(language);
+        check(&menu_bar());
+    }
 }
 
 #[test]
 fn settings_page_buttons_and_dialog_help_fit_in_80_columns() {
+    locale::set_language(locale::Language::Ru);
     for page in 0..4 {
         let mut dialog = dialogs::options_dialog(&Config::default());
         dialog.show(page);
@@ -150,6 +158,7 @@ fn settings_page_buttons_and_dialog_help_fit_in_80_columns() {
 
 #[test]
 fn compact_layout_keeps_settings_dialogs_inside_the_desktop() {
+    locale::set_language(locale::Language::Ru);
     fn check<V: View>(view: V, buttons: &[&str]) {
         let mut a = app(80, 24);
         let id = dialogs::insert(&mut a, view);
@@ -178,7 +187,7 @@ fn compact_layout_shows_editor_and_messages_at_full_width() {
     use ride::toolwins::{MessagesWindow, ProjectWindow};
 
     let mut a = app(80, 24);
-    let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+    let mut ide = Ide::new(Config { language: tvision::locale::Language::Ru, lsp_enabled: false, ..Config::default() }, true);
     ide.startup(&mut a, vec![]);
     let editor = ide.open_file(&mut a, std::path::Path::new(""), None).unwrap();
     let desktop = a.desktop().group.vs.extent();
@@ -228,7 +237,7 @@ fn compact_layout_restores_wide_bounds_and_editor_position_after_resize() {
     backend.input.push_back(RawEvent::Resize(Point::new(80, 24)));
     backend.input.push_back(RawEvent::Resize(wide_size));
     let mut a = Program::new(Box::new(backend), Some(menu_bar()), Some(status_line()));
-    let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+    let mut ide = Ide::new(Config { language: tvision::locale::Language::Ru, lsp_enabled: false, ..Config::default() }, true);
     ide.startup(&mut a, vec![]);
     let id = ide.open_file(&mut a, std::path::Path::new(""), None).unwrap();
     let wide = Rect::new(3, 2, 89, 29);
@@ -279,7 +288,7 @@ fn editor_soft_wrap_realigns_arguments_without_changing_selection_or_file() {
     backend.input.push_back(RawEvent::Resize(Point::new(80, 24)));
     backend.input.push_back(RawEvent::Resize(wide_size));
     let mut app = Program::new(Box::new(backend), Some(menu_bar()), Some(status_line()));
-    let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+    let mut ide = Ide::new(Config { language: tvision::locale::Language::Ru, lsp_enabled: false, ..Config::default() }, true);
     ide.startup(&mut app, vec![]);
     let dir = std::env::temp_dir().join(format!("ride_soft_wrap_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -345,7 +354,7 @@ fn horizontal_scroll_follows_cursor_and_updates_range_on_resize() {
     backend.esc_budget = 0;
     backend.input.push_back(RawEvent::Resize(Point::new(120, 40)));
     let mut app = Program::new(Box::new(backend), Some(menu_bar()), Some(status_line()));
-    let mut ide = Ide::new(Config { lsp_enabled: false, wrap_lines: false, ..Config::default() }, true);
+    let mut ide = Ide::new(Config { language: tvision::locale::Language::Ru, lsp_enabled: false, wrap_lines: false, ..Config::default() }, true);
     ide.startup(&mut app, vec![]);
     let id = ide.open_file(&mut app, std::path::Path::new(""), None).unwrap();
     let source = format!("\t{}界TAIL\nnext_line\n", "x".repeat(145));
@@ -377,4 +386,92 @@ fn horizontal_scroll_follows_cursor_and_updates_range_on_resize() {
     assert_eq!(bar.max, ed.col_to_x(at.line, at.col) as i32 + 1 - ed.vs.size.x);
     assert_eq!(bar.value, ed.delta.x);
     assert!(app.screen_text().contains("界TAIL"));
+}
+
+#[test]
+fn compact_settings_switch_english_and_russian_without_replacing_windows() {
+    use ride::codeedit::CodeWindow;
+    use ride::toolwins::{MessagesWindow, NotesWindow};
+    use tvision::locale::Language;
+
+    let mut app = app(80, 24);
+    let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+    let base = std::env::temp_dir().join(format!("ride_ui_language_{}", std::process::id()));
+    std::fs::create_dir_all(&base).unwrap();
+    let mut project = ride::model::Project::create(&base, "locale_test").unwrap();
+    project.open_files.clear();
+    project.save().unwrap();
+    ide.startup(&mut app, vec![project.file().display().to_string()]);
+    app.put_event(Event::command_event(CM_PROJECT_NOTES));
+    app.pump(&mut ide);
+    let notes = Ide::windows::<NotesWindow>(&app)[0];
+    let editor = ide.open_file(&mut app, std::path::Path::new(""), None).unwrap();
+    let buffer = "// Русский комментарий\n".repeat(26);
+    let e = &mut app.find_mut::<CodeWindow>(editor).unwrap().editor_mut().fe.editor;
+    e.set_text(&buffer);
+    e.set_select(Pos::new(23, 4), Pos::new(24, 6));
+    e.track_cursor(false);
+    let before = (e.cursor(), e.selection(), e.delta, e.revision());
+
+    app.put_event(Event::command_event(CM_KEYS));
+    app.pump(&mut ide);
+    let help = Ide::windows::<HelpWindow>(&app)[0];
+    let help_text = |app: &Program| app.find::<HelpWindow>(help).unwrap().viewer().text_lines().join("\n");
+    assert!(help_text(&app).contains("Keyboard shortcuts"));
+    let messages = ide.messages.unwrap();
+    ide.say(&mut app, "Cargo: Сторонний вывод");
+    app.focus(editor);
+    app.redraw();
+    let screen = app.screen_text();
+    assert!(screen.lines().next().unwrap().contains("File"));
+    assert!(screen.contains("Untitled") && screen.contains("Save"), "{screen}");
+    assert_eq!(app.find::<NotesWindow>(notes).unwrap().win.title, "TODO and FIX");
+
+    let switch = |app: &mut Program, ide: &mut Ide, direction| {
+        app.put_event(Event::command_event(CM_OPTIONS));
+        for key in [Key::Tab, Key::Tab, direction, Key::Enter] {
+            app.put_event(Event::KeyDown(kb::key(key)));
+        }
+        app.pump(ide);
+        app.pump(ide);
+    };
+    switch(&mut app, &mut ide, Key::Up);
+    assert_eq!(ide.cfg.language, Language::Ru, "{}", app.screen_text());
+    assert_eq!(app.find::<NotesWindow>(notes).unwrap().win.title, "TODO и FIX");
+    assert!(help_text(&app).contains("Клавиши"));
+    let message_panel = app.find::<MessagesWindow>(messages).unwrap();
+    assert_eq!(message_panel.win.title, "Сообщения");
+    assert!(message_panel.entries.iter().any(|entry| entry.text.starts_with("Открыт проект")));
+    let screen = app.screen_text();
+    assert!(screen.lines().next().unwrap().contains("Файл"));
+    assert!(screen.contains("Без имени") && screen.contains("Сохранить"), "{screen}");
+    assert_eq!(Ide::current_window(&app), Some(editor));
+
+    switch(&mut app, &mut ide, Key::Down);
+    assert_eq!(ide.cfg.language, Language::En, "{}", app.screen_text());
+    assert_eq!(app.find::<NotesWindow>(notes).unwrap().win.title, "TODO and FIX");
+    let e = &app.find::<CodeWindow>(editor).unwrap().editor().fe.editor;
+    assert_eq!((e.cursor(), e.selection(), e.delta, e.revision()), before);
+    assert_eq!(e.text(), buffer);
+    assert_eq!(Ide::current_window(&app), Some(editor));
+    assert!(help_text(&app).contains("Keyboard shortcuts"));
+    let entries = &app.find::<MessagesWindow>(messages).unwrap().entries;
+    assert!(entries.iter().any(|entry| entry.text == "Cargo: Сторонний вывод"));
+    assert!(entries.iter().any(|entry| entry.text.starts_with("Opened project")));
+    std::fs::remove_dir_all(base).unwrap();
+}
+
+#[test]
+fn language_control_and_settings_tabs_fit_in_both_languages_at_80x24() {
+    for (language, words) in [
+        (locale::Language::En, ["Settings", "Interface language", "General", "Tools", "Servers", "Editor", "Save", "Cancel"]),
+        (locale::Language::Ru, ["Параметры среды", "Язык интерфейса", "Общие", "Инструменты", "Серверы", "Редактор", "Сохранить", "Отмена"]),
+    ] {
+        locale::set_language(language);
+        let cfg = Config { language, ..Config::default() };
+        let screen = render(dialogs::options_dialog(&cfg), 80, 24);
+        for word in words.into_iter().chain(["Русский", "English"]) {
+            assert!(screen.contains(word), "{word}: {screen}");
+        }
+    }
 }

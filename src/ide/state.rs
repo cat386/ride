@@ -13,7 +13,6 @@ use crate::runner::Job;
 use crate::toolwins::{MsgEntry, MsgKind};
 
 use super::git_glue;
-use super::help::HELP_SOURCE;
 use super::lsp_glue::LspState;
 
 /// Обработчик среды.
@@ -45,6 +44,7 @@ pub struct Ide {
     pub search_results: Option<ViewId>,
     pub(super) notes_window: Option<ViewId>,
     pub(super) search_entries: Rc<[MsgEntry]>,
+    pub(super) search_captions: Option<(crate::textsearch::SearchOptions, usize, usize)>,
     pub(super) last_editor: Option<ViewId>,
     pub test_results: Option<ViewId>,
     pub(super) test_run: Option<crate::testresults::TestRun>,
@@ -90,8 +90,8 @@ impl Ide {
     /// Среда без проекта с настройками `cfg`. `headless` — тестовый режим без
     /// терминала и записи настроек.
     pub fn new(cfg: Config, headless: bool) -> Self {
-        let help = HelpFile::parse(&HELP_SOURCE.replace("{{COMMAND_KEYS}}", &crate::ui_commands::help_keys()))
-            .unwrap_or_else(|_| HelpFile::parse(".topic Nocontext=0\nСправка недоступна.\n").unwrap());
+        tvision::locale::set_language(cfg.language);
+        let help = super::help::load();
         Ide {
             start_page: None,
             project: None,
@@ -104,13 +104,14 @@ impl Ide {
             launch: None,
             job_output_timer: None,
             git: git_glue::State::default(),
-            help: Rc::new(help),
+            help,
             headless,
             project_win: None,
             messages: None,
             search_results: None,
             notes_window: None,
             search_entries: Rc::default(),
+            search_captions: None,
             last_editor: None,
             test_results: None,
             test_run: None,

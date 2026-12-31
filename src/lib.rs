@@ -26,6 +26,7 @@ mod fileio;
 pub mod git;
 mod git_ui;
 pub mod highlight;
+mod i18n;
 mod comments;
 pub mod hover;
 pub mod ide;

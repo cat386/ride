@@ -43,7 +43,7 @@ impl T {
         p.save().unwrap();
         let mut app = Program::new(backend, Some(menu_bar()), Some(status_line()));
         // Сервер LSP проверяется отдельно (tests/lsp.rs).
-        let cfg = Config { lsp_enabled: false, ..Config::default() };
+        let cfg = Config { language: tvision::locale::Language::Ru, lsp_enabled: false, ..Config::default() };
         let mut ide = Ide::new(cfg, true);
         ide.startup(&mut app, vec![p.file().display().to_string()]);
         app.pump(&mut ide);
@@ -736,7 +736,7 @@ fn startup_with_cargo_dir_creates_rust_project() {
         let mut b = HeadlessBackend::new(120, 40);
         b.esc_budget = 0;
         let mut app = Program::new(Box::new(b), Some(menu_bar()), Some(status_line()));
-        let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+        let mut ide = Ide::new(Config { language: tvision::locale::Language::Ru, lsp_enabled: false, ..Config::default() }, true);
         ide.startup(&mut app, args);
         app.pump(&mut ide);
         app.pump(&mut ide);
@@ -817,7 +817,7 @@ fn workspace_members_in_project_tree() {
     let mut b = HeadlessBackend::new(120, 40);
     b.esc_budget = 0;
     let mut app = Program::new(Box::new(b), Some(menu_bar()), Some(status_line()));
-    let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+    let mut ide = Ide::new(Config { language: tvision::locale::Language::Ru, lsp_enabled: false, ..Config::default() }, true);
     ide.startup(&mut app, vec![ws.display().to_string()]);
     app.pump(&mut ide);
     app.pump(&mut ide);
@@ -1107,7 +1107,7 @@ fn test_under_cursor_runs_and_reports_failures() {
     let mut b = HeadlessBackend::new(120, 40);
     b.esc_budget = 0;
     let mut app = Program::new(Box::new(b), Some(menu_bar()), Some(status_line()));
-    let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+    let mut ide = Ide::new(Config { language: tvision::locale::Language::Ru, lsp_enabled: false, ..Config::default() }, true);
     ide.startup(&mut app, vec![p.file().display().to_string()]);
     app.pump(&mut ide);
     let mut t = T { app, ide, dir: p.dir.clone() };
@@ -1520,7 +1520,7 @@ fn plain_project(name: &str, main_rs: &str, build: impl FnOnce(&mut ride::model:
     let mut b = HeadlessBackend::new(120, 40);
     b.esc_budget = 0;
     let mut app = Program::new(Box::new(b), Some(menu_bar()), Some(status_line()));
-    let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+    let mut ide = Ide::new(Config { language: tvision::locale::Language::Ru, lsp_enabled: false, ..Config::default() }, true);
     ide.startup(&mut app, vec![p.file().display().to_string()]);
     app.pump(&mut ide);
     (T { app, ide, dir: p.dir.clone() }, base)
@@ -1677,7 +1677,7 @@ edition = \"2021\"
     let mut b = HeadlessBackend::new(120, 40);
     b.esc_budget = 5;
     let mut app = Program::new(Box::new(b), Some(menu_bar()), Some(status_line()));
-    let cfg = Config { lsp_enabled: false, recent: vec![demo.dir.display().to_string()], ..Config::default() };
+    let cfg = Config { language: tvision::locale::Language::Ru, lsp_enabled: false, recent: vec![demo.dir.display().to_string()], ..Config::default() };
     let mut ide = Ide::new(cfg, true);
     ide.startup(&mut app, vec![]);
     app.pump(&mut ide);
@@ -1754,7 +1754,7 @@ fn project_tree_context_menu() {
     let answers = std::rc::Rc::new(std::cell::RefCell::new(std::collections::VecDeque::new()));
     let backend = Answering { inner, answers: answers.clone(), before_read: None, answer_when: None };
     let mut app = Program::new(Box::new(backend), Some(menu_bar()), Some(status_line()));
-    let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+    let mut ide = Ide::new(Config { language: tvision::locale::Language::Ru, lsp_enabled: false, ..Config::default() }, true);
     ide.startup(&mut app, vec![p.file().display().to_string()]);
     app.pump(&mut ide);
     let mut t = T { app, ide, dir: p.dir };

@@ -52,6 +52,7 @@ y = 3
 
 #[test]
 fn reports_errors_with_line() {
+    tvision::locale::set_language(tvision::locale::Language::Ru);
     for (src, what) in [
         ("a = 1\na = 2\n", "строка 2"),
         ("[t]\n[t]\n", "дважды"),

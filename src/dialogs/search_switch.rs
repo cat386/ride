@@ -1,5 +1,6 @@
 //! Диалог быстрого поиска с независимым запросом для каждого режима.
 
+use crate::i18n::tr;
 use tvision::*;
 
 use super::{PickItem, QuickList};
@@ -34,7 +35,7 @@ impl QuickSearch {
     pub fn new(area: Rect, mode: SearchMode, word: &str) -> Self {
         let w = (area.width() - 4).clamp(38, 100);
         let h = (area.height() - 2).clamp(9, 24);
-        let mut dialog = Dialog::centered(w, h, "Быстрый поиск");
+        let mut dialog = Dialog::centered(w, h, tr("Быстрый поиск", "Quick Search"));
         dialog.win.group.vs.help_ctx = HC_QUICK_SEARCH;
         let header = dialog.add(StaticText::new(Rect::new(1, 1, w - 1, 2), ""));
         let lists = SearchMode::ALL.map(|kind| {
@@ -44,10 +45,10 @@ impl QuickSearch {
             if kind == SearchMode::ProjectSymbols {
                 list.server_filtered(!word.is_empty());
             }
-            list.set_source(Vec::new(), "Загрузка…");
+            list.set_source(Vec::new(), tr("Загрузка…", "Loading…"));
             dialog.add(list)
         });
-        dialog.add(StaticText::new(Rect::new(1, h - 2, w - 1, h - 1), "Tab / Shift+Tab — режим   Enter — выбрать   Esc — закрыть"));
+        dialog.add(StaticText::new(Rect::new(1, h - 2, w - 1, h - 1), tr("Tab / Shift+Tab — режим   Enter — выбрать   Esc — закрыть", "Tab / Shift+Tab — mode   Enter — select   Esc — close")));
         let mut view = Self { dialog, mode, lists, header, loading: [true; 4], accept_when_ready: false };
         view.show(mode);
         view
@@ -56,7 +57,7 @@ impl QuickSearch {
     fn show(&mut self, mode: SearchMode) {
         self.mode = mode;
         self.accept_when_ready = false;
-        let names = ["Файлы", "Символы файла", "Символы проекта", "Команды"];
+        let names = [tr("Файлы", "Files"), tr("Символы файла", "File symbols"), tr("Символы проекта", "Project symbols"), tr("Команды", "Commands")];
         if let Some(header) = self.dialog.win.group.find_mut::<StaticText>(self.header) {
             header.text = names
                 .iter()
@@ -152,7 +153,7 @@ impl View for QuickSearch {
         if edit {
             self.accept_when_ready = false;
             if before.is_some_and(|query| query.trim() != self.query(self.mode).trim()) {
-                self.set_source(self.mode, Vec::new(), "Поиск символов…", true);
+                self.set_source(self.mode, Vec::new(), tr("Поиск символов…", "Searching for symbols…"), true);
             }
         }
     }
@@ -191,7 +192,7 @@ mod tests {
             app.redraw();
             let screen = app.screen_text();
             assert!(screen.contains("Tab / Shift+Tab"), "{screen}");
-            assert!(screen.contains("Esc — закрыть"), "{screen}");
+            assert!(screen.contains(tr("Esc — закрыть", "Esc — close")), "{screen}");
             None
         });
         assert!(command == cm::CANCEL);

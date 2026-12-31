@@ -5,6 +5,7 @@
 //! настроек среды и протокола LSP. Объект хранит пары в порядке добавления — так файлы получаются
 //! стабильными и их удобно сравнивать в системе контроля версий.
 
+use crate::i18n::tr;
 use std::fmt::Write;
 
 /// Значение JSON.
@@ -253,7 +254,7 @@ pub fn parse(src: &str) -> Result<Json, String> {
     let v = p.value()?;
     p.ws();
     if p.i < p.s.len() {
-        return Err(p.err("лишние символы после значения"));
+        return Err(p.err(tr("лишние символы после значения", "extra characters after the value")));
     }
     Ok(v)
 }
@@ -267,7 +268,7 @@ impl Parser {
     /// Текст ошибки разбора с номером строки, где остановился разбор.
     fn err(&self, msg: &str) -> String {
         let line = self.s[..self.i.min(self.s.len())].iter().filter(|&&c| c == '\n').count() + 1;
-        format!("JSON, строка {}: {}", line, msg)
+        crate::ui_format!("JSON, строка {}: {}", "JSON, line {}: {}", line, msg)
     }
 
     /// Текущий символ (не сдвигая позицию).
@@ -292,7 +293,7 @@ impl Parser {
             self.i += 1;
             Ok(())
         } else {
-            Err(self.err(&format!("ожидался символ «{}»", c)))
+            Err(self.err(&crate::ui_format!("ожидался символ «{}»", "expected '{}'", c)))
         }
     }
 
@@ -306,7 +307,7 @@ impl Parser {
             Some('f') => self.word("false", Json::Bool(false)),
             Some('n') => self.word("null", Json::Null),
             Some(c) if c == '-' || c.is_ascii_digit() => self.number(),
-            _ => Err(self.err("ожидалось значение")),
+            _ => Err(self.err(tr("ожидалось значение", "expected a value"))),
         }
     }
 
@@ -329,7 +330,7 @@ impl Parser {
             }
         }
         let t: String = self.s[start..self.i].iter().collect();
-        t.parse::<f64>().map(Json::Num).map_err(|_| self.err("неверное число"))
+        t.parse::<f64>().map(Json::Num).map_err(|_| self.err(tr("неверное число", "invalid number")))
     }
 
     /// Разобрать строку в кавычках с escape-последовательностями (`\n`, `\uXXXX`…).
@@ -337,12 +338,12 @@ impl Parser {
         self.expect('"')?;
         let mut out = String::new();
         loop {
-            let c = self.peek().ok_or_else(|| self.err("незакрытая строка"))?;
+            let c = self.peek().ok_or_else(|| self.err(tr("незакрытая строка", "unterminated string")))?;
             self.i += 1;
             match c {
                 '"' => return Ok(out),
                 '\\' => {
-                    let e = self.peek().ok_or_else(|| self.err("незакрытая строка"))?;
+                    let e = self.peek().ok_or_else(|| self.err(tr("незакрытая строка", "unterminated string")))?;
                     self.i += 1;
                     match e {
                         'n' => out.push('\n'),
@@ -353,7 +354,7 @@ impl Parser {
                         'u' => {
                             let h: String = self.s.get(self.i..self.i + 4).map(|s| s.iter().collect()).unwrap_or_default();
                             self.i += 4;
-                            let code = u32::from_str_radix(&h, 16).map_err(|_| self.err("неверный \\u"))?;
+                            let code = u32::from_str_radix(&h, 16).map_err(|_| self.err(tr("неверный \\u", "invalid \\\\u escape")))?;
                             out.push(char::from_u32(code).unwrap_or('?'));
                         }
                         c => out.push(c),
@@ -383,7 +384,7 @@ impl Parser {
                     self.i += 1;
                     return Ok(Json::Arr(v));
                 }
-                _ => return Err(self.err("ожидалась «,» или «]»")),
+                _ => return Err(self.err(tr("ожидалась «,» или «]»", "expected ',' or ']'"))),
             }
         }
     }
@@ -412,7 +413,7 @@ impl Parser {
                     self.i += 1;
                     return Ok(Json::Obj(p));
                 }
-                _ => return Err(self.err("ожидалась «,» или «}»")),
+                _ => return Err(self.err(tr("ожидалась «,» или «}»", "expected ',' or '}'"))),
             }
         }
     }

@@ -153,7 +153,7 @@ fn git_panel_stages_a_file_through_the_ide() {
     git.init("main").unwrap();
     let backend = HeadlessBackend::new(115, 35);
     let mut app = Program::new(Box::new(backend), Some(menu_bar()), Some(status_line()));
-    let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+    let mut ide = Ide::new(Config { language: tvision::locale::Language::Ru, lsp_enabled: false, ..Config::default() }, true);
     ide.startup(&mut app, vec![project.file().display().to_string()]);
     app.put_event(Event::command_event(CM_GIT_SHOW));
     wait_screen(&mut app, &mut ide, "??  Новый файл  .gitignore");
@@ -199,7 +199,7 @@ fn git_panel_discard_restores_file_and_reloads_editor() {
 
     let backend = HeadlessBackend::new(115, 35);
     let mut app = Program::new(Box::new(backend), Some(menu_bar()), Some(status_line()));
-    let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+    let mut ide = Ide::new(Config { language: tvision::locale::Language::Ru, lsp_enabled: false, ..Config::default() }, true);
     ide.startup(&mut app, vec![project.file().display().to_string()]);
     let id = ide.open_file(&mut app, &main, None).unwrap();
     app.put_event(Event::command_event(CM_GIT_SHOW));

@@ -1,5 +1,6 @@
 //! Сохранение открытых окон и проекта.
 
+use crate::i18n::tr;
 use super::imports::*;
 
 impl Ide {
@@ -36,11 +37,11 @@ impl Ide {
         for id in Self::windows::<CodeWindow>(app) {
             let unnamed = app.find::<CodeWindow>(id).is_some_and(|w| w.editor().fe.editor.modified && w.path().as_os_str().is_empty());
             let path = if unnamed {
-                let d = FileDialog::new("*", "Сохранить файл как", "~И~мя", fd::OK_BUTTON, 101);
+                let d = FileDialog::new("*", tr("Сохранить файл как", "Save File As"), tr("~И~мя", "~N~ame"), fd::OK_BUTTON, 101);
                 let (cmd, d) = dialogs::exec(app, d);
                 let path = d.file_name();
                 if cmd == cm::CANCEL || path.as_os_str().is_empty() {
-                    errs.push("Сохранение документа без имени отменено.".into());
+                    errs.push(tr("Сохранение документа без имени отменено.", "Saving the untitled document was canceled.").into());
                     return errs;
                 }
                 Some(path)
@@ -62,7 +63,7 @@ impl Ide {
                 let ed = w.editor_mut();
                 let fe = &mut ed.fe;
                 if fe.editor.modified && !fe.save_file() {
-                    errs.push(fe.last_error.take().unwrap_or_else(|| format!("Не удалось сохранить {}.", fe.file_name.display())));
+                    errs.push(fe.last_error.take().unwrap_or_else(|| crate::ui_format!("Не удалось сохранить {}.", "Couldn't save {}.", fe.file_name.display())));
                     if path.is_some() {
                         w.set_path(Path::new(""));
                     }

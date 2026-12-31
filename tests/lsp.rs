@@ -71,6 +71,7 @@ fn server_path_with_spaces_starts() {
 
 #[test]
 fn stalled_server_does_not_block_and_queue_overflow_is_reported() {
+    tvision::locale::set_language(tvision::locale::Language::Ru);
     use ride::lsp::{LspClient, LspEvent};
     let root = std::env::current_dir().unwrap();
     let command = format!("\"{}\" --stall-stdin", env!("CARGO_BIN_EXE_ride-fake-lsp"));
@@ -138,7 +139,7 @@ impl T {
         let mut b = HeadlessBackend::new(width, height);
         b.esc_budget = 0;
         let input = Rc::new(RefCell::new(VecDeque::new()));
-        let cfg = Config { lsp_command: env!("CARGO_BIN_EXE_ride-fake-lsp").into(), toml_lsp_command: String::new(), ..Config::default() };
+        let cfg = Config { language: tvision::locale::Language::Ru, lsp_command: env!("CARGO_BIN_EXE_ride-fake-lsp").into(), toml_lsp_command: String::new(), ..Config::default() };
         let mut ide = Ide::new(cfg, true);
         let backend = ride::hover::HoverBackend::new(Box::new(InputBackend { inner: b, input: input.clone() }), ide.lsp_state.pointer.clone());
         let mut app = Program::new(Box::new(backend), Some(menu_bar()), Some(status_line()));
@@ -371,7 +372,7 @@ fn missing_server_is_reported() {
     let mut b = HeadlessBackend::new(120, 40);
     b.esc_budget = 0;
     let mut app = Program::new(Box::new(b), Some(menu_bar()), Some(status_line()));
-    let cfg = Config {
+    let cfg = Config { language: tvision::locale::Language::Ru,
         lsp_command: "rust-analyzer-нет-такого".into(), toml_lsp_command: "crates-lsp-нет-такого".into(), ..Config::default()
     };
     let mut ide = Ide::new(cfg, true);
@@ -406,7 +407,7 @@ fn toml_server_for_cargo_toml() {
     b.esc_budget = 0;
     let app = Program::new(Box::new(b), Some(menu_bar()), Some(status_line()));
     let fake = env!("CARGO_BIN_EXE_ride-fake-lsp");
-    let cfg = Config { lsp_command: fake.into(), toml_lsp_command: fake.into(), ..Config::default() };
+    let cfg = Config { language: tvision::locale::Language::Ru, lsp_command: fake.into(), toml_lsp_command: fake.into(), ..Config::default() };
     let mut ide = Ide::new(cfg, true);
     let mut app = app;
     ide.startup(&mut app, vec![p.file().display().to_string()]);
@@ -487,7 +488,7 @@ fn cargo_toml_hints_and_quick_fixes() {
     b.esc_budget = 0;
     let app = Program::new(Box::new(b), Some(menu_bar()), Some(status_line()));
     let fake = env!("CARGO_BIN_EXE_ride-fake-lsp");
-    let cfg = Config { lsp_command: fake.into(), toml_lsp_command: fake.into(), ..Config::default() };
+    let cfg = Config { language: tvision::locale::Language::Ru, lsp_command: fake.into(), toml_lsp_command: fake.into(), ..Config::default() };
     let mut ide = Ide::new(cfg, true);
     let mut app = app;
     ide.startup(&mut app, vec![p.file().display().to_string()]);

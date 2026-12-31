@@ -237,6 +237,7 @@ fn diagnostics_hit_whitespace_unicode_eol_and_multiline() {
 /// ему стиль, в то время как нижняя часть той же подсказки разбирает Markdown.
 #[test]
 fn overlapping_diagnostics_are_plaintext_before_markdown() {
+    tvision::locale::set_language(tvision::locale::Language::Ru);
     let mut ed = CodeEditor::new(Rect::new(0, 0, 80, 20), None, None, None, std::path::Path::new(""));
     ed.fe.editor.insert_text("name", false);
     for d in [diag((0, 0), (0, 4), Severity::Warning, "**warning**"), diag((0, 1), (0, 3), Severity::Error, "`error`")] {

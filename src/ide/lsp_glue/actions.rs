@@ -1,6 +1,7 @@
 //! Быстрые исправления (`textDocument/codeAction`) и применение правок
 //! сервера по файлам.
 
+use crate::i18n::tr;
 use super::imports::*;
 impl Ide {
     // Быстрые исправления
@@ -10,7 +11,7 @@ impl Ide {
     pub fn lsp_code_actions(&mut self, app: &mut Program) {
         let Some((id, path, pos, srv)) = self.lsp_target(app) else { return };
         if !self.client(srv).map(|c| c.has_code_actions).unwrap_or(false) {
-            return self.say(app, &format!("Сервер {} не предлагает быстрых исправлений.", srv.title()));
+            return self.say_localized(app, crate::ui_variants!("Сервер {} не предлагает быстрых исправлений.", "Server {} does not offer quick fixes.", srv.title()));
         }
         let sel = app.find::<CodeWindow>(id).and_then(|w| w.editor().fe.editor.selection());
         let (a, b) = sel.unwrap_or((pos, pos));
@@ -27,13 +28,13 @@ impl Ide {
     /// Показать список исправлений и применить выбранное.
     pub(in crate::ide::lsp_glue) fn show_code_actions(&mut self, app: &mut Program, srv: Srv, items: Vec<CodeAction>) {
         if items.is_empty() {
-            return self.say(app, "Быстрых исправлений здесь нет.");
+            return self.say_localized(app, crate::ui_variants!("Быстрых исправлений здесь нет.", "No quick fixes here."));
         }
         let titles: Vec<String> = items.iter().map(|a| a.title.clone()).collect();
-        let Some(i) = crate::dialogs::choose(app, "Быстрые исправления", &titles) else { return };
+        let Some(i) = crate::dialogs::choose(app, tr("Быстрые исправления", "Quick Fixes"), &titles) else { return };
         let action = items[i].clone();
         self.apply_workspace_edit(app, srv, &action.edits);
-        self.say(app, &format!("Исправление: {}", action.title));
+        self.say_localized(app, crate::ui_variants!("Исправление: {}", "Fix: {}", action.title));
     }
 
     /// Применить правки сервера: файлы открываются в редакторе (если ещё не

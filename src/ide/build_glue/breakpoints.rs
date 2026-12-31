@@ -1,21 +1,22 @@
 //! Точки останова: Ctrl+B на строке, «♦» на полосе номеров, хранение в
 //! файле проекта, сдвиг при вставке и удалении строк, передача отладчику.
 
+use crate::i18n::tr;
 use super::imports::*;
 
 impl Ide {
     /// Поставить или снять точку останова на строке курсора.
     pub(in crate::ide) fn toggle_breakpoint(&mut self, app: &mut Program) {
         let Some(w) = Self::current_window(app).and_then(|id| app.find::<CodeWindow>(id)) else {
-            return self.say(app, "Точка останова: перейдите в окно с кодом.");
+            return self.say(app, tr("Точка останова: перейдите в окно с кодом.", "Open a source editor to toggle a breakpoint."));
         };
         let path = w.path();
         if path.as_os_str().is_empty() {
-            return self.say(app, "Точка останова: сначала сохраните файл под именем.");
+            return self.say(app, tr("Точка останова: сначала сохраните файл под именем.", "Save the file with a name before adding a breakpoint."));
         }
         let line = w.editor().fe.editor.cursor().line + 1;
         let Some(p) = self.project.as_mut() else {
-            return self.say(app, "Точки останова хранятся в проекте — откройте проект.");
+            return self.say(app, tr("Точки останова хранятся в проекте — откройте проект.", "Open a project to store breakpoints."));
         };
         let rel = p.rel(&path);
         if let Some(i) = p.breakpoints.iter().position(|(f, l)| *f == rel && *l == line) {
@@ -35,14 +36,14 @@ impl Ide {
         let Some(p) = self.project.as_mut() else { return };
         let n = p.breakpoints.len();
         if n == 0 {
-            return self.say(app, "Точек останова нет.");
+            return self.say(app, tr("Точек останова нет.", "No breakpoints."));
         }
         p.breakpoints.clear();
         if let Err(e) = p.save() {
             self.say(app, &e);
         }
         self.sync_breakpoints(app);
-        self.say(app, &format!("Убраны точки останова: {n}."));
+        self.say(app, &crate::ui_format!("Убраны точки останова: {n}.", "Removed {n} breakpoints."));
     }
 
     /// Точки в окнах кода: показать на полосе номеров и сдвинуть вслед за

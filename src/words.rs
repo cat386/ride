@@ -14,6 +14,7 @@
 //! Это не разбор кода, а словарь: варианты не знают типов и области
 //! видимости, зато работают всегда и сразу.
 
+use crate::i18n::tr;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -121,7 +122,7 @@ pub fn items(words: &BTreeMap<String, i64>) -> Vec<CompletionItem> {
         .iter()
         .map(|(w, &kind)| CompletionItem {
             label: w.clone(),
-            detail: if kind == KIND_MODULE { "крейт / модуль".into() } else { String::new() },
+            detail: if kind == KIND_MODULE { tr("крейт / модуль", "crate / module").into() } else { String::new() },
             kind,
             insert: w.clone(),
             range: None,

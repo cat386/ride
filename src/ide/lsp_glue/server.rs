@@ -1,6 +1,7 @@
 //! Запуск, остановка и перезапуск серверов LSP (rust-analyzer и сервер для
 //! `.toml`); строка состояния сервера.
 
+use crate::i18n::tr;
 use super::imports::*;
 impl Ide {
     // Запуск и остановка
@@ -58,20 +59,20 @@ impl Ide {
                 Ok(c) => {
                     *self.slot(srv) = Some(c);
                     if srv == Srv::Rust {
-                        self.lsp_state.status = "запуск…".into();
+                        self.lsp_state.status = tr("запуск…", "starting…").into();
                     }
-                    self.say(app, &format!("— Сервер {}: {} запускается", srv.title(), cmd));
+                    self.say_localized(app, crate::ui_variants!("— Сервер {}: {} запускается", "— Server {}: starting {}", srv.title(), cmd));
                     true
                 }
                 Err(e) => {
-                    self.say(app, &format!("Сервер {} недоступен: {}", srv.title(), e));
+                    self.say_localized(app, crate::ui_variants!("Сервер {} недоступен: {}", "Server {} unavailable: {}", srv.title(), e));
                     if srv == Srv::Rust && cmd.starts_with("rust-analyzer") {
-                        self.say(app, "  Установите его: rustup component add rust-analyzer (или укажите путь в Настройки → Параметры среды).");
+                        self.say_localized(app, crate::ui_variants!("  Установите его: rustup component add rust-analyzer (или укажите путь в Настройки → Параметры среды).", "  Run rustup component add rust-analyzer or set its path in Settings."));
                     }
                     if srv == Srv::Toml && cmd.starts_with("crates-lsp") {
                         self.say(
                             app,
-                            "  Установите его: cargo install --locked crates-lsp (или очистите поле «Сервер Cargo.toml» в Настройки → Параметры среды).",
+                            tr("  Установите его: cargo install --locked crates-lsp (или очистите поле «Сервер Cargo.toml» в Настройки → Параметры среды).", "  Run cargo install --locked crates-lsp or clear the TOML server field in Settings."),
                         );
                     }
                     false
@@ -114,11 +115,11 @@ impl Ide {
     pub fn lsp_restart(&mut self, app: &mut Program) {
         self.lsp_stop(app);
         if !self.cfg.lsp_enabled {
-            self.say(app, "Сервер LSP выключен в параметрах среды.");
+            self.say_localized(app, crate::ui_variants!("Сервер LSP выключен в параметрах среды.", "LSP is disabled in Settings."));
             return;
         }
         if self.project.is_none() {
-            self.say(app, "Сервер LSP работает с открытым проектом.");
+            self.say_localized(app, crate::ui_variants!("Сервер LSP работает с открытым проектом.", "LSP requires an open project."));
             return;
         }
         self.lsp_start(app);
@@ -138,7 +139,7 @@ impl Ide {
                 .as_ref()
                 .map(|_| if self.lsp_state.toml_name.is_empty() { "crates-lsp".to_string() } else { self.lsp_state.toml_name.clone() });
         let parts: Vec<String> = rust.into_iter().chain(toml).collect();
-        let title = if parts.is_empty() { "Сообщения".to_string() } else { format!("Сообщения — {}", parts.join(" · ")) };
+        let title = if parts.is_empty() { tr("Сообщения", "Messages").to_string() } else { crate::ui_format!("Сообщения — {}", "Messages — {}", parts.join(" · ")) };
         if Self::alive(app, self.messages) {
             if let Some(m) = app.find_mut::<MessagesWindow>(self.messages.unwrap()) {
                 if m.win.title != title {

@@ -1,5 +1,6 @@
 //! Выбор из списка и каталога без смены cwd процесса.
 
+use crate::i18n::tr;
 use std::path::PathBuf;
 
 use tvision::layout::{item, HBox, VBox};
@@ -29,8 +30,8 @@ pub fn choose_indexed(app: &mut Program, title: &str, rows: Vec<String>, selecte
     list.top_item = selected.min(count - 1).saturating_sub(visible - 1);
     let list = dialog.add(list);
     dialog.add(Relay::new(list, cm::OK));
-    let choose = dialog.add(Button::new(Rect::default(), "~В~ыбрать", cm::OK, bf::DEFAULT));
-    let cancel = dialog.add(Button::new(Rect::default(), "~О~тмена", cm::CANCEL, bf::NORMAL));
+    let choose = dialog.add(Button::new(Rect::default(), tr("~В~ыбрать", "~S~elect"), cm::OK, bf::DEFAULT));
+    let cancel = dialog.add(Button::new(Rect::default(), tr("~О~тмена", "~C~ancel"), cm::CANCEL, bf::NORMAL));
 
     // Линия
     let line1 = dialog.add(Line::horizontal(Rect::default()).to_frame());
@@ -77,7 +78,7 @@ pub fn list_actions(app: &mut Program, title: &str, rows: Vec<String>, actions: 
         buttons = buttons.add(id);
     }
 
-    let close = dialog.add(Button::new(Rect::default(), "Закрыть", cm::CANCEL, bf::NORMAL));
+    let close = dialog.add(Button::new(Rect::default(), tr("Закрыть", "Close"), cm::CANCEL, bf::NORMAL));
 
     dialog.set_layout(VBox::new().add(item(list).expand().stretch(1)).add(item(line1).expand()).add(HBox::new().stretch(1).add(buttons.add(close))));
 
@@ -100,12 +101,12 @@ pub fn browse_directory(app: &mut Program, start: PathBuf) -> Option<PathBuf> {
         let mut children: Vec<_> =
             std::fs::read_dir(&directory).ok()?.filter_map(|entry| entry.ok()).map(|entry| entry.path()).filter(|path| path.is_dir()).collect();
         children.sort();
-        let rows = ["Выбрать этот каталог", ".. (выше)", "Диски и корни…"]
+        let rows = [tr("Выбрать этот каталог", "Select this directory"), tr(".. (выше)", ".. (up)"), tr("Диски и корни…", "Drives and roots…")]
             .into_iter()
             .map(str::to_string)
             .chain(children.iter().map(|path| path.file_name().unwrap_or_default().to_string_lossy().into_owned()))
             .collect();
-        let title = format!("Каталог — {}", directory.display());
+        let title = crate::ui_format!("Каталог — {}", "Directory — {}", directory.display());
         match choose_indexed(app, &title, rows, 0)? {
             0 => return Some(directory),
             1 => {

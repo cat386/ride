@@ -39,7 +39,7 @@ impl Ide {
                 let p = self.problems.and_then(|id| app.find::<ProblemsWindow>(id)).and_then(|w| w.current().cloned());
                 if let Some(p) = p {
                     if !p.path.exists() {
-                        Self::error(app, &format!("Файл не найден: {}", p.path.display()));
+                        Self::error(app, &crate::ui_format!("Файл не найден: {}", "File not found: {}", p.path.display()));
                         return true;
                     }
                     self.open_file(app, &p.path, Some((p.line, p.col)));

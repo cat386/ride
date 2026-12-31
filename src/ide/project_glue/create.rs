@@ -1,5 +1,6 @@
 //! Новый проект, открытие, недавние.
 
+use crate::i18n::tr;
 use super::imports::*;
 
 impl Ide {
@@ -25,7 +26,7 @@ impl Ide {
                 if let Some(id) = self.open_file(app, &main, None) {
                     app.focus(id);
                 }
-                self.say(app, "Новый проект на Rust создан. F9 — собрать, Ctrl+F9 — запустить.");
+                self.say_localized(app, crate::ui_variants!("Новый проект на Rust создан. F9 — собрать, Ctrl+F9 — запустить.", "Created the Rust project. F9 builds it; Ctrl+F9 runs it."));
             }
             Err(e) => Self::error(app, &e),
         }
@@ -42,7 +43,7 @@ impl Ide {
         let mut dir = self.cfg.default_parent();
         let mut focus_list = false;
         loop {
-            let mut d = FileDialog::new("Cargo.toml", "Открыть проект — Cargo.toml", "~И~мя", fd::OPEN_BUTTON | fd::NO_LOAD_DIR, 110);
+            let mut d = FileDialog::new("Cargo.toml", tr("Открыть проект — Cargo.toml", "Open Project — Cargo.toml"), tr("~И~мя", "~N~ame"), fd::OPEN_BUTTON | fd::NO_LOAD_DIR, 110);
             d.directory = dir.clone();
             if focus_list {
                 if let Some(id) = d.dlg.win.group.children.iter().find(|c| c.as_any().is::<FileList>()).map(|c| c.vs().id) {
@@ -71,7 +72,7 @@ impl Ide {
     /// Диалог «Недавние проекты»: открыть выбранный.
     pub(in crate::ide) fn recent(&mut self, app: &mut Program) {
         if self.cfg.recent.is_empty() {
-            return Self::info_box(app, "\x03Недавних проектов пока нет.");
+            return Self::info_box(app, tr("\x03Недавних проектов пока нет.", "\x03No recent projects yet."));
         }
         let (d, list) = dialogs::recent_dialog(&self.cfg.recent);
         let (cmd, d) = dialogs::exec(app, d);

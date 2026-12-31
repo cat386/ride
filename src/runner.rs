@@ -2,6 +2,7 @@
 //! забирает его в простое и показывает в окне сообщений. Интерфейс при
 //! этом не замирает, сборку можно остановить.
 
+use crate::i18n::tr;
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -88,7 +89,7 @@ impl Job {
     }
 
     pub(crate) fn start_test(dir: &Path, program: &str, args: &[&str]) -> Result<Job, String> {
-        Self::start_job(dir, program, args, "Тесты", After::Nothing, true)
+        Self::start_job(dir, program, args, tr("Тесты", "Tests"), After::Nothing, true)
     }
 
     fn start_job(dir: &Path, program: &str, args: &[&str], what: &str, after: After, merged: bool) -> Result<Job, String> {
@@ -105,7 +106,7 @@ impl Job {
         };
         // Цветной вывод в окно сообщений не нужен.
         cmd.env("CARGO_TERM_COLOR", "never");
-        let (mut child, tree) = ProcessTree::spawn(&mut cmd).map_err(|e| format!("не удалось запустить «{}»: {}", program, e))?;
+        let (mut child, tree) = ProcessTree::spawn(&mut cmd).map_err(|e| crate::ui_format!("не удалось запустить «{}»: {}", "couldn't start “{}”: {}", program, e))?;
         drop(cmd);
         let (tx, rx) = channel();
         let out = if let Some(reader) = reader { Some(pump(reader, tx.clone())) } else { child.stdout.take().map(|o| pump(o, tx.clone())) };
@@ -121,7 +122,7 @@ impl Job {
                         }
                         Err(e) => {
                             stop.store(false, Ordering::Relaxed);
-                            let _ = tx.send(JobBatch::Lines(vec![format!("Не удалось остановить процесс: {e}")]));
+                            let _ = tx.send(JobBatch::Lines(vec![crate::ui_format!("Не удалось остановить процесс: {e}", "Couldn't stop process: {e}")]));
                         }
                     }
                     // Потомок может удерживать канал даже после выхода cargo.
@@ -134,7 +135,7 @@ impl Job {
                     }
                     Ok(_) => {}
                     Err(e) => {
-                        let _ = tx.send(JobBatch::Lines(vec![format!("Не удалось дождаться процесса: {e}")]));
+                        let _ = tx.send(JobBatch::Lines(vec![crate::ui_format!("Не удалось дождаться процесса: {e}", "Couldn't wait for process: {e}")]));
                         break None;
                     }
                 }
@@ -219,9 +220,9 @@ pub fn run_foreground(dir: &Path, cargo: &str, extra: &[&str]) -> Option<i32> {
     let code = st.as_ref().ok().and_then(|s| s.code());
     match &st {
         Ok(_) => {
-            println!("\n— Программа завершилась (код {}). Нажмите Enter, чтобы вернуться в RIDE…", code.map(|c| c.to_string()).unwrap_or("?".into()))
+            println!("{}", crate::ui_format!("\n— Программа завершилась (код {}). Нажмите Enter, чтобы вернуться в RIDE…", "\n— Program exited (code {}). Press Enter to return to RIDE…", code.map(|c| c.to_string()).unwrap_or("?".into())))
         }
-        Err(e) => println!("\n— Не удалось запустить cargo: {}. Нажмите Enter…", e),
+        Err(e) => println!("{}", crate::ui_format!("\n— Не удалось запустить cargo: {}. Нажмите Enter…", "\n— Couldn't start Cargo: {}. Press Enter…", e)),
     }
     let mut s = String::new();
     let _ = std::io::stdin().read_line(&mut s);

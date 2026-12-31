@@ -93,6 +93,7 @@ fn parses_hand_written_yaml() {
 
 #[test]
 fn reports_errors_with_line() {
+    tvision::locale::set_language(tvision::locale::Language::Ru);
     for (src, line, what) in [
         ("a: 1\n  b: 2\n", 2, "отступ"),
         ("a: 1\na: 2\n", 2, "повторяется"),

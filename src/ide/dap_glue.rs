@@ -1,5 +1,6 @@
 //! Окно и команды встроенного отладчика.
 
+use crate::i18n::tr;
 use std::path::{Path, PathBuf};
 
 use tvision::{Program, ToastLevel, ViewId};
@@ -22,11 +23,11 @@ impl Ide {
                 return;
             }
             let Some(debugger) = crate::debug::resolve(configured) else {
-                return Self::error(app, "Отладчик недоступен. Проверьте путь в параметрах среды.");
+                return Self::error(app, tr("Отладчик недоступен. Проверьте путь в параметрах среды.", "Debugger unavailable. Check its path in Settings."));
             };
             let points = self.breakpoint_list();
             match app.suspended(|| crate::debug::debug_binary_foreground(&dir, &debugger, binary, args, &points)) {
-                Ok(code) => self.say(app, &format!("— Отладчик завершился, код {}", code.map_or("?".into(), |code| code.to_string()))),
+                Ok(code) => self.say_localized(app, crate::ui_variants!("— Отладчик завершился, код {}", "— Debugger exited with code {}", code.map_or("?".into(), |code| code.to_string()))),
                 Err(error) => Self::error(app, &error),
             }
             return;
@@ -73,8 +74,8 @@ impl Ide {
     fn debug_error(&mut self, app: &mut Program, error: &str) {
         self.debug_session = None;
         self.debug_status = error.into();
-        self.say(app, &format!("— Отладка: {error}"));
-        app.notify(ToastLevel::Error, "Отладка", error);
+        self.say_localized(app, crate::ui_variants!("— Отладка: {error}", "— Debugger: {error}"));
+        app.notify(ToastLevel::Error, tr("Отладка", "Debug"), error);
         self.refresh_debugger(app);
     }
 
@@ -167,7 +168,7 @@ impl Ide {
         }
     }
 
-    fn refresh_debugger(&self, app: &mut Program) {
+    pub(super) fn refresh_debugger(&self, app: &mut Program) {
         self.sync_debug_execution(app);
         if let Some(window) = self.debug_window.and_then(|id| app.find_mut::<DebugWindow>(id)) {
             window.update(&self.debug_status, self.debug_session.as_ref());

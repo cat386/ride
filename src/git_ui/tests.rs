@@ -20,6 +20,7 @@ fn clone_dialog_keeps_url_while_browsing() {
 
 #[test]
 fn git_actions_fit_above_messages_and_empty_status_is_explicit() {
+        tvision::locale::set_language(tvision::locale::Language::Ru);
     for (width, height) in [(80, 25), (100, 30), (120, 40)] {
         let mut app = Program::new(Box::new(HeadlessBackend::new(width, height)), Some(crate::ide::menu_bar()), Some(crate::ide::status_line()));
         let desktop = app.desktop().group.vs.size;
@@ -52,6 +53,7 @@ fn git_actions_fit_above_messages_and_empty_status_is_explicit() {
 
 #[test]
 fn git_status_labels_distinguish_staged_worktree_and_conflicts() {
+        tvision::locale::set_language(tvision::locale::Language::Ru);
     let mut change = Change { path: "src/main.rs".into(), index: '.', worktree: 'M', unmerged: false };
     assert_eq!(change_label(&change), "Изменён");
     assert_eq!(change_code(&change), " M");
@@ -82,6 +84,7 @@ fn git_filter_hides_untracked_from_staged_list() {
 
 #[test]
 fn compare_dialog_shows_both_versions_and_counts() {
+        tvision::locale::set_language(tvision::locale::Language::Ru);
     let mut app = Program::new(Box::new(tvision::platform::HeadlessBackend::new(100, 30)), None, None);
     let d = compare_dialog(Rect::new(0, 0, 100, 30), "a.txt: индекс ↔ рабочая копия", "a\nb\n", "a\nB\nc\n");
     crate::dialogs::insert(&mut app, d);

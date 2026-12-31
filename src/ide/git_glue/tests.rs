@@ -11,7 +11,7 @@ use tvision::platform::HeadlessBackend;
 fn clone_lookup_cancel_and_failure_keep_welcome_navigation() {
     for fail in [false, true] {
         let mut app = Program::new(Box::new(HeadlessBackend::new(80, 25)), Some(menu_bar()), Some(status_line()));
-        let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+        let mut ide = Ide::new(Config { language: tvision::locale::Language::Ru, lsp_enabled: false, ..Config::default() }, true);
         ide.startup(&mut app, vec![]);
         let welcome = ide.start_page.unwrap();
         let dir = std::env::temp_dir();
@@ -62,7 +62,7 @@ fn branch_picker_reloads_editor_and_protects_unsaved_buffer() {
     git.switch_branch(Switch::Local("main")).unwrap();
 
     let mut app = Program::new(Box::new(HeadlessBackend::new(100, 30)), Some(menu_bar()), Some(status_line()));
-    let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+    let mut ide = Ide::new(Config { language: tvision::locale::Language::Ru, lsp_enabled: false, ..Config::default() }, true);
     ide.startup(&mut app, vec![project.file().display().to_string()]);
     let id = ide.open_file(&mut app, &source, None).unwrap();
     app.find_mut::<CodeWindow>(id).unwrap().editor_mut().fe.editor.insert_text("unsaved", false);

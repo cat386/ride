@@ -2,6 +2,7 @@
 //! другой редактор): среда замечает это в простое и не даёт молча
 //! затереть чужие правки следующим сохранением.
 
+use crate::i18n::tr;
 use std::time::{Duration, Instant};
 
 use super::imports::*;
@@ -39,7 +40,7 @@ impl Ide {
                     e.fe.editor.modified = true;
                 }
                 touched = true;
-                self.say(app, &format!("Файл удалён с диска: {shown}. Текст остался в редакторе — F2 сохранит его снова."));
+                self.say_localized(app, crate::ui_variants!("Файл удалён с диска: {shown}. Текст остался в редакторе — F2 сохранит его снова.", "File deleted on disk: {shown}. Its text remains in the editor. Press F2 to save it again."));
                 continue;
             };
             let Ok(bytes) = std::fs::read(&path) else { continue };
@@ -50,8 +51,8 @@ impl Ide {
                 && (!modified
                     || {
                         touched = true;
-                        let question = format!(
-                        "Файл {shown} изменён на диске, а в редакторе есть несохранённые правки.\n\nПеречитать файл с диска? «Нет» — оставить правки (F2 перезапишет файл)."
+                        let question = crate::ui_format!(
+                        "Файл {shown} изменён на диске, а в редакторе есть несохранённые правки.\n\nПеречитать файл с диска? «Нет» — оставить правки (F2 перезапишет файл).", "{shown} changed on disk and has unsaved edits in the editor.\n\nReload it from disk? Choose No to keep your edits. F2 will overwrite the disk file."
                     );
                         dialogs::message_box_rect(app, Rect::new(0, 0, 64, 12), &question, mf::CONFIRMATION | mf::YES_BUTTON | mf::NO_BUTTON, true)
                             == tvision::cm::YES
@@ -66,8 +67,8 @@ impl Ide {
             }
             if reload {
                 touched = true;
-                self.say(app, &format!("Файл перечитан с диска: {shown} (Ctrl+Z вернёт прежний текст)."));
-                app.notify(tvision::ToastLevel::Info, "Файл перечитан с диска", &format!("{shown}\nCtrl+Z вернёт прежний текст"));
+                self.say_localized(app, crate::ui_variants!("Файл перечитан с диска: {shown} (Ctrl+Z вернёт прежний текст).", "Reloaded {shown} from disk. Ctrl+Z restores the previous text."));
+                app.notify(tvision::ToastLevel::Info, tr("Файл перечитан с диска", "Reloaded File"), &crate::ui_format!("{shown}\nCtrl+Z вернёт прежний текст", "{shown}\nCtrl+Z restores the previous text"));
             }
         }
         if touched {

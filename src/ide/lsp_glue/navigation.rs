@@ -28,7 +28,7 @@ impl Ide {
     /// несколько — выбрать из списка.
     pub(in crate::ide::lsp_glue) fn show_definition(&mut self, app: &mut Program, srv: Srv, from: (PathBuf, usize, usize), items: Vec<Location>) {
         match items.len() {
-            0 => self.say(app, "Определение не найдено."),
+            0 => self.say_localized(app, crate::ui_variants!("Определение не найдено.", "Definition not found.")),
             n => {
                 self.lsp_state.nav.push(from);
                 if self.lsp_state.nav.len() > 50 {
@@ -36,7 +36,7 @@ impl Ide {
                 }
                 if n > 1 {
                     // Несколько определений (например, макрос, типаж) — список и переход к первому.
-                    self.show_locations(app, srv, &format!("— Определения: {}", n), &items);
+                    self.show_locations(app, srv, &crate::ui_format!("— Определения: {}", "— Definitions: {}", n), &items);
                 }
                 self.open_location(app, srv, &items[0]);
             }
@@ -46,7 +46,7 @@ impl Ide {
     /// Вернуться туда, откуда ушли переходом к определению.
     pub fn nav_back(&mut self, app: &mut Program) {
         let Some((p, l, c)) = self.lsp_state.nav.pop() else {
-            return self.say(app, "Возвращаться некуда.");
+            return self.say_localized(app, crate::ui_variants!("Возвращаться некуда.", "No previous location."));
         };
         if let Some(id) = self.open_file(app, &p, Some((l, c))) {
             app.focus(id);
@@ -65,10 +65,10 @@ impl Ide {
     /// Вывести ссылки в окно сообщений и выделить первую.
     pub(in crate::ide::lsp_glue) fn show_references(&mut self, app: &mut Program, srv: Srv, word: &str, items: Vec<Location>) {
         if items.is_empty() {
-            return self.say(app, &format!("Ссылок на «{}» не найдено.", word));
+            return self.say_localized(app, crate::ui_variants!("Ссылок на «{}» не найдено.", "No references to “{}” found.", word));
         }
         self.msgs(app).clear();
-        self.show_locations(app, srv, &format!("— Ссылки на «{}»: {}", word, items.len()), &items);
+        self.show_locations(app, srv, &crate::ui_format!("— Ссылки на «{}»: {}", "— References to “{}”: {}", word, items.len()), &items);
         if let Some(id) = self.messages {
             if let Some(m) = app.find_mut::<MessagesWindow>(id) {
                 m.focus(1);

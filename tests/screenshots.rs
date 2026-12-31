@@ -183,7 +183,7 @@ fn temp(name: &str) -> PathBuf {
 }
 
 fn config() -> Config {
-    Config { lsp_enabled: false, ..Config::default() }
+    Config { language: tvision::locale::Language::Ru, lsp_enabled: false, ..Config::default() }
 }
 
 /// Настройки среды — во временный файл: съёмка не должна трогать

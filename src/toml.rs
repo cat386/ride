@@ -10,6 +10,7 @@
 //! массивы (многострочные, с запятой в конце), встроенные таблицы,
 //! заголовки `[таблица]` и `[[массив таблиц]]`.
 
+use crate::i18n::tr;
 use crate::json::Json;
 
 /// Разобрать документ TOML в дерево значений (корень — объект).
@@ -36,24 +37,24 @@ pub fn parse(src: &str) -> Result<Json, String> {
                 p.expect(']')?;
             }
             // Ошибки ниже — о строке заголовка, поэтому её конец — после них.
-            let (last, parent) = path.split_last().ok_or_else(|| p.err("пустой заголовок таблицы"))?;
+            let (last, parent) = path.split_last().ok_or_else(|| p.err(tr("пустой заголовок таблицы", "empty table header")))?;
             let tbl = table_mut(&mut root, parent, &p)?;
             if aot {
                 match find_mut(tbl, last) {
                     Some(Json::Arr(a)) => a.push(Json::Obj(Vec::new())),
-                    Some(_) => return Err(p.err(&format!("«{}» уже задан и это не массив таблиц", last))),
+                    Some(_) => return Err(p.err(&crate::ui_format!("«{}» уже задан и это не массив таблиц", "'{}' was already defined and is not an array of tables", last))),
                     None => tbl.push((last.clone(), Json::Arr(vec![Json::Obj(Vec::new())]))),
                 }
                 // Новый элемент — новые вложенные таблицы.
                 declared.retain(|d| !d.starts_with(&path));
             } else {
                 if declared.contains(&path) {
-                    return Err(p.err(&format!("таблица [{}] объявлена дважды", path.join("."))));
+                    return Err(p.err(&crate::ui_format!("таблица [{}] объявлена дважды", "table [{}] is defined twice", path.join("."))));
                 }
                 declared.push(path.clone());
                 match find_mut(tbl, last) {
                     Some(Json::Obj(_)) => {}
-                    Some(_) => return Err(p.err(&format!("«{}» уже задан и это не таблица", last))),
+                    Some(_) => return Err(p.err(&crate::ui_format!("«{}» уже задан и это не таблица", "'{}' was already defined and is not a table", last))),
                     None => tbl.push((last.clone(), Json::Obj(Vec::new()))),
                 }
             }
@@ -82,26 +83,26 @@ fn find_mut<'a>(tbl: &'a mut [(String, Json)], k: &str) -> Option<&'a mut Json> 
 fn table_mut<'a>(root: &'a mut Json, path: &[String], p: &Parser) -> Result<&'a mut Vec<(String, Json)>, String> {
     let mut cur = root;
     for k in path {
-        let Json::Obj(tbl) = cur else { return Err(p.err("ожидалась таблица")) };
+        let Json::Obj(tbl) = cur else { return Err(p.err(tr("ожидалась таблица", "expected a table"))) };
         if find_mut(tbl, k).is_none() {
             tbl.push((k.clone(), Json::Obj(Vec::new())));
         }
-        let next = find_mut(tbl, k).expect("только что добавлен");
+        let next = find_mut(tbl, k).expect(tr("только что добавлен", "just inserted"));
         cur = match next {
-            Json::Arr(a) => a.last_mut().filter(|x| matches!(x, Json::Obj(_))).ok_or_else(|| p.err(&format!("«{}» — не таблица", k)))?,
+            Json::Arr(a) => a.last_mut().filter(|x| matches!(x, Json::Obj(_))).ok_or_else(|| p.err(&crate::ui_format!("«{}» — не таблица", "'{}' is not a table", k)))?,
             Json::Obj(_) => next,
-            _ => return Err(p.err(&format!("«{}» уже задан и это не таблица", k))),
+            _ => return Err(p.err(&crate::ui_format!("«{}» уже задан и это не таблица", "'{}' was already defined and is not a table", k))),
         };
     }
     match cur {
         Json::Obj(t) => Ok(t),
-        _ => Err(p.err("ожидалась таблица")),
+        _ => Err(p.err(tr("ожидалась таблица", "expected a table"))),
     }
 }
 
 /// Записать значение по составному ключу `a.b.c` (промежуточные таблицы создаются).
 fn insert(tbl: &mut Vec<(String, Json)>, path: &[String], v: Json, p: &Parser) -> Result<(), String> {
-    let (last, inner) = path.split_last().ok_or_else(|| p.err("пустой ключ"))?;
+    let (last, inner) = path.split_last().ok_or_else(|| p.err(tr("пустой ключ", "empty key")))?;
     let mut t = tbl;
     for k in inner {
         if find_mut(t, k).is_none() {
@@ -109,11 +110,11 @@ fn insert(tbl: &mut Vec<(String, Json)>, path: &[String], v: Json, p: &Parser) -
         }
         match find_mut(t, k) {
             Some(Json::Obj(next)) => t = next,
-            _ => return Err(p.err(&format!("«{}» уже задан и это не таблица", k))),
+            _ => return Err(p.err(&crate::ui_format!("«{}» уже задан и это не таблица", "'{}' was already defined and is not a table", k))),
         }
     }
     if find_mut(t, last).is_some() {
-        return Err(p.err(&format!("ключ «{}» задан дважды", last)));
+        return Err(p.err(&crate::ui_format!("ключ «{}» задан дважды", "key '{}' is defined twice", last)));
     }
     t.push((last.clone(), v));
     Ok(())
@@ -128,7 +129,7 @@ impl Parser {
     /// Текст ошибки разбора с номером строки.
     fn err(&self, msg: &str) -> String {
         let line = self.s[..self.i.min(self.s.len())].iter().filter(|&&c| c == '\n').count() + 1;
-        format!("TOML, строка {}: {}", line, msg)
+        crate::ui_format!("TOML, строка {}: {}", "TOML, line {}: {}", line, msg)
     }
 
     /// Текущий символ.
@@ -152,7 +153,7 @@ impl Parser {
             self.i += 1;
             Ok(())
         } else {
-            Err(self.err(&format!("ожидалось «{}»", c)))
+            Err(self.err(&crate::ui_format!("ожидалось «{}»", "expected '{}'", c)))
         }
     }
 
@@ -199,7 +200,7 @@ impl Parser {
                 self.i += 2;
                 Ok(())
             }
-            Some(c) => Err(self.err(&format!("лишнее «{}» в конце строки", c))),
+            Some(c) => Err(self.err(&crate::ui_format!("лишнее «{}» в конце строки", "unexpected '{}' at end of line", c))),
         }
     }
 
@@ -223,13 +224,13 @@ impl Parser {
             let k = match self.peek() {
                 Some('"') => {
                     if self.starts("\"\"\"") {
-                        return Err(self.err("многострочная строка не может быть ключом"));
+                        return Err(self.err(tr("многострочная строка не может быть ключом", "a multiline string cannot be a key")));
                     }
                     self.basic_string()?
                 }
                 Some('\'') => {
                     if self.starts("'''") {
-                        return Err(self.err("многострочная строка не может быть ключом"));
+                        return Err(self.err(tr("многострочная строка не может быть ключом", "a multiline string cannot be a key")));
                     }
                     self.literal_string()?
                 }
@@ -239,7 +240,7 @@ impl Parser {
                         self.i += 1;
                     }
                     if st == self.i {
-                        return Err(self.err("ожидался ключ"));
+                        return Err(self.err(tr("ожидался ключ", "expected a key")));
                     }
                     self.s[st..self.i].iter().collect()
                 }
@@ -273,14 +274,14 @@ impl Parser {
                 Ok(Json::Bool(false))
             }
             Some(c) if c.is_ascii_digit() || c == '+' || c == '-' || c == 'i' || c == 'n' => self.number(),
-            Some(c) => Err(self.err(&format!("неожиданное «{}» — ожидалось значение", c))),
-            None => Err(self.err("ожидалось значение, а файл кончился")),
+            Some(c) => Err(self.err(&crate::ui_format!("неожиданное «{}» — ожидалось значение", "unexpected '{}'; expected a value", c))),
+            None => Err(self.err(tr("ожидалось значение, а файл кончился", "unexpected end of file; expected a value"))),
         }
     }
 
     /// `\…` в строке в двойных кавычках.
     fn escape(&mut self, out: &mut String) -> Result<(), String> {
-        let c = self.peek().ok_or_else(|| self.err("строка не закрыта"))?;
+        let c = self.peek().ok_or_else(|| self.err(tr("строка не закрыта", "unterminated string")))?;
         self.i += 1;
         match c {
             'b' => out.push('\u{8}'),
@@ -294,11 +295,11 @@ impl Parser {
             'u' | 'U' => {
                 let n = if c == 'u' { 4 } else { 8 };
                 let hex: String = self.s.get(self.i..self.i + n).map(|h| h.iter().collect()).unwrap_or_default();
-                let code = u32::from_str_radix(&hex, 16).ok().filter(|_| hex.len() == n).ok_or_else(|| self.err("неверный \\u в строке"))?;
-                out.push(char::from_u32(code).ok_or_else(|| self.err("неверный код символа"))?);
+                let code = u32::from_str_radix(&hex, 16).ok().filter(|_| hex.len() == n).ok_or_else(|| self.err(tr("неверный \\u в строке", "invalid \\\\u escape in string")))?;
+                out.push(char::from_u32(code).ok_or_else(|| self.err(tr("неверный код символа", "invalid character code")))?);
                 self.i += n;
             }
-            c => return Err(self.err(&format!("неизвестная последовательность «\\{}»", c))),
+            c => return Err(self.err(&crate::ui_format!("неизвестная последовательность «\\{}»", "unknown escape sequence '\\\\{}'", c))),
         }
         Ok(())
     }
@@ -309,7 +310,7 @@ impl Parser {
         let mut out = String::new();
         loop {
             match self.peek() {
-                None | Some('\n') => return Err(self.err("строка не закрыта")),
+                None | Some('\n') => return Err(self.err(tr("строка не закрыта", "unterminated string"))),
                 Some('"') => {
                     self.i += 1;
                     return Ok(out);
@@ -332,7 +333,7 @@ impl Parser {
         let st = self.i;
         loop {
             match self.peek() {
-                None | Some('\n') => return Err(self.err("строка не закрыта")),
+                None | Some('\n') => return Err(self.err(tr("строка не закрыта", "unterminated string"))),
                 Some('\'') => {
                     let s = self.s[st..self.i].iter().collect();
                     self.i += 1;
@@ -372,7 +373,7 @@ impl Parser {
                 return Ok(out);
             }
             match self.peek() {
-                None => return Err(self.err("многострочная строка не закрыта")),
+                None => return Err(self.err(tr("многострочная строка не закрыта", "unterminated multiline string"))),
                 Some('\\') => {
                     // `\` в конце строки — продолжение: пробелы и переводы строк пропускаются.
                     let mut k = 1;
@@ -419,7 +420,7 @@ impl Parser {
                 return Ok(out);
             }
             match self.peek() {
-                None => return Err(self.err("многострочная строка не закрыта")),
+                None => return Err(self.err(tr("многострочная строка не закрыта", "unterminated multiline string"))),
                 Some('\r') if self.peek_at(1) == Some('\n') => {
                     out.push('\n');
                     self.i += 2;
@@ -446,9 +447,9 @@ impl Parser {
         let raw: String = self.s[st..self.i].iter().collect();
         // 1979-05-27, 07:32:00 — дата или время.
         if matches!(self.peek(), Some('-' | ':')) && !raw.is_empty() && raw.chars().all(|c| c.is_ascii_digit()) {
-            return Err(self.err("даты и время в файлах RIDE не поддерживаются"));
+            return Err(self.err(tr("даты и время в файлах RIDE не поддерживаются", "dates and times are not supported in RIDE files")));
         }
-        let bad = || self.err(&format!("неверное число «{}»", raw));
+        let bad = || self.err(&crate::ui_format!("неверное число «{}»", "invalid number '{}'", raw));
         let (sign, body) = match raw.strip_prefix('-') {
             Some(b) => (-1.0, b),
             None => (1.0, raw.strip_prefix('+').unwrap_or(&raw)),
@@ -460,7 +461,7 @@ impl Parser {
         }
         let b = body.as_bytes();
         if body.contains(':') || (b.len() >= 5 && b[..4].iter().all(u8::is_ascii_digit) && b[4] == b'-') {
-            return Err(self.err("даты и время в файлах RIDE не поддерживаются"));
+            return Err(self.err(tr("даты и время в файлах RIDE не поддерживаются", "dates and times are not supported in RIDE files")));
         }
         if body.starts_with('_') || body.ends_with('_') || body.contains("__") {
             return Err(bad());
@@ -511,7 +512,7 @@ impl Parser {
                     self.i += 1;
                     return Ok(Json::Arr(v));
                 }
-                _ => return Err(self.err("в массиве ожидалась «,» или «]»")),
+                _ => return Err(self.err(tr("в массиве ожидалась «,» или «]»", "expected ',' or ']' in array"))),
             }
         }
     }
@@ -542,7 +543,7 @@ impl Parser {
                     self.i += 1;
                     return Ok(Json::Obj(t));
                 }
-                _ => return Err(self.err("во встроенной таблице ожидалась «,» или «}»")),
+                _ => return Err(self.err(tr("во встроенной таблице ожидалась «,» или «}»", "expected ',' or '}' in inline table"))),
             }
         }
     }

@@ -1,5 +1,6 @@
 //! Файлы и стандартные команды редактора.
 
+use crate::i18n::tr;
 use super::imports::*;
 
 impl Ide {
@@ -13,7 +14,7 @@ impl Ide {
                 true
             }
             cm::OPEN => {
-                let d = FileDialog::new("*.rs", "Открыть файл", "~И~мя", fd::OPEN_BUTTON, 111);
+                let d = FileDialog::new("*.rs", tr("Открыть файл", "Open File"), tr("~И~мя", "~N~ame"), fd::OPEN_BUTTON, 111);
                 let (cmd, d) = dialogs::exec(app, d);
                 if cmd != cm::CANCEL {
                     let f = d.file_name();
@@ -33,7 +34,7 @@ impl Ide {
                 true
             }
             cm::DOS_SHELL => {
-                app.dos_shell("Введите exit, чтобы вернуться в RIDE.");
+                app.dos_shell(tr("Введите exit, чтобы вернуться в RIDE.", "Type exit to return to RIDE."));
                 true
             }
             cm::CLOSE_ALL => {
@@ -44,7 +45,7 @@ impl Ide {
             }
             CM_GOTO => {
                 let Some(id) = Self::current_window(app).filter(|&id| app.find::<CodeWindow>(id).is_some()) else { return true };
-                if let Some(s) = input_box(app, "Перейти к строке", "~Н~омер строки", "", 10, "~П~ерейти") {
+                if let Some(s) = input_box(app, tr("Перейти к строке", "Go to Line"), tr("~Н~омер строки", "Line ~n~umber"), "", 10, tr("~П~ерейти", "~G~o")) {
                     if let Ok(n) = s.trim().parse::<usize>() {
                         if let Some(w) = app.find_mut::<CodeWindow>(id) {
                             w.goto(n.max(1), 1);

@@ -16,6 +16,7 @@
 //! между подсказкой и дополнением дополнительно выполняются вызывающим кодом.
 //! Координаты здесь измеряются в ячейках терминала; позиции текста — в строках
 //! и Unicode-символах с нуля, а не в байтах или единицах кодировки LSP.
+use crate::i18n::tr;
 use crate::codeedit::{CodeEditor, Underline};
 use crate::lsp::{col_from_lsp, Diagnostic as LspDiagnostic, Encoding, Severity};
 mod markdown;
@@ -139,10 +140,10 @@ impl Diagnostic {
             }
         }
         let level = match d.severity {
-            Severity::Error => "Ошибка",
-            Severity::Warning => "Предупреждение",
-            Severity::Info => "Информация",
-            Severity::Hint => "Подсказка",
+            Severity::Error => tr("Ошибка", "Error"),
+            Severity::Warning => tr("Предупреждение", "Warning"),
+            Severity::Info => tr("Информация", "Information"),
+            Severity::Hint => tr("Подсказка", "Hint"),
         };
         let details = [d.source.as_str(), d.code.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
         let header = if details.is_empty() { level.to_owned() } else { format!("{level} ({details})") };

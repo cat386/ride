@@ -6,6 +6,7 @@ impl Ide {
     /// Начало работы: окна-инструменты, проект или файлы из командной строки.
     pub fn startup(&mut self, app: &mut Program, args: Vec<String>) {
         app.palette = self.cfg.palette();
+        self.reload_language(app);
         MenuClock::install(app);
         let diag_hint = self.lsp_state.hint.clone();
         let hint: Box<dyn Fn(u16) -> String> = Box::new(move |ctx| match ctx {
@@ -27,7 +28,7 @@ impl Ide {
                     self.open_project(app, &p);
                     opened = true;
                 } else {
-                    self.say(app, &format!("Это не исходники Rust: в каталоге {} нет Cargo.toml.", p.display()));
+                    self.say_localized(app, crate::ui_variants!("Это не исходники Rust: в каталоге {} нет Cargo.toml.", "Not a Rust project: {} has no Cargo.toml.", p.display()));
                 }
             } else {
                 self.open_file(app, &p, None);

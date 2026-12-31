@@ -1,5 +1,6 @@
 //! Символы файла и проекта, переименование и подсказка сигнатуры.
 
+use crate::i18n::tr;
 use super::imports::*;
 use super::SignatureShown;
 use crate::dialogs;
@@ -35,9 +36,9 @@ impl Ide {
         let Some((id, path, pos, srv)) = self.lsp_target(app) else { return };
         let word = app.find::<CodeWindow>(id).map(|w| w.editor().word_at_cursor().0).unwrap_or_default();
         if word.is_empty() {
-            return self.say(app, "Переименование: поставьте курсор на имя.");
+            return self.say_localized(app, crate::ui_variants!("Переименование: поставьте курсор на имя.", "Place the cursor on a name to rename it."));
         }
-        let Some(new) = dialogs::input_box(app, "Переименовать", "~Н~овое имя", &word, 128, "Переимено~в~ать")
+        let Some(new) = dialogs::input_box(app, tr("Переименовать", "Rename"), tr("~Н~овое имя", "~N~ew name"), &word, 128, tr("Переимено~в~ать", "~R~ename"))
         else {
             return;
         };
@@ -46,7 +47,7 @@ impl Ide {
             return;
         }
         if !crate::model::is_ident(new.trim_start_matches("r#")) {
-            return self.say(app, &format!("«{new}» не годится как имя: нужен идентификатор Rust (латиница, цифры, _)."));
+            return self.say_localized(app, crate::ui_variants!("«{new}» не годится как имя: нужен идентификатор Rust (латиница, цифры, _).", "“{new}” is not a valid Rust identifier. Use ASCII letters, digits and _."));
         }
         let lp = self.lsp_pos(app, srv, id, pos);
         let Some(rid) = self.client_mut(srv).map(|c| c.rename(&path, lp, &new)) else { return };
@@ -56,11 +57,11 @@ impl Ide {
     /// Применить правки переименования и сообщить, сколько мест и файлов изменено.
     pub(in crate::ide::lsp_glue) fn apply_rename(&mut self, app: &mut Program, srv: Srv, from: &str, to: &str, edits: Vec<(PathBuf, Vec<TextEdit>)>) {
         if edits.is_empty() {
-            return self.say(app, &format!("Переименование «{from}»: сервер не нашёл, что менять."));
+            return self.say_localized(app, crate::ui_variants!("Переименование «{from}»: сервер не нашёл, что менять.", "Rename “{from}”: the server found nothing to change."));
         }
         let places: usize = edits.iter().map(|(_, e)| e.len()).sum();
         self.apply_workspace_edit(app, srv, &edits);
-        self.say(app, &format!("Переименовано «{from}» → «{to}»: мест {places}, файлов {}. Сохранить — Shift+F2.", edits.len()));
+        self.say_localized(app, crate::ui_variants!("Переименовано «{from}» → «{to}»: мест {places}, файлов {}. Сохранить — Shift+F2.", "Renamed “{from}” to “{to}”: {places} places in {} files. Shift+F2 saves all.", edits.len()));
     }
 
     /// Подсказка сигнатуры: редактор просит её после «(» и «,». Курсор не в

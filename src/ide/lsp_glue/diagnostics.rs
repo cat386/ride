@@ -1,6 +1,7 @@
 //! Диагностики LSP: подчёркивания и пометки в окнах кода, подсказка в строке
 //! состояния, список замечаний и окно «Ошибки и предупреждения».
 
+use crate::i18n::tr;
 use super::imports::*;
 impl Ide {
     // Диагностика
@@ -90,7 +91,7 @@ impl Ide {
     /// Все диагностики сервера — в окно сообщений (Enter — к месту).
     pub fn list_diagnostics(&mut self, app: &mut Program) {
         if !self.any_lsp() {
-            return self.say(app, "Сервер LSP не запущен.");
+            return self.say_localized(app, crate::ui_variants!("Сервер LSP не запущен.", "The language server is not running."));
         }
         let mut all: Vec<(PathBuf, Diagnostic)> =
             self.lsp_state.diags.iter().flat_map(|(p, v)| v.iter().map(move |d| (p.clone(), d.clone()))).collect();
@@ -99,7 +100,7 @@ impl Ide {
         self.msgs(app).clear();
         self.say(
             app,
-            &format!("— Диагностика сервера LSP: {}", if all.is_empty() { "замечаний нет".to_string() } else { format!("{} шт.", all.len()) }),
+            &crate::ui_format!("— Диагностика сервера LSP: {}", "— Language server diagnostics: {}", if all.is_empty() { tr("замечаний нет", "no issues").to_string() } else { crate::ui_format!("{} шт.", "{} issues", all.len()) }),
         );
         for (p, d) in all {
             let line_text = self.line_text(app, &p, d.range.start.line);

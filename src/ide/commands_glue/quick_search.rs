@@ -1,6 +1,7 @@
 //! Источники быстрого поиска. Файлы читаются в фоне, символы приходят
 //! от LSP в тот же диалог, в котором набирается запрос.
 
+use crate::i18n::tr;
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -82,21 +83,21 @@ impl Sources {
                 });
                 match worker {
                     Ok(_) => self.file_scan = Some(receive),
-                    Err(_) => self.replace(view, SearchMode::Files, Vec::new(), "Не удалось запустить поиск файлов.", false),
+                    Err(_) => self.replace(view, SearchMode::Files, Vec::new(), tr("Не удалось запустить поиск файлов.", "Couldn't start file search."), false),
                 }
             } else {
-                self.replace(view, SearchMode::Files, Vec::new(), "Откройте проект, чтобы искать файлы.", false);
+                self.replace(view, SearchMode::Files, Vec::new(), tr("Откройте проект, чтобы искать файлы.", "Open a project to search for files."), false);
             }
         }
         let Some(scan) = &self.file_scan else { return };
         match scan.try_recv() {
             Ok(rows) => {
                 self.file_scan = None;
-                self.replace(view, SearchMode::Files, rows, "Файлы не найдены.", false);
+                self.replace(view, SearchMode::Files, rows, tr("Файлы не найдены.", "No files found."), false);
             }
             Err(TryRecvError::Disconnected) => {
                 self.file_scan = None;
-                self.replace(view, SearchMode::Files, Vec::new(), "Поиск файлов прерван.", false);
+                self.replace(view, SearchMode::Files, Vec::new(), tr("Поиск файлов прерван.", "File search interrupted."), false);
             }
             Err(TryRecvError::Empty) => {}
         }
@@ -113,7 +114,7 @@ impl Sources {
                 ide.lsp_state.wait.insert(key, Wait::Symbols);
                 self.pending_doc = Some((key, Instant::now()));
             } else {
-                self.replace(view, SearchMode::FileSymbols, Vec::new(), "Нужен открытый файл с сервером LSP.", false);
+                self.replace(view, SearchMode::FileSymbols, Vec::new(), tr("Нужен открытый файл с сервером LSP.", "Open a file with an active language server."), false);
             }
         }
 
@@ -132,14 +133,14 @@ impl Sources {
         {
             self.sent_query = Some(query.clone());
             if query.is_empty() {
-                self.replace(view, SearchMode::ProjectSymbols, Vec::new(), "Введите имя символа проекта.", false);
+                self.replace(view, SearchMode::ProjectSymbols, Vec::new(), tr("Введите имя символа проекта.", "Enter a project symbol name."), false);
             } else if let Some(client) = ide.lsp.as_mut() {
                 let key = (Srv::Rust, client.workspace_symbols(&query));
                 ide.lsp_state.wait.insert(key, Wait::Symbols);
                 self.pending_project = Some((key, Instant::now()));
-                self.replace(view, SearchMode::ProjectSymbols, Vec::new(), "Поиск символов…", true);
+                self.replace(view, SearchMode::ProjectSymbols, Vec::new(), tr("Поиск символов…", "Searching for symbols…"), true);
             } else {
-                self.replace(view, SearchMode::ProjectSymbols, Vec::new(), "Сервер Rust LSP недоступен.", false);
+                self.replace(view, SearchMode::ProjectSymbols, Vec::new(), tr("Сервер Rust LSP недоступен.", "The Rust language server is unavailable."), false);
             }
         }
 
@@ -156,9 +157,9 @@ impl Sources {
             match result {
                 Ok(items) => {
                     let rows = symbol_rows(key.0, items, self.dir.as_deref());
-                    self.replace(view, mode, rows, "Символы не найдены.", false);
+                    self.replace(view, mode, rows, tr("Символы не найдены.", "No symbols found."), false);
                 }
-                Err(error) => self.replace(view, mode, Vec::new(), &format!("Ошибка LSP: {error}"), false),
+                Err(error) => self.replace(view, mode, Vec::new(), &crate::ui_format!("Ошибка LSP: {error}", "LSP error: {error}"), false),
             }
         }
 
@@ -167,7 +168,7 @@ impl Sources {
             if pending.is_some_and(|(key, since)| since.elapsed() >= SYMBOL_TIMEOUT || ide.client(key.0).is_none()) {
                 let (key, _) = pending.take().unwrap();
                 ide.cancel_quick_symbols(key);
-                self.replace(view, mode, Vec::new(), "Нет ответа от сервера LSP.", false);
+                self.replace(view, mode, Vec::new(), tr("Нет ответа от сервера LSP.", "No response from the language server."), false);
             }
         }
     }
@@ -235,7 +236,7 @@ impl Ide {
                 (PickItem::new(row, cmd.title), Choice::Command(cmd.command))
             })
             .collect();
-        sources.replace(&mut view, SearchMode::Commands, commands, "Команды не найдены.", false);
+        sources.replace(&mut view, SearchMode::Commands, commands, tr("Команды не найдены.", "No commands found."), false);
         sources.files(&mut view);
         sources.symbols(self, &mut view);
 

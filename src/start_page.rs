@@ -1,4 +1,5 @@
 //! Первый экран с явными действиями вместо пустых окон инструментов.
+use crate::i18n::tr;
 use crate::cmds::*;
 use crate::toolwins::Relay;
 use tvision::*;
@@ -18,6 +19,31 @@ pub(crate) struct StartPage {
 }
 
 impl StartPage {
+    pub(crate) fn relabel(&mut self) {
+        for child in &mut self.win.group.children {
+            if let Some(button) = child.as_any_mut().downcast_mut::<Button>() {
+                button.title = match button.command {
+                    CM_NEW_PROJECT => tr("~Н~овый проект", "~N~ew project"),
+                    CM_OPEN_PROJECT => tr("~О~ткрыть проект", "~O~pen project"),
+                    CM_GIT_CLONE => tr("~К~лонировать", "~C~lone"),
+                    _ => continue,
+                }.into();
+            } else if let Some(text) = child.as_any_mut().downcast_mut::<StaticText>() {
+                text.text = match text.vs.origin.y {
+                    2 => tr("Создайте проект на Rust или откройте исходники с Cargo.toml.", "Create a Rust project or open existing sources with Cargo.toml."),
+                    8 => tr("Недавние проекты (Enter — открыть, F4 — полный путь)", "Recent projects (Enter — open, F4 — full path)"),
+                    18 => tr("F1 — справка  •  F10 — меню  •  Ctrl+O — открыть файл", "F1 — help  •  F10 — menu  •  Ctrl+O — open file"),
+                    _ => continue,
+                }.into();
+            }
+        }
+        if self.recent.is_empty() {
+            if let Some(list) = self.win.group.find_mut::<ListBox>(self.list) {
+                list.items[0] = tr("Пока нет проектов", "No recent projects").into();
+            }
+        }
+    }
+
     /// Стартовая страница: кнопки «Новый проект», «Открыть проект»,
     /// «Клонировать» и список недавних проектов.
     pub fn new(recent: &[String]) -> Self {
@@ -25,21 +51,21 @@ impl StartPage {
         win.group.vs.options |= of::CENTERED;
         win.flags = 0;
         win.palette = color::palettes::GRAY_DIALOG;
-        win.add(StaticText::new(Rect::new(3, 2, 73, 3), "Создайте проект на Rust или откройте исходники с Cargo.toml."));
-        win.add(Button::new(Rect::new(3, 4, 24, 6), "~Н~овый проект", CM_NEW_PROJECT, bf::DEFAULT));
-        win.add(Button::new(Rect::new(26, 4, 47, 6), "~О~ткрыть проект", CM_OPEN_PROJECT, bf::NORMAL));
-        win.add(Button::new(Rect::new(49, 4, 72, 6), "~К~лонировать", CM_GIT_CLONE, bf::NORMAL));
-        win.add(StaticText::new(Rect::new(3, 8, 73, 9), "Недавние проекты (Enter — открыть, F4 — полный путь)"));
+        win.add(StaticText::new(Rect::new(3, 2, 73, 3), tr("Создайте проект на Rust или откройте исходники с Cargo.toml.", "Create a Rust project or open existing sources with Cargo.toml.")));
+        win.add(Button::new(Rect::new(3, 4, 24, 6), tr("~Н~овый проект", "~N~ew project"), CM_NEW_PROJECT, bf::DEFAULT));
+        win.add(Button::new(Rect::new(26, 4, 47, 6), tr("~О~ткрыть проект", "~O~pen project"), CM_OPEN_PROJECT, bf::NORMAL));
+        win.add(Button::new(Rect::new(49, 4, 72, 6), tr("~К~лонировать", "~C~lone"), CM_GIT_CLONE, bf::NORMAL));
+        win.add(StaticText::new(Rect::new(3, 8, 73, 9), tr("Недавние проекты (Enter — открыть, F4 — полный путь)", "Recent projects (Enter — open, F4 — full path)")));
         let scroll = win.add(ScrollBar::new(Rect::new(72, 9, 73, 16)));
         let mut list = ListBox::new(Rect::new(3, 9, 72, 16), 1, Some(scroll));
         list.set_items(if recent.is_empty() {
-            vec!["Пока нет проектов".into()]
+            vec![tr("Пока нет проектов", "No recent projects").into()]
         } else {
             recent.iter().map(|path| recent_label(path, 66)).collect()
         });
         let list = win.add(list);
         win.add(Relay::new(list, SELECT_RECENT));
-        win.add(StaticText::new(Rect::new(3, 18, 73, 19), "F1 — справка  •  F10 — меню  •  Ctrl+O — открыть файл"));
+        win.add(StaticText::new(Rect::new(3, 18, 73, 19), tr("F1 — справка  •  F10 — меню  •  Ctrl+O — открыть файл", "F1 — help  •  F10 — menu  •  Ctrl+O — open file")));
         Self { win, recent: recent.to_vec(), list }
     }
 }
@@ -61,14 +87,14 @@ impl View for StartPage {
     fn handle_event(&mut self, ev: &mut Event, ctx: &mut Ctx) {
         if matches!(ev, Event::KeyDown(k) if *k == kb::f(4)) {
             if let Some(path) = self.win.group.find::<ListBox>(self.list).and_then(|list| self.recent.get(list.focused)) {
-                let mut d = Dialog::centered(70, 11, "Путь к проекту");
+                let mut d = Dialog::centered(70, 11, tr("Путь к проекту", "Project Path"));
                 d.win.group.vs.help_ctx = HC_DIALOG;
                 let scroll = d.win.standard_scroll_bar(false);
                 let mut text = Terminal::new(Rect::new(2, 2, 68, 7), Some(scroll), None, 2);
                 text.write_line(&display_path(path));
                 text.scroller.delta = Point::new(0, 0);
                 let text = d.add(text);
-                d.add(Button::new(Rect::new(28, 8, 42, 10), "Закрыть", cm::OK, bf::DEFAULT));
+                d.add(Button::new(Rect::new(28, 8, 42, 10), tr("Закрыть", "Close"), cm::OK, bf::DEFAULT));
                 d.select(text);
                 ctx.exec(Box::new(crate::dialogs::flat(d)), None, 0);
             }

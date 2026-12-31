@@ -1,5 +1,6 @@
 //! Параметры сборки в диалоге.
 
+use crate::i18n::tr;
 use super::imports::*;
 
 impl Ide {
@@ -26,7 +27,7 @@ impl Ide {
             return Self::error(app, &e);
         }
         if cmd == cm::YES {
-            self.cargo(app, &["build", "--message-format=short"], "Сборка", After::Nothing);
+            self.cargo(app, &["build", "--message-format=short"], tr("Сборка", "Build"), After::Nothing);
         }
     }
 }

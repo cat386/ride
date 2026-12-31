@@ -1,6 +1,7 @@
 //! Фоновые задачи Git: запуск в потоке, опрос результатов в простое и показ
 //! ошибок.
 
+use crate::i18n::tr;
 use super::imports::*;
 use super::{Outcome, PullMode};
 
@@ -52,7 +53,7 @@ impl Ide {
         let result = match pending.try_recv() {
             Ok(result) => result,
             Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => Err("Фоновая задача Git прервана".into()),
+            Err(TryRecvError::Disconnected) => Err(tr("Фоновая задача Git прервана", "Background Git task interrupted").into()),
         };
         self.git.pending = None;
         // Git мог поменять файлы на диске: открытые окна сверяются сразу.
@@ -60,7 +61,7 @@ impl Ide {
         // Пока задача шла, проект закрыли или открыли другой: результат
         // относится к старому репозиторию и не показывается.
         if self.git.running_generation != self.git.generation {
-            self.say(app, "Git: фоновая операция закончилась для ранее открытого проекта.");
+            self.say_localized(app, crate::ui_variants!("Git: фоновая операция закончилась для ранее открытого проекта.", "Git: a background operation finished for a previously open project."));
             return;
         }
         if let Some(panel) = &self.git.panel {
@@ -88,12 +89,12 @@ impl Ide {
             // История: выбор коммита запускает следующую фоновую задачу — `git show`.
             Ok(Outcome::History(dir, commits)) => {
                 if commits.is_empty() {
-                    self.say(app, "Git: в текущей ветке ещё нет коммитов.");
+                    self.say_localized(app, crate::ui_variants!("Git: в текущей ветке ещё нет коммитов.", "Git: the current branch has no commits."));
                 } else if let Some(index) =
-                    crate::dialogs::choose_indexed(app, "Git — история текущей ветки", commits.iter().map(|c| c.label.clone()).collect(), 0)
+                    crate::dialogs::choose_indexed(app, tr("Git — история текущей ветки", "Git — Current Branch History"), commits.iter().map(|c| c.label.clone()).collect(), 0)
                 {
                     let oid = commits[index].oid.clone();
-                    self.start_git(app, dir, "Чтение коммита", move |git| {
+                    self.start_git(app, dir, tr("Чтение коммита", "Reading commit"), move |git| {
                         let text = git.show_commit(&oid)?;
                         Ok(Outcome::Diff(format!("Git — {}", &oid[..12]), text))
                     });
@@ -112,18 +113,18 @@ impl Ide {
                             };
                             let ok = match &result {
                                 Ok(_) => match mode {
-                                    PullMode::FastForward => "Pull (fast-forward) выполнен.",
-                                    PullMode::Merge => "Pull (merge) выполнен.",
+                                    PullMode::FastForward => tr("Pull (fast-forward) выполнен.", "Fast-forward pull completed."),
+                                    PullMode::Merge => tr("Pull (merge) выполнен.", "Merge pull completed."),
                                 },
-                                Err(_) => "Операция не завершена — см. сообщения.",
+                                Err(_) => tr("Операция не завершена — см. сообщения.", "Operation incomplete. See Messages."),
                             };
                             self.git_worktree_done(app, result, ok);
                         }
-                        Ok(_) => self.say(app, "Git: ветка сменилась во время fetch. Повторите pull."),
+                        Ok(_) => self.say_localized(app, crate::ui_variants!("Git: ветка сменилась во время fetch. Повторите pull.", "Git: branch changed during fetch. Retry pull.")),
                         Err(error) => self.git_error(app, error),
                     }
                 } else {
-                    self.say(app, "Git: fetch завершён. Для обновления файлов повторите pull после сохранения.");
+                    self.say_localized(app, crate::ui_variants!("Git: fetch завершён. Для обновления файлов повторите pull после сохранения.", "Git: fetch completed. Save your changes and retry pull to update files."));
                 }
             }
             Ok(Outcome::Diff(title, text)) => {

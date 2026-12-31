@@ -2,6 +2,7 @@ use super::*;
 
 #[test]
 fn silent_git_process_returns_timeout() {
+    tvision::locale::set_language(tvision::locale::Language::Ru);
     let mut process = Command::new(std::env::current_exe().unwrap());
     process.args(["--exact", "git::timeout_tests::silent_child", "--nocapture"]).env("RIDE_TEST_SILENT_GIT", "1");
     let start = Instant::now();

@@ -14,6 +14,7 @@ fn clock_at_right(program: &Program) -> bool {
 
 #[test]
 fn menu_clock_follows_resize_without_covering_items() {
+        tvision::locale::set_language(tvision::locale::Language::Ru);
     let menu = crate::ide::menu_bar();
     let (x, length) = *menu.bar_positions().last().unwrap();
     let mut backend = HeadlessBackend::new(110, 25);
@@ -29,7 +30,7 @@ fn menu_clock_follows_resize_without_covering_items() {
     backend.input.push_back(RawEvent::Resize(Point::new(125, 25)));
     let mut app = Program::new(Box::new(backend), Some(menu), None);
     let mut ide = Ide::new(
-        crate::dialogs::Config { lsp_enabled: false, ..Default::default() },
+        crate::dialogs::Config { language: tvision::locale::Language::Ru, lsp_enabled: false, ..Default::default() },
         true,
     );
     MenuClock::install(&mut app);

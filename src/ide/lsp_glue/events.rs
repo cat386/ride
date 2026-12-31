@@ -15,7 +15,7 @@ impl Ide {
                     }
                     Srv::Toml => self.lsp_state.toml_name = name.clone(),
                 }
-                self.say(app, &format!("— Сервер {} готов: {}", srv.title(), name));
+                self.say(app, &crate::ui_format!("— Сервер {} готов: {}", "— Server {} ready: {}", srv.title(), name));
                 self.show_lsp_status(app);
             }
             LspEvent::Diagnostics { path, items } => {
@@ -105,7 +105,7 @@ impl Ide {
             }
             LspEvent::Exited => {
                 let tail = self.client(srv).map(|c| c.stderr_tail.lock().map(|t| t.clone()).unwrap_or_default()).unwrap_or_default();
-                self.say(app, &format!("Сервер {} завершил работу. Поиск → Перезапустить сервер LSP — запустить снова.", srv.title()));
+                self.say(app, &crate::ui_format!("Сервер {} завершил работу. Поиск → Перезапустить сервер LSP — запустить снова.", "Server {} exited. Use Code → LSP servers → Restart servers to restart it.", srv.title()));
                 for l in tail.iter().rev().take(3).rev() {
                     self.say(app, &format!("  {}", l));
                 }

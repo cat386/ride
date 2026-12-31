@@ -2,6 +2,7 @@
 //! списка, догрузка варианта (`completionItem/resolve`) и дополнительные
 //! правки (`use`) после выбора.
 
+use crate::i18n::tr;
 use super::imports::*;
 impl Ide {
     /// Запросить дополнение в позиции курсора.
@@ -52,7 +53,7 @@ impl Ide {
         }
         ed.open_completion(crate::words::items(&words), start, false, quiet);
         if ed.completion.is_none() && !quiet {
-            self.say(app, "Дополнение: подходящих вариантов нет (сервер LSP не запущен — варианты из файлов проекта).");
+            self.say(app, tr("Дополнение: подходящих вариантов нет (сервер LSP не запущен — варианты из файлов проекта).", "No completions found (the language server is not running; RIDE searched project files)."));
         }
     }
 
@@ -120,7 +121,7 @@ impl Ide {
             .unwrap_or(ws);
         ed.open_completion(items, start, incomplete, quiet);
         if ed.completion.is_none() && !quiet {
-            self.say(app, "Дополнение: подходящих вариантов нет.");
+            self.say(app, tr("Дополнение: подходящих вариантов нет.", "No completions found."));
         }
     }
 }

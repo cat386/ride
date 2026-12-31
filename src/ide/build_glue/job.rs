@@ -1,5 +1,6 @@
 //! Запуск cargo и опрос фоновой задачи.
 
+use crate::i18n::tr;
 use super::imports::*;
 use std::time::{Duration, Instant};
 
@@ -52,7 +53,7 @@ impl Ide {
     pub fn cargo(&mut self, app: &mut Program, args: &[&str], what: &str, after: After) {
         let Some(dir) = self.base_dir() else { return };
         if self.job.is_some() {
-            return Self::info_box(app, "\x03Сборка уже идёт.\n\x03Сборка → Остановить — прервать её.");
+            return Self::info_box(app, tr("\x03Сборка уже идёт.\n\x03Сборка → Остановить — прервать её.", "\x03A build is already running.\n\x03Choose Build → Stop to interrupt it."));
         }
         if self.cfg.autosave {
             let errs = self.save_all(app);
@@ -75,14 +76,14 @@ impl Ide {
             });
             let selector = if opts.cargo_target.trim().is_empty() { legacy_target.as_deref().unwrap_or("") } else { opts.cargo_target.trim() };
             if legacy_target.as_deref().is_some_and(|legacy| legacy != selector) {
-                return Self::error(app, "Цель Cargo и цель в дополнительных аргументах различаются.");
+                return Self::error(app, tr("Цель Cargo и цель в дополнительных аргументах различаются.", "The Cargo target differs from the target in the extra arguments."));
             }
             let file = Self::current_window(app).and_then(|id| app.find::<CodeWindow>(id)).map(|w| w.path());
             let Some(workspace) = self.require_metadata(app) else { return };
             let member_manifest =
                 (model::cargo_path(&dir.to_string_lossy()) != model::cargo_path(&workspace.root.to_string_lossy())).then(|| dir.join("Cargo.toml"));
             let Some((package, target)) = workspace.runnable(opts.package.trim(), selector, file.as_deref().or(member_manifest.as_deref())) else {
-                return Self::error(app, "В выбранном пакете нет подходящей программы Cargo.");
+                return Self::error(app, tr("В выбранном пакете нет подходящей программы Cargo.", "No matching Cargo program in the selected package."));
             };
             opts.package.clone_from(&package.name);
             // В старых настройках цель может быть задана в дополнительных аргументах.
@@ -104,7 +105,7 @@ impl Ide {
                 .flat_map(|p| p.targets.iter().map(move |t| (p, t)))
                 .filter(|(_, t)| t.selector() == opts.cargo_target.trim());
             let Some((package, target)) = candidates.next().filter(|_| candidates.next().is_none()) else {
-                return Self::error(app, "Укажите пакет и существующую цель Cargo в параметрах сборки.");
+                return Self::error(app, tr("Укажите пакет и существующую цель Cargo в параметрах сборки.", "Select a package and an existing Cargo target in Build Options."));
             };
             opts.package.clone_from(&package.name);
             selection = target.args();
@@ -173,7 +174,7 @@ impl Ide {
                     tests.failed_job = true;
                     self.test_run = Some(tests);
                     self.publish_test_results(app);
-                    app.notify(ToastLevel::Error, "Тесты", "Сбой запуска · Ctrl+Alt+2 — сообщения");
+                    app.notify(ToastLevel::Error, tr("Тесты", "Tests"), tr("Сбой запуска · Ctrl+Alt+2 — сообщения", "Launch failed · Ctrl+Alt+2 — messages"));
                 } else {
                     Self::error(app, &e);
                 }
@@ -245,7 +246,7 @@ impl Ide {
 
         // Подводим итог только после всех строк, предшествовавших Done.
         let Some(code) = code_done else { return };
-        let job = self.job.take().expect("фоновая задача передала код завершения");
+        let job = self.job.take().expect(tr("фоновая задача передала код завершения", "the worker reported an exit code"));
         let stopped = job.stopped();
         let secs = if self.test_counts.is_some() {
             self.test_run.as_ref().and_then(|run| run.started).unwrap_or(job.started).elapsed().as_secs_f32()
@@ -255,13 +256,14 @@ impl Ide {
         let (what, after) = (job.what, job.after);
         let (errs, warns) = self.msgs(app).counts();
         let mut ok = code == Some(0) && !stopped;
-        if self.test_counts.is_some() {
+        let testing = self.test_counts.is_some();
+        if testing {
             let missing = self.test_run.as_mut().and_then(|run| {
                 let retry = run.active_retry.take()?;
                 (ok && !run.retry_matched).then_some(retry.name)
             });
             if let Some(name) = missing {
-                self.say(app, &format!("— Тест не найден при повторе: {name}"));
+                self.say_localized(app, crate::ui_variants!("— Тест не найден при повторе: {name}", "— Test not found on rerun: {name}"));
                 ok = false;
             }
             if let Some(run) = &mut self.test_run {
@@ -285,18 +287,29 @@ impl Ide {
             }
         }
         // «Сборка», «Тесты», «Очистка» — разного рода, поэтому итог отдельным словом.
-        let result = if ok {
-            "успешно"
+        let [result_ru, result_en] = if ok {
+            ["успешно", "succeeded"]
         } else if stopped {
-            "остановлено"
+            ["остановлено", "stopped"]
         } else {
-            "с ошибками"
+            ["с ошибками", "failed"]
         };
-        let details = match self.test_counts.take().filter(|t| t.seen) {
-            Some(t) => format!("тестов: прошло {}, упало {}, пропущено {}", t.passed, t.failed, t.ignored),
-            None => format!("ошибок {errs}, предупреждений {warns}"),
+        let [details_ru, details_en] = match self.test_counts.take().filter(|t| t.seen) {
+            Some(t) => crate::ui_variants!("тестов: прошло {}, упало {}, пропущено {}", "tests: {} passed, {} failed, {} ignored", t.passed, t.failed, t.ignored),
+            None => crate::ui_variants!("ошибок {errs}, предупреждений {warns}", "{errs} errors, {warns} warnings"),
         };
-        self.say(app, &format!("— {what}: {result} за {secs:.1} с ({details})"));
+        let [what_ru, what_en] = match what.as_str() {
+            "Проверка" | "Check" => ["Проверка", "Check"],
+            "Сборка" | "Build" => ["Сборка", "Build"],
+            "Очистка" | "Clean" => ["Очистка", "Clean"],
+            "Тесты" | "Tests" => ["Тесты", "Tests"],
+            "Сборка для отладки" | "Build for debugging" => ["Сборка для отладки", "Build for debugging"],
+            _ => [what.as_str(), what.as_str()],
+        };
+        self.say_localized(app, [
+            format!("— {what_ru}: {result_ru} за {secs:.1} с ({details_ru})"),
+            format!("— {what_en}: {result_en} in {secs:.1} s ({details_en})"),
+        ]);
         // Уведомление видно, даже если окно сообщений закрыто редактором. Перед
         // запуском и отладкой (экран отдаётся программе) успех не объявляем.
         if !ok || after == After::Nothing {
@@ -307,7 +320,9 @@ impl Ide {
             } else {
                 ToastLevel::Error
             };
-            app.notify(level, &what, &format!("{result} за {secs:.1} с\n{details}"));
+            let result = tr(result_ru, result_en);
+            let details = tr(&details_ru, &details_en);
+            app.notify(level, tr(what_ru, what_en), &crate::ui_format!("{result} за {secs:.1} с\n{details}", "{result} in {secs:.1} s\n{details}"));
         }
         // Пометки на полях окон кода — по свежему выводу.
         self.update_marks(app);
@@ -322,7 +337,7 @@ impl Ide {
                 }
             }
         }
-        if what == "Тесты" && self.test_run.is_some() {
+        if testing && self.test_run.is_some() {
             self.publish_test_results(app);
         }
         let launch = self.launch.take();
@@ -332,13 +347,13 @@ impl Ide {
                     if let Some(dir) = self.base_dir() {
                         let args: Vec<_> = launch.args.iter().map(String::as_str).collect();
                         let code = app.suspended(|| crate::runner::run_foreground(&dir, &self.cfg.cargo, &args));
-                        self.say(app, &format!("— Программа завершилась, код {}", code.map_or("?".into(), |code| code.to_string())));
+                        self.say_localized(app, crate::ui_variants!("— Программа завершилась, код {}", "— Program exited with code {}", code.map_or("?".into(), |code| code.to_string())));
                     }
                 } else if after == After::Debug && (!self.headless || !self.cfg.debugger.trim().is_empty()) {
                     if let Some(binary) = launch.executable {
                         self.start_debugger(app, &binary, &launch.program_args);
                     } else {
-                        Self::error(app, "Cargo не сообщил путь к исполняемому файлу.");
+                        Self::error(app, tr("Cargo не сообщил путь к исполняемому файлу.", "Cargo did not report an executable path."));
                     }
                 }
             }
@@ -359,7 +374,7 @@ impl Ide {
 
     /// Собрать отладочную версию; после успешной сборки запустить отладчик.
     pub fn debug_build(&mut self, app: &mut Program) {
-        self.cargo(app, &["build", "--message-format=short"], "Сборка для отладки", After::Debug);
+        self.cargo(app, &["build", "--message-format=short"], tr("Сборка для отладки", "Build for debugging"), After::Debug);
     }
 }
 

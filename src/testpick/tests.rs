@@ -41,6 +41,7 @@ fn args(v: &[&str]) -> Vec<String> {
 
 #[test]
 fn test_function_under_cursor_runs_exactly() {
+    tvision::locale::set_language(tvision::locale::Language::Ru);
     // Заголовок, тело и закрывающая скобка.
     for line in [11, 12, 13, 14] {
         let t = at("src/parser.rs", line).unwrap();
@@ -56,6 +57,7 @@ fn test_function_under_cursor_runs_exactly() {
 
 #[test]
 fn outside_a_test_runs_the_module() {
+    tvision::locale::set_language(tvision::locale::Language::Ru);
     // Обычная функция в модуле тестов и пустая строка модуля.
     assert_eq!(at("src/parser.rs", 22).unwrap().args, args(&["parser::tests::"]));
     assert_eq!(at("src/parser.rs", 9).unwrap().label, "тесты модуля parser::tests");

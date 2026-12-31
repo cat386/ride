@@ -1,5 +1,6 @@
 //! Окно редактора кода: редактор, полосы прокрутки, номера строк.
 
+use crate::i18n::tr;
 use tvision::*;
 
 use std::path::{Path, PathBuf};
@@ -110,7 +111,7 @@ impl CodeWindow {
             let e = &ce.fe.editor;
             let path = &ce.fe.file_name;
             let title = if path.as_os_str().is_empty() {
-                "Без имени".to_string()
+                tr("Без имени", "Untitled").to_string()
             } else {
                 match &self.base {
                     Some(b) => path.strip_prefix(b).map(|p| p.display().to_string()).unwrap_or_else(|_| path.display().to_string()),

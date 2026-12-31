@@ -1,5 +1,6 @@
 //! Список пометок в комментариях файлов проекта.
 
+use crate::i18n::tr;
 use std::{
     borrow::Cow,
     collections::BTreeMap,
@@ -127,7 +128,7 @@ impl Ide {
             Ok(_) => Some(NotesTask { window, receive, cancelled }),
             Err(error) => {
                 if let Some(view) = app.find_mut::<NotesWindow>(window) {
-                    view.set_status(&format!("Не удалось прочитать пометки проекта: {error}"));
+                    view.set_status(&crate::ui_format!("Не удалось прочитать пометки проекта: {error}", "Couldn't read project markers: {error}"));
                 }
                 None
             }
@@ -151,7 +152,7 @@ impl Ide {
         self.notes_task = None;
         let (Some(project), Some(window)) = (&self.project, app.find_mut::<NotesWindow>(id)) else { return };
         let Ok(notes) = result else {
-            window.set_status("Не удалось прочитать пометки проекта");
+            window.set_status(tr("Не удалось прочитать пометки проекта", "Couldn't read project markers"));
             app.request_redraw();
             return;
         };

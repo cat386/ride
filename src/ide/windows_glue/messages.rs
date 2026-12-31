@@ -22,6 +22,10 @@ impl Ide {
         self.msgs(app).info(text);
     }
 
+    pub(in crate::ide) fn say_localized(&mut self, app: &mut Program, text: [String; 2]) {
+        self.msgs(app).info_localized(text);
+    }
+
     /// Окно ошибки по размеру текста: длинный путь не обрезается.
     pub(in crate::ide) fn error(app: &mut Program, text: &str) {
         // Текст окна сообщения — с 3-го столбца до w-2, со 2-й строки до h-3.
@@ -48,7 +52,7 @@ impl Ide {
         let dir = self.base_dir().unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
         let path = resolve(&dir, &f);
         if !path.exists() {
-            return Self::error(app, &format!("Файл не найден: {}", path.display()));
+            return Self::error(app, &crate::ui_format!("Файл не найден: {}", "File not found: {}", path.display()));
         }
         self.open_file(app, &path, Some((l, c)));
     }

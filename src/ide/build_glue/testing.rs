@@ -1,5 +1,6 @@
 //! Запуск тестов: все, под курсором (F7) и повтор последнего (Shift+F7).
 
+use crate::i18n::tr;
 use super::imports::*;
 use crate::{testpick, toolwins::TestResultsWindow};
 use tvision::ViewId;
@@ -13,11 +14,11 @@ impl Ide {
         all.extend(args.iter().cloned());
         let refs: Vec<&str> = all.iter().map(String::as_str).collect();
         // Если сборка уже идёт, `cargo` скажет об этом сам.
-        self.cargo(app, &refs, "Тесты", After::Nothing);
+        self.cargo(app, &refs, tr("Тесты", "Tests"), After::Nothing);
         if busy || self.job.is_none() {
             return;
         }
-        self.say(app, &format!("— Запуск: {label}"));
+        self.say_localized(app, crate::ui_variants!("— Запуск: {label}", "— Running: {label}"));
         self.last_test = Some((args, label));
     }
 
@@ -51,15 +52,24 @@ impl Ide {
         }
     }
 
-    pub(super) fn refresh_test_window(&self, app: &mut Program) {
+    pub(in crate::ide) fn relabel_test_results(&self, app: &mut Program) {
         let Some(window) = self.test_results.and_then(|id| app.find_mut::<TestResultsWindow>(id)) else { return };
-        let report = self.test_run.as_ref().map_or_else(
+        window.relabel_rows(self.test_report().rows);
+    }
+
+    fn test_report(&self) -> crate::testresults::Report {
+        self.test_run.as_ref().map_or_else(
             || crate::testresults::Report {
-                rows: vec![("Запустите тесты из меню «Сборка».".into(), None)], ..Default::default()
+                rows: vec![(tr("Запустите тесты из меню «Сборка».", "Run tests from the Build menu.").into(), None)],
+                ..Default::default()
             },
             |run| run.report(),
-        );
-        window.set_results(report);
+        )
+    }
+
+    pub(super) fn refresh_test_window(&self, app: &mut Program) {
+        let Some(window) = self.test_results.and_then(|id| app.find_mut::<TestResultsWindow>(id)) else { return };
+        window.set_results(self.test_report());
         app.request_redraw();
     }
 
@@ -92,7 +102,7 @@ impl Ide {
         self.msgs(app).clear();
         self.build_diags.clear();
         self.problems_dirty = true;
-        self.say(app, "— Повтор упавших тестов");
+        self.say_localized(app, crate::ui_variants!("— Повтор упавших тестов", "— Rerunning failed tests"));
         match self.start_next_failed_test(app) {
             Ok(()) => {
                 self.test_counts = Some(Default::default());
@@ -110,7 +120,7 @@ impl Ide {
         let retry = run.remaining.pop_front().expect("pending test");
         let refs: Vec<_> = retry.args.iter().map(String::as_str).collect();
         let job = Job::start_test(&run.dir, &run.cargo, &refs)?;
-        let line = format!("— Повтор: {} {}", run.cargo, retry.args.join(" "));
+        let line = crate::ui_format!("— Повтор: {} {}", "— Rerun: {} {}", run.cargo, retry.args.join(" "));
         run.active_retry = Some(retry);
         run.retry_matched = false;
         self.job = Some(job);
@@ -127,14 +137,14 @@ impl Ide {
         args.push("--".into());
         args.extend(opts.program_args());
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-        self.cargo(app, &refs, "Запуск", After::Nothing);
+        self.cargo(app, &refs, tr("Запуск", "Running"), After::Nothing);
     }
 
     /// Тест под курсором: функция `#[test]` — она одна, иначе тесты модуля
     /// под курсором (или все тесты цели).
     pub(in crate::ide) fn test_here(&mut self, app: &mut Program) {
         let Some(w) = Self::current_window(app).and_then(|id| app.find::<CodeWindow>(id)) else {
-            self.say(app, "Тест под курсором: перейдите в окно с кодом теста (F7 работает в редакторе).");
+            self.say_localized(app, crate::ui_variants!("Тест под курсором: перейдите в окно с кодом теста (F7 работает в редакторе).", "Test at cursor: open the test source in an editor before pressing F7."));
             return;
         };
         let path = model::normalize(&w.path());
@@ -143,7 +153,7 @@ impl Ide {
         let selector = self.project.as_ref().map(|p| p.build.cargo_target.clone()).unwrap_or_default();
         let Some(workspace) = self.require_metadata(app) else { return };
         let Some((package, target, modules)) = workspace.test_target(&path, &selector) else {
-            self.say(app, "Тест под курсором: файл не относится к тестируемой цели Cargo.");
+            self.say_localized(app, crate::ui_variants!("Тест под курсором: файл не относится к тестируемой цели Cargo.", "Test at cursor: the file does not belong to a testable Cargo target."));
             return;
         };
         let mut args = vec!["-p".into(), package.name.clone()];

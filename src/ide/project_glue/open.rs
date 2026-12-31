@@ -1,5 +1,6 @@
 //! Открытие и закрытие проекта.
 
+use crate::i18n::tr;
 use super::imports::*;
 
 impl Ide {
@@ -7,7 +8,7 @@ impl Ide {
     /// отказался или сохранение не удалось: проект остаётся открытым.
     pub fn close_project(&mut self, app: &mut Program) -> bool {
         if Self::dirty_windows(app) {
-            let r = message_box(app, "\x03Есть несохранённые изменения.\n\x03Сохранить их?", mf::CONFIRMATION | mf::YES_NO_CANCEL);
+            let r = message_box(app, tr("\x03Есть несохранённые изменения.\n\x03Сохранить их?", "\x03There are unsaved changes.\n\x03Save them?"), mf::CONFIRMATION | mf::YES_NO_CANCEL);
             match r {
                 cm::YES => {
                     let e = self.save_all(app);
@@ -24,6 +25,7 @@ impl Ide {
         self.search = None;
         self.notes_task = None;
         self.search_entries = Default::default();
+        self.search_captions = None;
         self.last_editor = None;
         if let Some(id) = self.notes_window.take() {
             app.desktop_mut().group.remove(id);
@@ -78,7 +80,7 @@ impl Ide {
                 }
                 self.tree_dirty = true;
                 self.ensure_tools(app);
-                self.say(app, &format!("Открыт проект {} ({})", name, f));
+                self.say_localized(app, crate::ui_variants!("Открыт проект {} ({})", "Opened project {} ({})", name, f));
                 self.lsp_start(app);
                 for path in files {
                     if path.exists() {

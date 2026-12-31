@@ -1,5 +1,6 @@
 //! Кэш модели Cargo. Процесс Cargo и разбор ответа работают в фоне.
 
+use crate::i18n::tr;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant, SystemTime};
@@ -37,7 +38,7 @@ impl Metadata {
         if let Some(rx) = &self.pending {
             let result = match rx.try_recv() {
                 Err(TryRecvError::Empty) => return,
-                Err(TryRecvError::Disconnected) => Err("фоновая задача завершилась без ответа".into()),
+                Err(TryRecvError::Disconnected) => Err(tr("фоновая задача завершилась без ответа", "background task finished without a response").into()),
                 Ok(result) => result,
             };
             self.pending = None;
@@ -82,7 +83,9 @@ impl Metadata {
             self.workspace = None;
             let (dir, cargo) = (dir.clone(), cargo.clone());
             let (tx, rx) = mpsc::channel();
+            let language = tvision::locale::language();
             match std::thread::Builder::new().spawn(move || {
+                tvision::locale::set_language(language);
                 let _ = tx.send(Workspace::load(&dir, &cargo));
             }) {
                 Ok(_) => self.pending = Some(rx),
@@ -128,7 +131,7 @@ impl Ide {
         let key = self.base_dir().map(|dir| (dir, self.cfg.cargo.clone()));
         self.metadata.poll(key, true);
         if self.metadata.workspace.is_none() {
-            let detail = self.metadata.error.as_deref().unwrap_or("Сведения о проекте обновляются…");
+            let detail = self.metadata.error.as_deref().unwrap_or(tr("Сведения о проекте обновляются…", "Refreshing project information…"));
             app.notify(tvision::ToastLevel::Info, "Cargo metadata", detail);
         }
         self.metadata.workspace.as_ref()

@@ -1,5 +1,6 @@
 //! Связь Git с проектом RIDE, окнами и очередью событий IDE.
 
+use crate::i18n::tr;
 use super::*;
 use crate::git::{self, Branch, Change, Commit, Snapshot, WorktreeUpdate};
 use crate::git_ui::Panel;
@@ -8,25 +9,25 @@ use std::sync::mpsc::Receiver;
 /// Меню «Git».
 pub(super) fn menu() -> Menu {
     Menu::new()
-        .item("~И~зменения", CM_GIT_SHOW)
-        .item("~В~ыбрать ветку...", CM_GIT_BRANCH)
-        .item("~Н~овая ветка...", CM_GIT_NEW_BRANCH)
-        .item("Истори~я~ коммитов...", CM_GIT_HISTORY)
-        .item("~С~оздать репозиторий...", CM_GIT_INIT)
+        .item(tr("~И~зменения", "~C~hanges"), CM_GIT_SHOW)
+        .item(tr("~В~ыбрать ветку...", "~S~witch branch..."), CM_GIT_BRANCH)
+        .item(tr("~Н~овая ветка...", "~N~ew branch..."), CM_GIT_NEW_BRANCH)
+        .item(tr("Истори~я~ коммитов...", "Commit ~h~istory..."), CM_GIT_HISTORY)
+        .item(tr("~С~оздать репозиторий...", "~I~nitialize repository..."), CM_GIT_INIT)
         .separator()
-        .item("П~у~ть к Git...", CM_GIT_CONFIG)
-        .item("Автор: этот ~р~епозиторий...", CM_GIT_IDENTITY_LOCAL)
-        .item("Автор: ~г~лобально...", CM_GIT_IDENTITY_GLOBAL)
+        .item(tr("П~у~ть к Git...", "Git e~x~ecutable..."), CM_GIT_CONFIG)
+        .item(tr("Автор: этот ~р~епозиторий...", "~R~epository author..."), CM_GIT_IDENTITY_LOCAL)
+        .item(tr("Автор: ~г~лобально...", "Glo~b~al author..."), CM_GIT_IDENTITY_GLOBAL)
         .separator()
-        .item("Добавить ~o~rigin...", CM_GIT_ORIGIN)
-        .item("Получить сс~ы~лки (fetch)", CM_GIT_FETCH)
-        .item("~О~бновить ветку (pull)", CM_GIT_PULL)
-        .item("~P~ull со слиянием...", CM_GIT_PULL_MERGE)
-        .item("Слить с ~u~pstream", CM_GIT_MERGE_UPSTREAM)
-        .item("R~e~base на upstream", CM_GIT_REBASE_UPSTREAM)
-        .item("~П~родолжить merge/rebase", CM_GIT_CONTINUE)
-        .item("От~м~енить merge/rebase", CM_GIT_ABORT)
-        .item("О~т~править ветку (push)...", CM_GIT_PUSH)
+        .item(tr("Добавить ~o~rigin...", "Add ~o~rigin..."), CM_GIT_ORIGIN)
+        .item(tr("Получить сс~ы~лки (fetch)", "~F~etch"), CM_GIT_FETCH)
+        .item(tr("~О~бновить ветку (pull)", "~P~ull"), CM_GIT_PULL)
+        .item(tr("~P~ull со слиянием...", "Pull with ~m~erge..."), CM_GIT_PULL_MERGE)
+        .item(tr("Слить с ~u~pstream", "Mer~g~e upstream"), CM_GIT_MERGE_UPSTREAM)
+        .item(tr("R~e~base на upstream", "R~e~base onto upstream"), CM_GIT_REBASE_UPSTREAM)
+        .item(tr("~П~родолжить merge/rebase", "Con~t~inue merge/rebase"), CM_GIT_CONTINUE)
+        .item(tr("От~м~енить merge/rebase", "~A~bort merge/rebase"), CM_GIT_ABORT)
+        .item(tr("О~т~править ветку (push)...", "P~u~sh branch..."), CM_GIT_PUSH)
 }
 
 /// Результат связывается с поколением проекта. Смена проекта закрывает
@@ -67,6 +68,12 @@ pub(in crate::ide::git_glue) enum Outcome {
 }
 
 impl State {
+    pub(super) fn relabel(&mut self, app: &mut Program) {
+        if let Some(panel) = &mut self.panel {
+            panel.relabel(app);
+        }
+    }
+
     /// Закрыть панель Git; ответы ещё идущих задач для старой панели отбрасываются
     /// (новое поколение).
     pub(super) fn reset_panel(&mut self, app: &mut Program) {
@@ -100,7 +107,7 @@ pub(in crate::ide::git_glue) fn status(snapshot: Snapshot, message: &str) -> Out
 /// Спросить адрес удалённого репозитория. Адреса с логином или паролем
 /// в URL отклоняются: учётные данные хранит credential helper Git.
 pub(in crate::ide::git_glue) fn git_url(app: &mut Program, title: &str) -> Option<String> {
-    let url = crate::dialogs::input_box(app, title, "~U~RL или путь", "", 1024, "~Д~обавить")?;
+    let url = crate::dialogs::input_box(app, title, tr("~U~RL или путь", "~U~RL or path"), "", 1024, tr("~Д~обавить", "~A~dd"))?;
     let url = url.trim();
     if url.is_empty() {
         return None;
@@ -109,7 +116,7 @@ pub(in crate::ide::git_glue) fn git_url(app: &mut Program, title: &str) -> Optio
         if address.split('/').next().is_some_and(|authority| authority.contains('@')) {
             crate::dialogs::message_box(
                 app,
-                "Введите URL без учётных данных. Для HTTPS Git использует credential helper.",
+                tr("Введите URL без учётных данных. Для HTTPS Git использует credential helper.", "Enter a URL without credentials. For HTTPS, Git uses its credential helper."),
                 mf::ERROR | mf::OK_BUTTON,
             );
             return None;

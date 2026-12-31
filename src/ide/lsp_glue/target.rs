@@ -1,6 +1,7 @@
 //! Цель запроса LSP: текущее окно кода, файл, позиция курсора и сервер;
 //! перевод позиции в единицы сервера.
 
+use crate::i18n::tr;
 use super::imports::*;
 impl Ide {
     // Запросы
@@ -13,18 +14,18 @@ impl Ide {
         let path = w.path();
         let pos = w.editor().fe.editor.cursor();
         let Some(srv) = Srv::for_path(&path) else {
-            self.say(app, "Сервер LSP работает с файлами .rs и .toml (сохраните файл с именем).");
+            self.say_localized(app, crate::ui_variants!("Сервер LSP работает с файлами .rs и .toml (сохраните файл с именем).", "LSP supports .rs and .toml files. Save the document with a name."));
             return None;
         };
         if self.client(srv).is_none() {
             let why = if !self.cfg.lsp_enabled {
-                "Сервер LSP выключен (Настройки → Параметры среды).".to_string()
+                tr("Сервер LSP выключен (Настройки → Параметры среды).", "LSP is disabled in Settings.").to_string()
             } else if self.project.is_none() {
-                "Сервер LSP работает с открытым проектом.".to_string()
+                tr("Сервер LSP работает с открытым проектом.", "LSP requires an open project.").to_string()
             } else if self.server_command(srv).is_empty() {
-                format!("Сервер {} не задан (Настройки → Параметры среды).", srv.title())
+                crate::ui_format!("Сервер {} не задан (Настройки → Параметры среды).", "Server {} is not configured in Settings.", srv.title())
             } else {
-                format!("Сервер {} не запущен (Поиск → Перезапустить сервер LSP).", srv.title())
+                crate::ui_format!("Сервер {} не запущен (Поиск → Перезапустить сервер LSP).", "Server {} is not running. Restart it from Code → LSP servers.", srv.title())
             };
             self.say(app, &why);
             return None;

@@ -5,6 +5,7 @@
 //!   нового;
 //! * [`FileWalk`] — сбор файлов каталога с нужными расширениями.
 
+use crate::i18n::tr;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -46,7 +47,7 @@ fn write_atomic_inner(path: &Path, text: &str, original: Option<&str>) -> io::Re
     // Сохраняем поведение записи через символическую ссылку.
     let target = if path.is_symlink() { fs::canonicalize(path)? } else { path.to_path_buf() };
     let parent = target.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let name = target.file_name().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "нет имени файла"))?;
+    let name = target.file_name().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, tr("нет имени файла", "missing file name")))?;
     let (temp, mut file) = loop {
         let mut temp_name = name.to_os_string();
         temp_name.push(format!(".{}.{}.tmp", std::process::id(), NEXT_FILE.fetch_add(1, Ordering::Relaxed)));
@@ -59,7 +60,7 @@ fn write_atomic_inner(path: &Path, text: &str, original: Option<&str>) -> io::Re
     };
     if let Ok(metadata) = fs::metadata(&target) {
         if metadata.permissions().readonly() {
-            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "файл доступен только для чтения"));
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, tr("файл доступен только для чтения", "file is read-only")));
         }
         file.set_permissions(metadata.permissions())?;
     }
@@ -68,7 +69,7 @@ fn write_atomic_inner(path: &Path, text: &str, original: Option<&str>) -> io::Re
     drop(file);
     if let Some(original) = original {
         if fs::read(&target)? != original.as_bytes() {
-            return Err(io::Error::other("файл изменился после предпросмотра, замена пропущена"));
+            return Err(io::Error::other(tr("файл изменился после предпросмотра, замена пропущена", "file changed after preview; replacement skipped")));
         }
     }
     fs::rename(&temp.0, target)

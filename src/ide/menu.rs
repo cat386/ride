@@ -1,5 +1,6 @@
 //! Строка меню и контекстные подсказки строки состояния RIDE.
 
+use crate::i18n::tr;
 use tvision::*;
 
 use crate::cmds::*;
@@ -16,28 +17,28 @@ fn k(key: Key, mods: Mods) -> KeyEvent {
 pub fn menu_bar() -> Menu {
     Menu::new()
         .submenu(
-            "~Ф~айл",
+            tr("~Ф~айл", "~F~ile"),
             Menu::new()
-                .item("~Н~овый проект...", CM_NEW_PROJECT)
-                .item("~О~ткрыть проект...", CM_OPEN_PROJECT)
-                .item("~К~лонировать репозиторий...", CM_GIT_CLONE)
-                .item("Н~е~давние проекты...", CM_RECENT)
-                .item("~З~акрыть проект", CM_CLOSE_PROJECT)
+                .item(tr("~Н~овый проект...", "~N~ew project..."), CM_NEW_PROJECT)
+                .item(tr("~О~ткрыть проект...", "Open pro~j~ect..."), CM_OPEN_PROJECT)
+                .item(tr("~К~лонировать репозиторий...", "~C~lone repository..."), CM_GIT_CLONE)
+                .item(tr("Н~е~давние проекты...", "~R~ecent projects..."), CM_RECENT)
+                .item(tr("~З~акрыть проект", "C~l~ose project"), CM_CLOSE_PROJECT)
                 .separator()
-                .item("Новый ~ф~айл", cm::NEW)
+                .item(tr("Новый ~ф~айл", "New f~i~le"), cm::NEW)
                 .command(cm::OPEN)
                 .command(cm::SAVE)
-                .item("Сохранить к~а~к...", cm::SAVE_AS)
+                .item(tr("Сохранить к~а~к...", "Save ~a~s..."), cm::SAVE_AS)
                 .command(cm::SAVE_ALL)
                 .separator()
-                .item("~Т~ерминал", cm::DOS_SHELL)
+                .item(tr("~Т~ерминал", "~T~erminal"), cm::DOS_SHELL)
                 .separator()
-                .item("~П~араметры среды...", CM_OPTIONS)
+                .item(tr("~П~араметры среды...", "S~e~ttings..."), CM_OPTIONS)
                 .separator()
-                .item_key("В~ы~ход", cm::QUIT, kb::ALT_X, "Alt+X"),
+                .item_key(tr("В~ы~ход", "E~x~it"), cm::QUIT, kb::ALT_X, "Alt+X"),
         )
         .submenu(
-            "~П~равка",
+            tr("~П~равка", "~E~dit"),
             Menu::new()
                 .command(cm::UNDO)
                 .command(cm::REDO)
@@ -49,21 +50,21 @@ pub fn menu_bar() -> Menu {
                 .command(cm::SELECT_ALL),
         )
         .submenu(
-            "~К~од",
+            tr("~К~од", "~C~ode"),
             Menu::new()
                 .command(cm::FIND)
                 .command(cm::REPLACE)
                 .command(cm::SEARCH_AGAIN)
                 .separator()
                 .command(CM_GOTO)
-                .item("Найти в ~ф~айлах...", CM_FIND_FILES)
-                .item("Заменить в фа~й~лах...", CM_REPLACE_FILES)
-                .item("Остановить поиск", CM_CANCEL_SEARCH)
+                .item(tr("Найти в ~ф~айлах...", "Find in f~i~les..."), CM_FIND_FILES)
+                .item(tr("Заменить в фа~й~лах...", "Replace in file~s~..."), CM_REPLACE_FILES)
+                .item(tr("Остановить поиск", "Stop search"), CM_CANCEL_SEARCH)
                 .command(CM_GOTO_FILE)
                 .command(CM_SYMBOL_FILE)
                 .command(CM_SYMBOL_PROJECT)
                 .separator()
-                .item("~T~ODO и FIX...", CM_PROJECT_NOTES)
+                .item(tr("~T~ODO и FIX...", "~T~ODO and FIX..."), CM_PROJECT_NOTES)
                 .separator()
                 .command(CM_COMPLETE)
                 .command(CM_GOTO_DEF)
@@ -73,21 +74,21 @@ pub fn menu_bar() -> Menu {
                 .command(CM_RENAME),
         )
         .submenu(
-            "С~е~рверы LSP",
+            tr("С~е~рверы LSP", "LSP ser~v~ers"),
             Menu::new()
-                .item("~Д~иагностика", CM_DIAGNOSTICS)
-                .item("~П~ерезапустить серверы", CM_LSP_RESTART),
+                .item(tr("~Д~иагностика", "~D~iagnostics"), CM_DIAGNOSTICS)
+                .item(tr("~П~ерезапустить серверы", "~R~estart servers"), CM_LSP_RESTART),
         )
         .submenu(
-            "Про~е~кт",
+            tr("Проек~т~", "~P~roject"),
             Menu::new()
                 .command(CM_SHOW_PROJECT)
-                .item("~З~ависимости...", CM_DEPENDENCIES)
+                .item(tr("~З~ависимости...", "~D~ependencies..."), CM_DEPENDENCIES)
                 .separator()
                 .submenu("~G~it", git_glue::menu()),
         )
         .submenu(
-            "~С~борка",
+            tr("~С~борка", "~B~uild"),
             Menu::new()
                 .command(CM_CHECK)
                 .command(CM_BUILD)
@@ -99,37 +100,37 @@ pub fn menu_bar() -> Menu {
                 //.command(CM_BREAKPOINT)
                 //.item("~У~брать точки останова", CM_BREAKPOINTS_CLEAR)
                 .separator()
-                .item("Параметры с~б~орки...", CM_BUILD_OPTS)
-                .item("О~ч~истить сборку", CM_CLEAN)
+                .item(tr("Параметры с~б~орки...", "Build ~o~ptions..."), CM_BUILD_OPTS)
+                .item(tr("О~ч~истить сборку", "C~l~ean build"), CM_CLEAN)
                 .separator()
-                .item("Запустить ~т~есты", CM_TEST)
+                .item(tr("Запустить ~т~есты", "Run ~t~ests"), CM_TEST)
                 .command(CM_TEST_RESULTS)
-                .item("Повтор~и~ть упавшие тесты", CM_TEST_FAILED)
+                .item(tr("Повторить ~у~павшие тесты", "Rerun fa~i~led tests"), CM_TEST_FAILED)
                 .command(CM_TEST_HERE)
                 .command(CM_TEST_AGAIN)
                 .separator()
                 .command(CM_SHOW_PROBLEMS)
                 .separator()
-                .item("Остано~в~ить", CM_STOP),
+                .item(tr("Остано~в~ить", "~S~top"), CM_STOP),
         )
         .submenu(
-            "Отла~д~ка",
+            tr("Отла~д~ка", "~D~ebug"),
             Menu::new()
                 .command(CM_DEBUG)
                 .command(CM_DEBUG_WINDOW)
                 .command(CM_BREAKPOINT)
                 .separator()
-                .item("~У~брать точки останова", CM_BREAKPOINTS_CLEAR)
+                .item(tr("~У~брать точки останова", "~R~emove breakpoints"), CM_BREAKPOINTS_CLEAR)
                 .separator()
                 .command(CM_DEBUG_CONTINUE)
                 .command(CM_DEBUG_NEXT)
                 .command(CM_DEBUG_STEP_IN)
                 .command(CM_DEBUG_STEP_OUT)
-                .item("Приос~т~ановить", CM_DEBUG_PAUSE)
+                .item(tr("Приос~т~ановить", "~P~ause"), CM_DEBUG_PAUSE)
                 .command(CM_DEBUG_STOP),
         )
         .submenu(
-            "~О~кно",
+            tr("~О~кно", "~W~indow"),
             Menu::new()
                 .command(cm::COMMAND_PALETTE)
                 .separator()
@@ -139,40 +140,40 @@ pub fn menu_bar() -> Menu {
                 .command(CM_SHOW_PROJECT)
                 .command(CM_SHOW_MESSAGES)
                 .item_key(
-                    "О~ш~ибки и предупреждения",
+                    tr("О~ш~ибки и предупреждения", "~P~roblems"),
                     CM_SHOW_PROBLEMS,
                     crate::ui_commands::panel_key('3'),
                     "Ctrl+Alt+3",
                 )
                 .submenu(
-                    "Резул~ь~таты",
+                    tr("Резул~ь~таты", "~R~esults"),
                     Menu::new()
                         .command(CM_SHOW_SEARCH_RESULTS)
                         .command(CM_TEST_RESULTS)
                         .command(CM_DEBUG_WINDOW),
                 )
-                .item("Раскладка по ~у~молчанию", CM_LAYOUT)
+                .item(tr("Раскладка по ~у~молчанию", "~D~efault layout"), CM_LAYOUT)
                 .separator()
-                .item("~М~озаика", cm::TILE)
-                .item("~К~аскад", cm::CASCADE)
-                .item_key("Сле~д~ующее", cm::NEXT, kb::F6, "F6")
-                .item_key("Пр~е~дыдущее", cm::PREV, kb::SHIFT_F6, "Shift+F6")
+                .item(tr("~М~озаика", "T~i~le"), cm::TILE)
+                .item(tr("~К~аскад", "Ca~s~cade"), cm::CASCADE)
+                .item_key(tr("Сле~д~ующее", "~N~ext"), cm::NEXT, kb::F6, "F6")
+                .item_key(tr("Пр~е~дыдущее", "Pre~v~ious"), cm::PREV, kb::SHIFT_F6, "Shift+F6")
                 .item_key(
-                    "Размер/переме~щ~ение",
+                    tr("Размер/переме~щ~ение", "Resi~z~e / move"),
                     cm::RESIZE,
                     kb::CTRL_F5,
                     "Ctrl+F5",
                 )
-                .item_key("Р~а~звернуть", cm::ZOOM, kb::F5, "F5")
+                .item_key(tr("Р~а~звернуть", "Ma~x~imize"), cm::ZOOM, kb::F5, "F5")
                 .command(cm::CLOSE)
-                .item("Закрыть ~в~се окна", cm::CLOSE_ALL),
+                .item(tr("Закрыть ~в~се окна", "Close ~a~ll windows"), cm::CLOSE_ALL),
         )
         .submenu(
-            "Спр~а~вка",
+            tr("Спр~а~вка", "~H~elp"),
             Menu::new()
-                .item_key("~С~одержание", cm::HELP, kb::F1, "F1")
-                .item("~К~лавиши", CM_KEYS)
-                .item("~О~ RIDE", CM_ABOUT),
+                .item_key(tr("~С~одержание", "~C~ontents"), cm::HELP, kb::F1, "F1")
+                .item(tr("~К~лавиши", "~K~eyboard shortcuts"), CM_KEYS)
+                .item(tr("~О~ RIDE", "~A~bout RIDE"), CM_ABOUT),
         )
 }
 
@@ -235,20 +236,20 @@ fn status_line_for(stepping: bool, stoppable: bool) -> Vec<StatusDef> {
         StatusItem::new("", k(Key::Left, Mods::ALT), CM_NAV_BACK),
         StatusItem::new("", kb::ctrl_f(9), CM_RUN),
         StatusItem::new("", kb::alt('G'), CM_GOTO),
-        StatusItem::new("~F8~ Ошибка", kb::f(8), CM_NEXT_ERR),
+        StatusItem::new(tr("~F8~ Ошибка", "~F8~ Error"), kb::f(8), CM_NEXT_ERR),
     ];
-    let mut debugger = vec![hint_item("~Enter~ К кадру"), back()];
+    let mut debugger = vec![hint_item(tr("~Enter~ К кадру", "~Enter~ Frame")), back()];
     if stoppable {
-        let stop = short_status(CM_DEBUG_STOP, "Стоп");
+        let stop = short_status(CM_DEBUG_STOP, tr("Стоп", "Stop"));
         let actions = if stepping {
             for item in &mut editor {
                 item.text.clear();
             }
             vec![
-                short_status(CM_DEBUG_NEXT, "Через"),
-                short_status(CM_DEBUG_STEP_IN, "Внутрь"),
-                short_status(CM_DEBUG_STEP_OUT, "Наружу"),
-                short_status(CM_DEBUG_CONTINUE, "Продолжить"),
+                short_status(CM_DEBUG_NEXT, tr("Через", "Over")),
+                short_status(CM_DEBUG_STEP_IN, tr("Внутрь", "Into")),
+                short_status(CM_DEBUG_STEP_OUT, tr("Наружу", "Out")),
+                short_status(CM_DEBUG_CONTINUE, tr("Продолжить", "Continue")),
                 stop,
             ]
         } else {
@@ -267,17 +268,17 @@ fn status_line_for(stepping: bool, stoppable: bool) -> Vec<StatusDef> {
             HC_PROJECT,
             HC_PROJECT,
             with(vec![
-                hint_item("~Enter~ Открыть"),
-                hint_item("~Ins~ Создать"),
-                hint_item("~Ctrl+R~ Имя"),
-                hint_item("~Del~ Удалить"),
+                hint_item(tr("~Enter~ Открыть", "~Enter~ Open")),
+                hint_item(tr("~Ins~ Создать", "~Ins~ New")),
+                hint_item(tr("~Ctrl+R~ Имя", "~Ctrl+R~ Rename")),
+                hint_item(tr("~Del~ Удалить", "~Del~ Delete")),
                 back(),
             ]),
         ),
-        tool(HC_MESSAGES, &["~Enter~ К месту ошибки"]),
-        tool(HC_PROBLEMS, &["~Enter~ К месту ошибки", "~Tab~ Фильтр"]),
-        tool(HC_SEARCH_RESULTS, &["", "~Пробел~ Группа"]),
-        tool(HC_TEST_RESULTS, &["", "~Пробел~ Группа", "~Tab~ Фильтр"]),
+        tool(HC_MESSAGES, &[tr("~Enter~ К месту ошибки", "~Enter~ Go to error")]),
+        tool(HC_PROBLEMS, &[tr("~Enter~ К месту ошибки", "~Enter~ Go to error"), tr("~Tab~ Фильтр", "~Tab~ Filter")]),
+        tool(HC_SEARCH_RESULTS, &["", tr("~Пробел~ Группа", "~Space~ Group")]),
+        tool(HC_TEST_RESULTS, &["", tr("~Пробел~ Группа", "~Space~ Group"), tr("~Tab~ Фильтр", "~Tab~ Filter")]),
         StatusDef::range(HC_DEBUG_WINDOW, HC_DEBUG_WINDOW, with(debugger)),
         StatusDef::range(HC_QUICK_SEARCH, HC_QUICK_SEARCH, Vec::new()),
         StatusDef::range(HC_EDITOR, HC_EDITOR, with(editor)),
@@ -285,18 +286,18 @@ fn status_line_for(stepping: bool, stoppable: bool) -> Vec<StatusDef> {
             HC_DIALOG,
             HC_PAGED_DIALOG,
             vec![
-                hint_item("~Enter~ Подтвердить"),
-                hint_item("~Esc~ Отмена"),
-                hint_item("~Tab~ Поле"),
-                StatusItem::new("~F1~ Справка", kb::F1, cm::HELP),
+                hint_item(tr("~Enter~ Подтвердить", "~Enter~ Confirm")),
+                hint_item(tr("~Esc~ Отмена", "~Esc~ Cancel")),
+                hint_item(tr("~Tab~ Поле", "~Tab~ Field")),
+                StatusItem::new(tr("~F1~ Справка", "~F1~ Help"), kb::F1, cm::HELP),
             ],
         ),
         StatusDef::all(with(vec![
-            StatusItem::new("~F1~ Справка", kb::F1, cm::HELP),
-            StatusItem::new("~F9~ Собрать", kb::f(9), CM_BUILD),
-            StatusItem::new("~Ctrl+F9~ Запустить", kb::ctrl_f(9), CM_RUN),
-            StatusItem::new("~F10~ Меню", kb::F10, cm::MENU),
-            StatusItem::new("~Alt+X~ Выход", kb::ALT_X, cm::QUIT),
+            StatusItem::new(tr("~F1~ Справка", "~F1~ Help"), kb::F1, cm::HELP),
+            StatusItem::new(tr("~F9~ Собрать", "~F9~ Build"), kb::f(9), CM_BUILD),
+            StatusItem::new(tr("~Ctrl+F9~ Запустить", "~Ctrl+F9~ Run"), kb::ctrl_f(9), CM_RUN),
+            StatusItem::new(tr("~F10~ Меню", "~F10~ Menu"), kb::F10, cm::MENU),
+            StatusItem::new(tr("~Alt+X~ Выход", "~Alt+X~ Exit"), kb::ALT_X, cm::QUIT),
         ])),
     ]
 }
@@ -324,7 +325,7 @@ pub(super) fn sync_status_hints(
     for (ctx, available) in
         [(HC_SEARCH_RESULTS, search_source), (HC_TEST_RESULTS, test_source)]
     {
-        let text = if available { "~Enter~ К исходнику" } else { "" };
+        let text = if available { tr("~Enter~ К исходнику", "~Enter~ Source") } else { "" };
         if let Some(item) = status
             .defs
             .iter_mut()
@@ -349,6 +350,7 @@ mod tests {
 
     #[test]
     fn debug_status_shows_available_actions_without_clipping_at_80x24() {
+        tvision::locale::set_language(tvision::locale::Language::Ru);
         let mut app = Program::new(
             Box::new(HeadlessBackend::new(80, 24)),
             Some(menu_bar()),

@@ -1,6 +1,7 @@
 //! Разбор команд Git (`CM_GIT_*`): какая команда, в каком каталоге и какой
 //! фоновой задачей выполняется.
 
+use crate::i18n::tr;
 use super::imports::*;
 use super::{git_url, status, Outcome, PullMode};
 
@@ -14,7 +15,7 @@ impl Ide {
         // Одновременно идёт одна задача Git: две параллельные столкнулись бы
         // на блокировке индекса (`index.lock`).
         if self.git.pending.is_some() {
-            self.say(app, "Git: дождитесь текущей операции.");
+            self.say_localized(app, crate::ui_variants!("Git: дождитесь текущей операции.", "Git: wait for the current operation to finish."));
             return true;
         }
         // Каталог — корень репозитория из панели или каталог проекта.
@@ -32,21 +33,21 @@ impl Ide {
                 self.msgs(app);
                 let id = self.git.panel(app).window;
                 app.focus(id);
-                self.start_git(app, dir, "Чтение статуса", |git| Ok(status(git.snapshot()?, "")));
+                self.start_git(app, dir, tr("Чтение статуса", "Reading status"), |git| Ok(status(git.snapshot()?, "")));
             }
             CM_GIT_CONFIG => {
                 if let Some(path) = dialogs::input_box_with(
                     app,
-                    "Git — путь к программе",
-                    "~К~оманда или путь к git",
+                    tr("Git — путь к программе", "Git Executable"),
+                    tr("~К~оманда или путь к git", "Git ~c~ommand or path"),
                     &self.cfg.git,
                     1024,
-                    "Со~х~ранить",
+                    tr("Со~х~ранить", "~S~ave"),
                     Some(Box::new(dialogs::path_completions)),
                 )
                 .filter(|s| !s.trim().is_empty())
                 {
-                    self.start_git(app, dir, "Проверка Git", move |git| {
+                    self.start_git(app, dir, tr("Проверка Git", "Checking Git"), move |git| {
                         let version = Git { executable: &path, ..git }.version()?;
                         Ok(Outcome::Executable(path, version))
                     });
@@ -54,11 +55,11 @@ impl Ide {
             }
             CM_GIT_INIT => {
                 if let Some(branch) =
-                    input_box(app, "Git — новый репозиторий", "~И~мя начальной ветки", "main", 200, "~С~оздать").filter(|s| !s.trim().is_empty())
+                    input_box(app, tr("Git — новый репозиторий", "Git — New Repository"), tr("~И~мя начальной ветки", "Initial ~b~ranch name"), "main", 200, tr("~С~оздать", "~C~reate")).filter(|s| !s.trim().is_empty())
                 {
                     self.git.panel(app);
-                    self.start_git(app, dir, "Создание репозитория", move |git| {
-                        Ok(status(git.init(&branch)?, "Репозиторий создан."))
+                    self.start_git(app, dir, tr("Создание репозитория", "Creating repository"), move |git| {
+                        Ok(status(git.init(&branch)?, tr("Репозиторий создан.", "Repository created.")))
                     });
                 }
             }
@@ -78,7 +79,7 @@ impl Ide {
                         git_ui::CloneBranch::Direct(branch) => self.git_start_clone(app, parent, destination, url, branch),
                         git_ui::CloneBranch::List => {
                             let command_dir = parent.clone();
-                            self.start_git(app, parent, "Чтение веток сервера", move |git| {
+                            self.start_git(app, parent, tr("Чтение веток сервера", "Reading remote branches"), move |git| {
                                 let (default, branches) = git.remote_branches(&url)?;
                                 Ok(Outcome::CloneBranches { dir: command_dir, destination, url, default, branches })
                             });
@@ -88,22 +89,22 @@ impl Ide {
             }
             CM_GIT_BRANCH => {
                 let selected_dir = dir.clone();
-                self.start_git(app, dir, "Чтение веток", move |git| Ok(Outcome::Branches(selected_dir, git.branches()?)));
+                self.start_git(app, dir, tr("Чтение веток", "Reading branches"), move |git| Ok(Outcome::Branches(selected_dir, git.branches()?)));
             }
             // Команды, которые меняют файлы на диске, требуют сохранённых окон
             // (`git_worktree_ready`), иначе редактор потом перезапишет новую версию.
             CM_GIT_NEW_BRANCH => {
                 if self.git_worktree_ready(app) {
-                    if let Some(name) = input_box(app, "Git — новая ветка", "~И~мя ветки", "", 200, "~С~оздать").filter(|s| !s.trim().is_empty())
+                    if let Some(name) = input_box(app, tr("Git — новая ветка", "Git — New Branch"), tr("~И~мя ветки", "~B~ranch name"), "", 200, tr("~С~оздать", "~C~reate")).filter(|s| !s.trim().is_empty())
                     {
                         let result = Git { executable: &self.cfg.git, cwd: &dir }.switch_branch(Switch::Create(name.trim()));
-                        self.git_worktree_done(app, result, "Новая ветка создана и открыта.");
+                        self.git_worktree_done(app, result, tr("Новая ветка создана и открыта.", "Created and checked out the new branch."));
                     }
                 }
             }
             CM_GIT_PULL => {
                 if self.git_worktree_ready(app) {
-                    self.start_git(app, dir, "Получение изменений для pull", move |git| {
+                    self.start_git(app, dir, tr("Получение изменений для pull", "Fetching changes for pull"), move |git| {
                         let snapshot = git.snapshot()?;
                         git.fetch_upstream()?;
                         Ok(Outcome::Fetched(snapshot.root, snapshot.branch, PullMode::FastForward))
@@ -121,38 +122,38 @@ impl Ide {
             }
             CM_GIT_MERGE_UPSTREAM => {
                 if self.git_worktree_ready(app) {
-                    self.start_git(app, dir, "Слияние с upstream", |git| {
-                        Ok(Outcome::Worktree(Box::new(git.merge_upstream()?), "Слияние с upstream.".into()))
+                    self.start_git(app, dir, tr("Слияние с upstream", "Merging upstream"), |git| {
+                        Ok(Outcome::Worktree(Box::new(git.merge_upstream()?), tr("Слияние с upstream.", "Merged upstream.").into()))
                     })
                 }
             }
             CM_GIT_REBASE_UPSTREAM => {
                 if self.git_worktree_ready(app) {
-                    self.start_git(app, dir, "Rebase на upstream", |git| {
-                        Ok(Outcome::Worktree(Box::new(git.rebase_upstream()?), "Rebase на upstream.".into()))
+                    self.start_git(app, dir, tr("Rebase на upstream", "Rebasing onto upstream"), |git| {
+                        Ok(Outcome::Worktree(Box::new(git.rebase_upstream()?), tr("Rebase на upstream.", "Rebased onto upstream.").into()))
                     })
                 }
             }
             CM_GIT_CONTINUE => {
                 if self.git_worktree_ready(app) {
-                    self.start_git(app, dir, "Продолжение merge/rebase", |git| {
-                        Ok(Outcome::Worktree(Box::new(git.operation_continue()?), "Операция продолжена.".into()))
+                    self.start_git(app, dir, tr("Продолжение merge/rebase", "Continuing merge or rebase"), |git| {
+                        Ok(Outcome::Worktree(Box::new(git.operation_continue()?), tr("Операция продолжена.", "Operation continued.").into()))
                     })
                 }
             }
             CM_GIT_ABORT => {
-                if message_box(app, "Отменить незавершённый merge/rebase?", mf::CONFIRMATION | mf::YES_NO_CANCEL) != cm::YES {
+                if message_box(app, tr("Отменить незавершённый merge/rebase?", "Abort the unfinished merge or rebase?"), mf::CONFIRMATION | mf::YES_NO_CANCEL) != cm::YES {
                     return true;
                 }
                 if self.git_worktree_ready(app) {
-                    self.start_git(app, dir, "Отмена merge/rebase", |git| {
-                        Ok(Outcome::Worktree(Box::new(git.operation_abort()?), "Операция отменена.".into()))
+                    self.start_git(app, dir, tr("Отмена merge/rebase", "Aborting merge or rebase"), |git| {
+                        Ok(Outcome::Worktree(Box::new(git.operation_abort()?), tr("Операция отменена.", "Operation canceled.").into()))
                     })
                 }
             }
             CM_GIT_HISTORY => {
                 let selected_dir = dir.clone();
-                self.start_git(app, dir, "Чтение истории", move |git| Ok(Outcome::History(selected_dir, git.history()?)));
+                self.start_git(app, dir, tr("Чтение истории", "Reading history"), move |git| Ok(Outcome::History(selected_dir, git.history()?)));
             }
             CM_GIT_FILTER => {
                 self.git.panel(app).cycle_filter(app);
@@ -171,15 +172,15 @@ impl Ide {
                     .and_then(|p| p.snapshot.as_ref())
                     .is_some_and(|s| s.changes.iter().any(|c| !matches!(c.index, '.' | '?')) && !s.changes.iter().any(|c| c.unmerged));
                 if !index_ready {
-                    self.say(app, "Git: сначала подготовьте файлы в индекс и разрешите конфликты.");
+                    self.say_localized(app, crate::ui_variants!("Git: сначала подготовьте файлы в индекс и разрешите конфликты.", "Git: stage files and resolve conflicts first."));
                     return true;
                 }
                 if Self::dirty_windows(app) {
-                    self.say(app, "Git: есть несохранённые окна. В коммит попадёт текущее содержимое индекса.");
+                    self.say_localized(app, crate::ui_variants!("Git: есть несохранённые окна. В коммит попадёт текущее содержимое индекса.", "Git: open editors have unsaved edits. The commit will contain the current index."));
                 }
-                if let Some(message) = input_box(app, "Git — коммит из индекса", "~С~ообщение", "", 1024, "~К~оммит").filter(|s| !s.trim().is_empty())
+                if let Some(message) = input_box(app, tr("Git — коммит из индекса", "Git — Commit Staged Changes"), tr("~С~ообщение", "Commit ~m~essage"), "", 1024, tr("~К~оммит", "~C~ommit")).filter(|s| !s.trim().is_empty())
                 {
-                    self.start_git(app, dir, "Коммит", move |git| {
+                    self.start_git(app, dir, tr("Коммит", "Commit"), move |git| {
                         let output = git.commit(&message)?;
                         Ok(status(git.snapshot()?, output.trim()))
                     });
@@ -187,19 +188,19 @@ impl Ide {
             }
             CM_GIT_IDENTITY_LOCAL | CM_GIT_IDENTITY_GLOBAL => {
                 let local = command == CM_GIT_IDENTITY_LOCAL;
-                let title = if local { "Git — автор в репозитории" } else { "Git — автор (глобально)" };
-                if let Some(name) = input_box(app, title, "~И~мя автора", "", 250, "~Д~алее").filter(|s| !s.trim().is_empty()) {
-                    if let Some(email) = input_box(app, title, "~E~mail автора", "", 250, "Со~х~ранить").filter(|s| !s.trim().is_empty())
+                let title = if local { tr("Git — автор в репозитории", "Git — Repository Author") } else { tr("Git — автор (глобально)", "Git — Global Author") };
+                if let Some(name) = input_box(app, title, tr("~И~мя автора", "Author ~n~ame"), "", 250, tr("~Д~алее", "~N~ext")).filter(|s| !s.trim().is_empty()) {
+                    if let Some(email) = input_box(app, title, tr("~E~mail автора", "Author ~e~mail"), "", 250, tr("Со~х~ранить", "~S~ave")).filter(|s| !s.trim().is_empty())
                     {
-                        self.start_git(app, dir, "Настройка автора", move |git| {
+                        self.start_git(app, dir, tr("Настройка автора", "Configuring author"), move |git| {
                             git.identity(local, &name, &email).map(Outcome::Message)
                         });
                     }
                 }
             }
             CM_GIT_ORIGIN => {
-                if let Some(url) = git_url(app, "Git — добавить origin") {
-                    self.start_git(app, dir, "Настройка origin", move |git| git.add_origin(&url).map(Outcome::Message));
+                if let Some(url) = git_url(app, tr("Git — добавить origin", "Git — Add Origin")) {
+                    self.start_git(app, dir, tr("Настройка origin", "Configuring origin"), move |git| git.add_origin(&url).map(Outcome::Message));
                 }
             }
             CM_GIT_FETCH => {
@@ -209,7 +210,7 @@ impl Ide {
                 });
             }
             CM_GIT_PUSH => {
-                if message_box(app, "Отправить текущую ветку в origin?", mf::CONFIRMATION | mf::YES_NO_CANCEL) == cm::YES {
+                if message_box(app, tr("Отправить текущую ветку в origin?", "Push the current branch to origin?"), mf::CONFIRMATION | mf::YES_NO_CANCEL) == cm::YES {
                     self.start_git(app, dir, "Push", |git| {
                         let message = git.push()?;
                         Ok(status(git.snapshot()?, message.trim()))

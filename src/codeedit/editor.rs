@@ -1,6 +1,7 @@
 //! `CodeEditor`: `FileEditor` tvision-rs с подсветкой, диагностиками,
 //! автозакрытием скобок и форматированием.
 
+use crate::i18n::tr;
 use tvision::*;
 
 use std::path::Path;
@@ -213,7 +214,7 @@ impl CodeEditor {
     /// дальнейшее сохранение использует исходный текст.
     pub(crate) fn format_in(app: &mut Program, id: ViewId) {
         let Some(editor) = app.find::<Self>(id).filter(|e| e.should_format()) else { return };
-        let cmd = editor.fmt_cmd.clone().expect("форматирование включено");
+        let cmd = editor.fmt_cmd.clone().expect(tr("форматирование включено", "formatting is enabled"));
         let path = editor.fe.file_name.clone();
         let text = editor.fe.editor.text();
         let input = text.clone();
@@ -221,19 +222,21 @@ impl CodeEditor {
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = cancel.clone();
         let (send, receive) = std::sync::mpsc::channel();
+        let language = tvision::locale::language();
         std::thread::spawn(move || {
+            tvision::locale::set_language(language);
             let _ = send.send(crate::rustfmt::format_cancellable(&input, &file, &cmd, &worker_cancel));
         });
 
         let mut result = None;
-        let mut dialog = Dialog::centered(52, 8, "Форматирование Rust");
-        dialog.add(StaticText::new(Rect::new(3, 2, 49, 4), "Ожидание результата rustfmt…"));
-        let skip = dialog.add(Button::new(Rect::new(7, 5, 45, 7), "~П~ропустить форматирование", cm::CANCEL, bf::NORMAL));
+        let mut dialog = Dialog::centered(52, 8, tr("Форматирование Rust", "Rust Formatting"));
+        dialog.add(StaticText::new(Rect::new(3, 2, 49, 4), tr("Ожидание результата rustfmt…", "Waiting for rustfmt…")));
+        let skip = dialog.add(Button::new(Rect::new(7, 5, 45, 7), tr("~П~ропустить форматирование", "~S~kip formatting"), cm::CANCEL, bf::NORMAL));
         dialog.select(skip);
         let (answer, _) = app.exec_dialog_idle(crate::dialogs::flat(dialog), |_, _| {
             result = match receive.recv_timeout(Duration::from_millis(5)) {
                 Ok(result) => Some(result),
-                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Some(Err("поток форматирования завершился без результата".into())),
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Some(Err(tr("поток форматирования завершился без результата", "The formatting worker finished without a result").into())),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
             };
             result.as_ref().map(|_| cm::OK)

@@ -1,5 +1,6 @@
 //! Процесс сервера, обмен сообщениями JSON-RPC и запросы клиента.
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -76,7 +77,7 @@ pub(super) fn start_writer<W: Write + Send + 'static>(mut stdin: W) -> (SyncSend
     std::thread::spawn(move || {
         while let Ok(body) = rx.recv() {
             if let Err(e) = write!(stdin, "Content-Length: {}\r\n\r\n{}", body.len(), body).and_then(|_| stdin.flush()) {
-                let _ = errors.send(format!("ошибка записи в сервер LSP: {}", e));
+                let _ = errors.send(crate::ui_format!("ошибка записи в сервер LSP: {}", "couldn't write to the language server: {}", e));
                 break;
             }
         }
@@ -115,13 +116,13 @@ pub(super) fn command_parts(command: &str) -> Result<Vec<String>, String> {
         }
     }
     if quote.is_some() {
-        return Err("незакрытая кавычка в команде сервера LSP".into());
+        return Err(tr("незакрытая кавычка в команде сервера LSP", "unclosed quote in language server command").into());
     }
     if started {
         parts.push(part);
     }
     if parts.first().map(|p| p.is_empty()).unwrap_or(true) {
-        return Err("не задана программа сервера".into());
+        return Err(tr("не задана программа сервера", "no language server executable configured").into());
     }
     Ok(parts)
 }
@@ -163,12 +164,12 @@ impl LspClient {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| format!("не удалось запустить «{}»: {}", command, e))?;
-        let stdin = child.stdin.take().ok_or("нет stdin")?;
+            .map_err(|e| crate::ui_format!("не удалось запустить «{}»: {}", "couldn't start “{}”: {}", command, e))?;
+        let stdin = child.stdin.take().ok_or(tr("нет stdin", "no stdin"))?;
         // Запись идёт отдельным потоком через ограниченную очередь: зависший сервер
         // не останавливает интерфейс, а переполнение очереди становится ошибкой.
         let (writer, write_errors) = start_writer(stdin);
-        let stdout = child.stdout.take().ok_or("нет stdout")?;
+        let stdout = child.stdout.take().ok_or(tr("нет stdout", "no stdout"))?;
         let stderr = child.stderr.take();
         // Поток чтения stdout: каждое сообщение — в канал, `None` — сервер закрыл поток.
         // Интерфейс забирает сообщения в простое через `poll`.
@@ -268,8 +269,8 @@ impl LspClient {
         }
         if let Err(e) = self.writer.try_send(msg.to_compact()) {
             self.transport_error = Some(match e {
-                TrySendError::Full(_) => "сервер LSP не успевает читать сообщения: очередь отправки заполнена".into(),
-                TrySendError::Disconnected(_) => "канал отправки в сервер LSP закрыт".into(),
+                TrySendError::Full(_) => tr("сервер LSP не успевает читать сообщения: очередь отправки заполнена", "language server send queue is full").into(),
+                TrySendError::Disconnected(_) => tr("канал отправки в сервер LSP закрыт", "language server send channel is closed").into(),
             });
         }
     }

@@ -1,5 +1,6 @@
 //! Выпадающий список открытых файлов в строке меню.
 
+use crate::i18n::tr;
 use tvision::event::{cm, Event, Key, Mods, MB_LEFT};
 use tvision::widgets::window::wf;
 use tvision::*;
@@ -102,7 +103,7 @@ impl View for OpenFilesSelector {
             .active
             .and_then(|id| self.files.iter().find(|file| file.id == id))
             .map(|file| format!(" {}{}  ▾", if file.modified { "*" } else { "" }, file.name))
-            .unwrap_or_else(|| " Файлы  ▾".into());
+            .unwrap_or_else(|| tr(" Файлы  ▾", " Files  ▾").into());
         row.move_str(0, &label, dc.color(1));
         dc.write_line(0, 0, self.vs.size.x, 1, &row);
     }

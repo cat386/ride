@@ -2,6 +2,7 @@ use super::*;
 
 #[test]
 fn problems_sorted_and_filtered() {
+        tvision::locale::set_language(tvision::locale::Language::Ru);
     let mut w = ProblemsWindow::new(Rect::new(0, 0, 80, 10));
     assert!(w.lines()[0].contains("нет"));
     let p =
@@ -88,6 +89,7 @@ fn test_failures_and_results_are_parsed() {
 /// Меню дерева проекта: пункты по порядку, горячие буквы не повторяются.
 #[test]
 fn project_menu_items_and_unique_hotkeys() {
+        tvision::locale::set_language(tvision::locale::Language::Ru);
     use tvision::widgets::menu::MenuItem;
     let menu = project_menu();
     let items: Vec<(&str, u16)> = menu

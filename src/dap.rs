@@ -2,6 +2,7 @@
 
 mod transport;
 
+use crate::i18n::tr;
 use std::{
     collections::{BTreeMap, HashMap},
     path::{Path, PathBuf},
@@ -107,7 +108,7 @@ impl Session {
             epoch: 0,
             locals_epoch: 0,
             state: State::Starting,
-            status: "Запуск адаптера…".into(),
+            status: tr("Запуск адаптера…", "Starting adapter…").into(),
             frames: Vec::new(),
             selected: 0,
             locals: Vec::new(),
@@ -151,7 +152,7 @@ impl Session {
                 Some(Input::Stderr(line)) => update.output.push(line),
                 Some(Input::Closed(error)) => {
                     if self.state == State::Closing {
-                        self.finish("Сессия завершена", &mut update);
+                        self.finish(tr("Сессия завершена", "Session ended"), &mut update);
                     } else if self.state != State::Finished {
                         return Err(error);
                     }
@@ -166,12 +167,12 @@ impl Session {
             return Ok(update);
         }
         if self.closing.is_some_and(|start| start.elapsed() >= STOP_TIMEOUT) {
-            self.finish("Сессия остановлена", &mut update);
+            self.finish(tr("Сессия остановлена", "Session stopped"), &mut update);
         } else if self.state != State::Closing {
             if self.state == State::Starting && self.start_time.elapsed() >= REQUEST_TIMEOUT
                 || self.pending.values().any(|(kind, sent)| self.current(*kind) && sent.elapsed() >= REQUEST_TIMEOUT)
             {
-                return Err("Адаптер DAP не ответил вовремя.".into());
+                return Err(tr("Адаптер DAP не ответил вовремя.", "DAP adapter timed out.").into());
             }
             if self.initialized {
                 if !self.pending.values().any(|(kind, _)| matches!(kind, Request::Breakpoints)) {
@@ -256,7 +257,7 @@ impl Session {
                             self.status = format!("{command}: {detail}");
                             update.redraw = true;
                         }
-                        Request::Disconnect => self.finish("Сессия остановлена", update),
+                        Request::Disconnect => self.finish(tr("Сессия остановлена", "Session stopped"), update),
                         _ => return Err(format!("DAP {command}: {detail}")),
                     }
                 } else {
@@ -272,7 +273,7 @@ impl Session {
                     ("request_seq", Json::i(message.int("seq", 0))),
                     ("command", Json::s(&message.str("command"))),
                     ("success", Json::Bool(false)),
-                    ("message", Json::s("Запрос адаптера не поддерживается")),
+                    ("message", Json::s(tr("Запрос адаптера не поддерживается", "Adapter request is unsupported"))),
                 ]))?;
             }
             _ => {}
@@ -304,14 +305,14 @@ impl Session {
             }
             Request::Launch if self.state == State::Starting => {
                 self.state = State::Running;
-                self.status = "Программа выполняется".into();
+                self.status = tr("Программа выполняется", "Program running").into();
                 update.redraw = true;
             }
             Request::Breakpoints => {
                 for point in body.arr("breakpoints").iter().filter(|p| !p.bool("verified", false)) {
                     let message = point.str("message");
                     if !message.is_empty() {
-                        update.output.push(format!("Точка останова: {message}"));
+                        update.output.push(crate::ui_format!("Точка останова: {message}", "Breakpoint: {message}"));
                     }
                 }
             }
@@ -378,7 +379,7 @@ impl Session {
             }
             Request::Resume => self.running(update),
             Request::Pause => {}
-            Request::Disconnect => self.finish("Сессия завершена", update),
+            Request::Disconnect => self.finish(tr("Сессия завершена", "Session ended"), update),
             _ => {}
         }
         Ok(())
@@ -404,7 +405,7 @@ impl Session {
                 self.invalidate();
                 self.state = State::Stopped;
                 self.thread = body.get("threadId").and_then(Json::as_i64).filter(|id| *id > 0);
-                self.status = format!("Остановлено: {}", body.str("reason"));
+                self.status = crate::ui_format!("Остановлено: {}", "Stopped: {}", body.str("reason"));
                 if self.thread.is_some() {
                     self.load_stack()?;
                 } else {
@@ -414,7 +415,7 @@ impl Session {
             }
             "continued" if matches!(self.state, State::Stopped | State::Resuming) => self.running(update),
             "exited" => {
-                update.output.push(format!("Код завершения программы: {}", body.int("exitCode", 0)));
+                update.output.push(crate::ui_format!("Код завершения программы: {}", "Program exit code: {}", body.int("exitCode", 0)));
             }
             _ => {}
         }
@@ -453,7 +454,7 @@ impl Session {
         if let Some(thread) = self.thread.filter(|_| self.can_step()) {
             self.request(command, Json::obj(vec![("threadId", Json::i(thread))]), Request::Resume)?;
             self.state = State::Resuming;
-            self.status = "Продолжение выполнения…".into();
+            self.status = tr("Продолжение выполнения…", "Continuing…").into();
         }
         Ok(())
     }
@@ -472,7 +473,7 @@ impl Session {
             self.request("disconnect", Json::obj(vec![("terminateDebuggee", Json::Bool(true))]), Request::Disconnect)?;
             self.state = State::Closing;
             self.closing = Some(Instant::now());
-            self.status = "Завершение сессии…".into();
+            self.status = tr("Завершение сессии…", "Ending session…").into();
             self.invalidate();
         }
         Ok(())
@@ -506,7 +507,7 @@ impl Session {
     fn running(&mut self, update: &mut Update) {
         self.invalidate();
         self.state = State::Running;
-        self.status = "Программа выполняется".into();
+        self.status = tr("Программа выполняется", "Program running").into();
         update.jump = None;
         update.redraw = true;
     }
@@ -664,6 +665,7 @@ mod tests {
 
     #[test]
     fn dap_debug_panes_keep_independent_positions_at_80x24() {
+        tvision::locale::set_language(tvision::locale::Language::Ru);
         use crate::{
             dialogs::{self, Config},
             ide::{self, Ide},
@@ -674,7 +676,7 @@ mod tests {
         let mut backend = HeadlessBackend::new(80, 24);
         backend.esc_budget = 0;
         let mut app = Program::new(Box::new(backend), Some(ide::menu_bar()), Some(ide::status_line()));
-        let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+        let mut ide = Ide::new(Config { language: tvision::locale::Language::Ru, lsp_enabled: false, ..Config::default() }, true);
         let (mut client, _adapter) = session();
         client.state = State::Stopped;
         client.frames = (0..45).map(|id| super::Frame { id, name: format!("frame_{id:02}"), location: None }).collect();
@@ -715,7 +717,7 @@ mod tests {
         assert_eq!(position(&app, true), locals);
 
         client.state = State::Running;
-        app.find_mut::<DebugWindow>(id).unwrap().update("Программа выполняется", Some(&client));
+        app.find_mut::<DebugWindow>(id).unwrap().update(tr("Программа выполняется", "Program running"), Some(&client));
         app.redraw();
         assert!(!app.screen_text().contains("variable_"));
         send(&mut app, &mut ide, kb::key(Key::Tab));
@@ -724,6 +726,7 @@ mod tests {
 
     #[test]
     fn dap_reports_adapter_timeout_and_bounds_shutdown() {
+    tvision::locale::set_language(tvision::locale::Language::Ru);
         let (mut client, adapter) = session();
         let _ = adapter.request("initialize");
         client.start_time -= REQUEST_TIMEOUT;

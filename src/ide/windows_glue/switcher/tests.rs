@@ -27,7 +27,7 @@ fn names(ide: &Ide, app: &Program) -> Vec<String> {
 #[test]
 fn switcher_lists_search_results_until_closed() {
     let mut app = app();
-    let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+    let mut ide = Ide::new(Config { language: tvision::locale::Language::Ru, lsp_enabled: false, ..Config::default() }, true);
     ide.startup(&mut app, vec![]);
     let editor = ide.open_file(&mut app, Path::new(""), None).unwrap();
     let results = dialogs::insert(&mut app, SearchResultsWindow::new(tvision::Rect::new(0, 10, 70, 24)));
@@ -66,7 +66,7 @@ fn switcher_lists_files_and_moves_focus() {
     std::fs::write(&outside, "fn outside() {}\n").unwrap();
 
     let mut app = app();
-    let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+    let mut ide = Ide::new(Config { language: tvision::locale::Language::Ru, lsp_enabled: false, ..Config::default() }, true);
     ide.startup(&mut app, vec![project.file().display().to_string()]);
     let main_id = ide.open_file(&mut app, &main, None).unwrap();
     let util_id = ide.open_file(&mut app, &util, None).unwrap();
@@ -120,7 +120,7 @@ fn switcher_lists_files_and_moves_focus() {
 #[test]
 fn switcher_shows_untitled_and_message_without_files() {
     let mut app = app();
-    let mut ide = Ide::new(Config { lsp_enabled: false, ..Config::default() }, true);
+    let mut ide = Ide::new(Config { language: tvision::locale::Language::Ru, lsp_enabled: false, ..Config::default() }, true);
     ide.startup(&mut app, vec![]);
     assert!(ide.open_files(&app).is_empty());
     let screen = switch(&mut ide, &mut app, &[Key::Enter]);

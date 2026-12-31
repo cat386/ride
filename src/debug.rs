@@ -205,7 +205,7 @@ fn shell_join(args: &[String]) -> String {
 /// После отладчика: показать код завершения и ждать Enter, чтобы вывод
 /// отладчика не стёрся при возврате в RIDE.
 fn pause_return(code: Option<i32>) -> Option<i32> {
-    println!("\n— Сеанс отладки завершён (код {}). Нажмите Enter, чтобы вернуться в RIDE…", code.map(|c| c.to_string()).unwrap_or("?".into()));
+    println!("{}", crate::ui_format!("\n— Сеанс отладки завершён (код {}). Нажмите Enter, чтобы вернуться в RIDE…", "\n— Debug session ended (code {}). Press Enter to return to RIDE…", code.map(|c| c.to_string()).unwrap_or("?".into())));
     let mut s = String::new();
     let _ = std::io::stdin().read_line(&mut s);
     code
@@ -223,7 +223,7 @@ pub fn debug_foreground(
     breakpoints: &[(PathBuf, usize)],
 ) -> Result<Option<i32>, String> {
     let bin = binary_path(workspace, opts, file)
-        .ok_or_else(|| format!("не найден исполняемый файл в {} — сначала соберите проект (F9)", target_exe_dir(workspace, opts).display()))?;
+        .ok_or_else(|| crate::ui_format!("не найден исполняемый файл в {} — сначала соберите проект (F9)", "no executable found in {}. Build the project first (F9)", target_exe_dir(workspace, opts).display()))?;
     debug_binary_foreground(workspace, dbg, &bin, prog_args, breakpoints)
 }
 
@@ -236,7 +236,7 @@ pub(crate) fn debug_binary_foreground(
 ) -> Result<Option<i32>, String> {
     let args = debugger_args(gdb_like(&dbg.program), binary, prog_args, breakpoints);
     let st =
-        Command::new(&dbg.program).args(&args).current_dir(workspace).status().map_err(|e| format!("не удалось запустить {}: {}", dbg.program, e))?;
+        Command::new(&dbg.program).args(&args).current_dir(workspace).status().map_err(|e| crate::ui_format!("не удалось запустить {}: {}", "couldn't start {}: {}", dbg.program, e))?;
     Ok(pause_return(st.code()))
 }
 

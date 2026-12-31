@@ -1,5 +1,6 @@
 //! Переключатель открытых окон (Окно → Открытые окна, Alt+W).
 
+use crate::i18n::tr;
 use super::imports::*;
 use crate::toolwins::{DebugWindow, NotesWindow, SearchResultsWindow, TestResultsWindow};
 
@@ -19,7 +20,7 @@ impl OpenFile {
     /// Строка списка окон: имя, путь от корня проекта и отметка изменений.
     fn new(id: ViewId, path: &Path, base: Option<&Path>, modified: bool) -> Self {
         let (name, shown) = if path.as_os_str().is_empty() {
-            ("Без имени".to_string(), String::new())
+            (tr("Без имени", "Untitled").to_string(), String::new())
         } else {
             let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string());
             let shown = base.and_then(|b| path.strip_prefix(b).ok()).unwrap_or(path);
@@ -100,12 +101,12 @@ impl Ide {
     pub(in crate::ide) fn goto_open_window(&mut self, app: &mut Program) {
         let files = self.switcher_rows(app, true);
         if files.is_empty() {
-            Self::info_box(app, "\x03Открытых файлов нет.");
+            Self::info_box(app, tr("\x03Открытых файлов нет.", "\x03No open windows."));
             return;
         }
         let current_listed = Self::current_window(app) == Some(files[0].id);
         let selected = if current_listed && files.len() > 1 { 1 } else { 0 };
-        if let Some(i) = dialogs::choose_indexed(app, "Открытые окна", open_file_rows(&files), selected) {
+        if let Some(i) = dialogs::choose_indexed(app, tr("Открытые окна", "Open Windows"), open_file_rows(&files), selected) {
             app.focus(files[i].id);
         }
     }

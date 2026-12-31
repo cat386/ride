@@ -9,11 +9,11 @@ impl Ide {
     /// поверх новой версии файла и впоследствии её перезаписать.
     pub(in crate::ide::git_glue) fn git_worktree_ready(&mut self, app: &mut Program) -> bool {
         if self.job.is_some() {
-            self.say(app, "Git: дождитесь завершения сборки.");
+            self.say_localized(app, crate::ui_variants!("Git: дождитесь завершения сборки.", "Git: wait for the build to finish."));
             return false;
         }
         if Self::dirty_windows(app) {
-            self.say(app, "Git: сохраните изменения в редакторах перед сменой файлов.");
+            self.say_localized(app, crate::ui_variants!("Git: сохраните изменения в редакторах перед сменой файлов.", "Git: save editor changes before changing project files."));
             return false;
         }
         true
@@ -62,7 +62,7 @@ impl Ide {
                 Ok(project) => self.project = Some(project),
                 Err(error) => {
                     self.project = None;
-                    self.say(app, &format!("Git: проект не удалось открыть после смены файлов — {error}"));
+                    self.say_localized(app, crate::ui_variants!("Git: проект не удалось открыть после смены файлов — {error}", "Git: couldn't reopen the project after files changed — {error}"));
                 }
             }
         }
@@ -81,7 +81,7 @@ impl Ide {
                 if path.is_file() {
                     self.open_file(app, &path, None);
                 } else {
-                    self.say(app, &format!("Git: закрыт исчезнувший файл {}", path.display()));
+                    self.say_localized(app, crate::ui_variants!("Git: закрыт исчезнувший файл {}", "Git: closed missing file {}", path.display()));
                 }
             }
         }

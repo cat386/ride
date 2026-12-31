@@ -7,6 +7,7 @@
 //! считаются. Для обычного кода этого достаточно; макросы, порождающие
 //! тесты, не распознаются — тогда запускаются тесты модуля.
 
+use crate::i18n::tr;
 use std::path::{Component, Path};
 
 /// Аргументы `cargo test` и подпись для сообщений.
@@ -205,13 +206,13 @@ pub(crate) fn test_in_target(target: Vec<String>, base: Vec<String>, text: &str,
         path.push(f);
         let full = path.join("::");
         args.extend([full.clone(), "--".into(), "--exact".into()]);
-        format!("тест {full}")
+        crate::ui_format!("тест {full}", "test {full}")
     } else if !path.is_empty() {
         let full = path.join("::");
         args.push(format!("{full}::"));
-        format!("тесты модуля {full}")
+        crate::ui_format!("тесты модуля {full}", "tests in module {full}")
     } else {
-        "все тесты".to_string()
+        tr("все тесты", "all tests").to_string()
     };
     TestTarget { args, label }
 }

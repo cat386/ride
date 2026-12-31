@@ -1,6 +1,7 @@
 //! Диалоги среды: новый проект, параметры сборки, поиск в файлах,
 //! параметры среды, недавние проекты.
 
+use crate::i18n::tr;
 use std::path::{Path, PathBuf};
 
 use tvision::*;
@@ -78,7 +79,7 @@ pub fn choose(app: &mut Program, title: &str, items: &[String]) -> Option<usize>
     let mut list = ListBox::new(Rect::new(2, 2, w - 2, h - 4), 1, None);
     list.set_items(items.to_vec());
     let list_id = d.add(list);
-    action_cancel(&mut d, h - 3, "~В~ыбрать");
+    action_cancel(&mut d, h - 3, tr("~В~ыбрать", "~S~elect"));
     d.select(list_id);
     let (cmd, d) = exec(app, d);
     if cmd != cm::OK {
@@ -178,7 +179,7 @@ fn field_with(d: &mut Dialog, x: i32, y: i32, label: &str, text: &str, w: i32, c
 pub fn action_cancel(d: &mut Dialog, y: i32, action: &str) {
     let w = d.win.group.vs.size.x;
     d.add(Button::new(Rect::new(w / 2 - 14, y, w / 2, y + 2), action, cm::OK, bf::DEFAULT));
-    d.add(Button::new(Rect::new(w / 2 + 1, y, w / 2 + 12, y + 2), "Отмена", cm::CANCEL, bf::NORMAL));
+    d.add(Button::new(Rect::new(w / 2 + 1, y, w / 2 + 12, y + 2), tr("Отмена", "Cancel"), cm::CANCEL, bf::NORMAL));
 }
 
 /// Данные диалога как список значений полей (по порядку добавления).
@@ -206,12 +207,12 @@ pub struct NewProject {
 
 /// Диалог «Новый проект».
 pub fn new_project_dialog(cfg: &Config, name: &str) -> Dialog {
-    let mut d = Dialog::centered(72, 12, "Новый проект");
+    let mut d = Dialog::centered(72, 12, tr("Новый проект", "New Project"));
     d.win.group.vs.help_ctx = HC_DIALOG;
-    let first = field(&mut d, 16, 2, "~И~мя", name, 30, None);
-    path_field(&mut d, 16, 4, "~К~аталог", &cfg.default_parent().display().to_string(), 54);
-    d.add(StaticText::new(Rect::new(3, 6, 70, 8), "Будет создан каталог «Каталог/Имя» с Cargo.toml и src/main.rs."));
-    action_cancel(&mut d, 9, "~С~оздать");
+    let first = field(&mut d, 16, 2, tr("~И~мя", "~N~ame"), name, 30, None);
+    path_field(&mut d, 16, 4, tr("~К~аталог", "~D~irectory"), &cfg.default_parent().display().to_string(), 54);
+    d.add(StaticText::new(Rect::new(3, 6, 70, 8), tr("Будет создан каталог «Каталог/Имя» с Cargo.toml и src/main.rs.", "Creates Directory/Name with Cargo.toml and src/main.rs.")));
+    action_cancel(&mut d, 9, tr("~С~оздать", "~C~reate"));
     d.select(first);
     d
 }
@@ -221,7 +222,7 @@ pub fn read_new_project(v: &Value) -> Result<NewProject, String> {
     let v = strs(v);
     let name = s_at(&v, 0).trim().to_string();
     if !is_crate_name(&name) {
-        return Err(format!("«{}» не годится как имя пакета: латинские буквы, цифры, _ и -.", name));
+        return Err(crate::ui_format!("«{}» не годится как имя пакета: латинские буквы, цифры, _ и -.", "“{}” is not a valid package name. Use ASCII letters, digits, _ and -.", name));
     }
     let parent = PathBuf::from(s_at(&v, 1).trim());
     Ok(NewProject { name, parent })
@@ -246,42 +247,42 @@ const TARGETS: &[&str] = &[
 /// Диалог «Параметры сборки»: OK — сохранить, `cm::YES` —
 /// сохранить и собрать. `packages` — участники workspace (для списка «Пакет»).
 pub fn build_options_dialog(o: &BuildOptions, packages: &[String], targets: &[String]) -> Dialog {
-    let mut d = Dialog::centered(70, 22, "Параметры сборки");
+    let mut d = Dialog::centered(70, 22, tr("Параметры сборки", "Build Options"));
     let x = 24;
     let (sel, custom) = match o.profile.trim() {
         "" | "dev" | "debug" => (0, ""),
         "release" => (1, ""),
         p => (2, p),
     };
-    let mut rb = RadioButtons::radio_buttons(Rect::new(x, 2, x + 14, 5), &["~D~ebug", "~R~elease", "Сво~й~:"]);
+    let mut rb = RadioButtons::radio_buttons(Rect::new(x, 2, x + 14, 5), &["~D~ebug", "~R~elease", tr("Сво~й~:", "C~u~stom:")]);
     rb.value = sel;
     let prof = d.add(rb);
-    d.add(Label::new(Rect::new(2, 2, x, 3), "~П~рофиль", Some(prof)));
+    d.add(Label::new(Rect::new(2, 2, x, 3), tr("~П~рофиль", "~P~rofile"), Some(prof)));
     let mut il = InputLine::new(Rect::new(x + 14, 4, 68, 5), 64);
     il.set_text(custom);
     d.add(il);
     field(&mut d, x, 6, "~F~eatures", &o.features, 44, None);
-    let mut cb = CheckBoxes::check_boxes(Rect::new(x, 7, 68, 9), &["~В~се features (--all-features)", "Без features по ~у~молчанию"]);
+    let mut cb = CheckBoxes::check_boxes(Rect::new(x, 7, 68, 9), &[tr("~В~се features (--all-features)", "~A~ll features (--all-features)"), tr("Без features по ~у~молчанию", "~N~o default features")]);
     cb.value = o.all_features as u32 | (o.no_default_features as u32) << 1;
     d.add(cb);
-    field(&mut d, x, 10, "~Ц~ель (--target)", &o.target, 44, Some(TARGETS));
+    field(&mut d, x, 10, tr("~Ц~ель (--target)", "~T~arget (--target)"), &o.target, 44, Some(TARGETS));
     let pk: Vec<&str> = packages.iter().map(|s| s.as_str()).collect();
-    field(&mut d, x, 11, "П~а~кет (-p)", &o.package, 44, (!pk.is_empty()).then_some(&pk[..]));
+    field(&mut d, x, 11, tr("П~а~кет (-p)", "Pac~k~age (-p)"), &o.package, 44, (!pk.is_empty()).then_some(&pk[..]));
     let mut lint =
-        CheckBoxes::check_boxes(Rect::new(x, 12, 68, 14), &["Проверка Alt+F9 — c~l~ippy (вместо check)", "Запуск Ctrl+F9 — в ~о~кне сообщений"]);
+        CheckBoxes::check_boxes(Rect::new(x, 12, 68, 14), &[tr("Проверка Alt+F9 — c~l~ippy (вместо check)", "Alt+F9 runs C~l~ippy instead of check"), tr("Запуск Ctrl+F9 — в ~о~кне сообщений", "Ctrl+F9 runs in the ~m~essages window")]);
     lint.value = u32::from(o.clippy) | u32::from(o.run_in_messages) << 1;
     d.add(lint);
-    field(&mut d, x, 14, "~Д~оп. аргументы cargo", &o.extra, 44, None);
-    field(&mut d, x, 15, "Ар~г~ументы программы", &o.run_args, 44, None);
+    field(&mut d, x, 14, tr("~Д~оп. аргументы cargo", "E~x~tra Cargo arguments"), &o.extra, 44, None);
+    field(&mut d, x, 15, tr("Ар~г~ументы программы", "Program ar~g~uments"), &o.run_args, 44, None);
     let targets: Vec<_> = targets.iter().map(String::as_str).collect();
-    field(&mut d, x, 16, "Цель Cargo", &o.cargo_target, 44, Some(&targets));
+    field(&mut d, x, 16, tr("Цель Cargo", "Cargo Target"), &o.cargo_target, 44, Some(&targets));
     d.add(StaticText::new(
         Rect::new(3, 17, 68, 19),
-        "Для Alt+F9, F9, Ctrl+F9 и тестов (очистка: профиль и цель).\nАргументы программы получает запуск: cargo run … -- аргументы.",
+        tr("Для Alt+F9, F9, Ctrl+F9 и тестов (очистка: профиль и цель).\nАргументы программы получает запуск: cargo run … -- аргументы.", "Used by check, build, run and tests. Clean uses profile/target.\nProgram arguments follow cargo run … --."),
     ));
-    d.add(Button::new(Rect::new(5, 19, 21, 21), "Со~х~ранить", cm::OK, bf::DEFAULT));
-    d.add(Button::new(Rect::new(22, 19, 47, 21), "Сохранить и ~с~обрать", cm::YES, bf::NORMAL));
-    d.add(Button::new(Rect::new(48, 19, 63, 21), "Отмена", cm::CANCEL, bf::NORMAL));
+    d.add(Button::new(Rect::new(5, 19, 21, 21), tr("Со~х~ранить", "~S~ave"), cm::OK, bf::DEFAULT));
+    d.add(Button::new(Rect::new(22, 19, 47, 21), tr("Сохранить и ~с~обрать", "Save and ~b~uild"), cm::YES, bf::NORMAL));
+    d.add(Button::new(Rect::new(48, 19, 63, 21), tr("Отмена", "Cancel"), cm::CANCEL, bf::NORMAL));
     d.select(prof);
     d
 }
@@ -296,7 +297,7 @@ pub fn read_build_options(v: &Value) -> Result<BuildOptions, String> {
         _ => {
             let p = s_at(&v, 1).trim().to_string();
             if p.is_empty() || !p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-                return Err(format!("«{}» не годится как имя профиля: латинские буквы, цифры, - и _.", p));
+                return Err(crate::ui_format!("«{}» не годится как имя профиля: латинские буквы, цифры, - и _.", "“{}” is not a valid profile name. Use ASCII letters, digits, - and _.", p));
             }
             p
         }
@@ -327,20 +328,20 @@ const MASKS: &[&str] = &["*.rs", "*.rs *.toml", "*.toml", "*.md", "*.yaml *.json
 /// замены). Поля заполнены прошлым запросом.
 pub fn search_files_dialog(o: &crate::textsearch::SearchOptions, replace: bool) -> Dialog {
     let h = if replace { 15 } else { 13 };
-    let mut d = Dialog::centered(64, h, if replace { "Заменить в файлах" } else { "Найти в файлах" });
+    let mut d = Dialog::centered(64, h, if replace { tr("Заменить в файлах", "Replace in Files") } else { tr("Найти в файлах", "Find in Files") });
     let x = 20;
-    let first = field(&mut d, x, 2, "~Т~екст", &o.text, 40, None);
+    let first = field(&mut d, x, 2, tr("~Т~екст", "~T~ext"), &o.text, 40, None);
     let mut y = 4;
     if replace {
-        field(&mut d, x, y, "За~м~енить на", &o.replace, 40, None);
+        field(&mut d, x, y, tr("За~м~енить на", "Replace ~w~ith"), &o.replace, 40, None);
         y += 2;
     }
-    field(&mut d, x, y, "Мас~к~а файлов", &o.mask, 40, Some(MASKS));
-    let mut cb = CheckBoxes::check_boxes(Rect::new(x, y + 2, 60, y + 4), &["~У~читывать регистр", "~Ц~елые слова"]);
+    field(&mut d, x, y, tr("Мас~к~а файлов", "File mas~k~"), &o.mask, 40, Some(MASKS));
+    let mut cb = CheckBoxes::check_boxes(Rect::new(x, y + 2, 60, y + 4), &[tr("~У~читывать регистр", "Match ~c~ase"), tr("~Ц~елые слова", "~W~hole words")]);
     cb.value = o.case as u32 | (o.whole as u32) << 1;
     d.add(cb);
-    d.add(StaticText::new(Rect::new(3, y + 4, 62, y + 5), "Маска: *.rs *.toml; пусто — все текстовые файлы проекта."));
-    action_cancel(&mut d, h - 3, if replace { "~З~аменить..." } else { "~Н~айти" });
+    d.add(StaticText::new(Rect::new(3, y + 4, 62, y + 5), tr("Маска: *.rs *.toml; пусто — все текстовые файлы проекта.", "Masks: *.rs *.toml. Leave blank to search all project text files.")));
+    action_cancel(&mut d, h - 3, if replace { tr("~З~аменить...", "~R~eplace...") } else { tr("~Н~айти", "~F~ind") });
     d.select(first);
     d
 }
@@ -371,6 +372,7 @@ pub(crate) const DEFAULT_TAB_WIDTH: usize = 4;
 /// Настройки среды (файл `ride.json` в каталоге настроек пользователя).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
+    pub language: tvision::locale::Language,
     /// Тема: 0 — gruvbox, 1 — классическая, 2 — чёрно-белая.
     pub theme: u32,
     /// Сохранять все файлы перед сборкой.
@@ -414,6 +416,7 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             theme: 0,
+            language: tvision::locale::Language::En,
             autosave: true,
             cargo: "cargo".into(),
             git: "git".into(),
@@ -465,6 +468,7 @@ impl Config {
     /// Настройки из разобранного файла (недостающее — по умолчанию).
     pub fn from_json(j: &Json) -> Config {
         let mut c = Config::default();
+        c.language = if j.str("language") == "ru" { tvision::locale::Language::Ru } else { tvision::locale::Language::En };
         c.theme = j.int("theme", 0).clamp(0, 2) as u32;
         c.autosave = j.bool("autosave", true);
         c.cargo = Some(j.str("cargo")).filter(|s| !s.is_empty()).unwrap_or(c.cargo);
@@ -513,6 +517,10 @@ impl Config {
     fn to_json(&self) -> Json {
         Json::obj(vec![
             ("theme", Json::i(self.theme as i64)),
+            ("language", Json::s(match self.language {
+                tvision::locale::Language::En => "en",
+                tvision::locale::Language::Ru => "ru",
+            })),
             ("autosave", Json::Bool(self.autosave)),
             ("cargo", Json::s(&self.cargo)),
             ("git", Json::s(&self.git)),
@@ -580,37 +588,37 @@ impl Config {
 /// Диалог «Параметры среды» со страницами «Общие», «Инструменты», «Серверы»
 /// и «Редактор», заполненный из `cfg`.
 pub fn options_dialog(cfg: &Config) -> PagedDialog {
-    let mut d = Dialog::centered(70, 22, "Параметры среды");
+    let mut d = Dialog::centered(70, 22, tr("Параметры среды", "Settings"));
     d.win.group.vs.help_ctx = HC_PAGED_DIALOG;
     let mut groups = Vec::new();
     let start = d.win.group.children.len();
-    let mut th = RadioButtons::radio_buttons(Rect::new(18, 4, 62, 7), &["~g~ruvbox (256 цветов)", "~к~лассическая", "~ч~ёрно-белая"]);
+    let mut th = RadioButtons::radio_buttons(Rect::new(18, 4, 62, 7), &[tr("~g~ruvbox (256 цветов)", "~g~ruvbox (256 colors)"), tr("~к~лассическая", "~C~lassic"), tr("~ч~ёрно-белая", "~M~onochrome")]);
     th.value = cfg.theme;
     let th = d.add(th);
-    d.add(Label::new(Rect::new(2, 4, 18, 5), "~Т~ема", Some(th)));
-    let mut autosave = CheckBoxes::check_boxes(Rect::new(2, 9, 63, 10), &["~С~охранять всё перед сборкой"]);
+    d.add(Label::new(Rect::new(2, 4, 18, 5), tr("~Т~ема", "~T~heme"), Some(th)));
+    let mut autosave = CheckBoxes::check_boxes(Rect::new(2, 9, 63, 10), &[tr("~С~охранять всё перед сборкой", "~S~ave all before building")]);
     autosave.value = u32::from(cfg.autosave);
     d.add(autosave);
     groups.push(pages::ids_since(&d, start));
 
     let start = d.win.group.children.len();
     path_field(&mut d, 18, 4, "~c~argo", &cfg.cargo, 44);
-    path_field(&mut d, 18, 7, "~о~тладчик", &cfg.debugger, 44);
+    path_field(&mut d, 18, 7, tr("~о~тладчик", "~D~ebugger"), &cfg.debugger, 44);
     d.add(StaticText::new(
         Rect::new(2, 12, 63, 15),
-        "Отладчик: rust-lldb, gdb… Пусто — подбор из PATH.\ntvision-rs: Git или каталог для новых проектов.\nУстановка инструментов — в справке F1.",
+        tr("Отладчик: rust-lldb, gdb… Пусто — подбор из PATH.\ntvision-rs: Git или каталог для новых проектов.\nУстановка инструментов — в справке F1.", "Debugger: rust-lldb, gdb… Leave blank to search PATH.\ntvision-rs: Git or a directory for new projects.\nSee F1 for tool installation."),
     ));
     groups.push(pages::ids_since(&d, start));
 
     let start = d.win.group.children.len();
-    let mut enabled = CheckBoxes::check_boxes(Rect::new(2, 4, 63, 5), &["Включить серверы ~L~SP"]);
+    let mut enabled = CheckBoxes::check_boxes(Rect::new(2, 4, 63, 5), &[tr("Включить серверы ~L~SP", "Enable ~L~SP servers")]);
     enabled.value = u32::from(cfg.lsp_enabled);
     d.add(enabled);
-    path_field(&mut d, 18, 7, "Сервер ~R~ust", &cfg.lsp_command, 44);
-    path_field(&mut d, 18, 10, "Сервер ~T~OML", &cfg.toml_lsp_command, 44);
+    path_field(&mut d, 18, 7, tr("Сервер ~R~ust", "~R~ust server"), &cfg.lsp_command, 44);
+    path_field(&mut d, 18, 10, tr("Сервер ~T~OML", "~T~OML server"), &cfg.toml_lsp_command, 44);
     d.add(StaticText::new(
         Rect::new(2, 12, 63, 15),
-        "Rust: rust-analyzer. TOML: crates-lsp.\nПустой сервер TOML — выключен.\nДиагностика — Код → Серверы LSP.",
+        tr("Rust: rust-analyzer. TOML: crates-lsp.\nПустой сервер TOML — выключен.\nДиагностика — Код → Серверы LSP.", "Rust: rust-analyzer. TOML: crates-lsp.\nLeave the TOML server blank to disable it.\nDiagnostics are under Code → LSP servers."),
     ));
     groups.push(pages::ids_since(&d, start));
 
@@ -618,13 +626,13 @@ pub fn options_dialog(cfg: &Config) -> PagedDialog {
     let mut editor = CheckBoxes::check_boxes(
         Rect::new(2, 4, 63, 11),
         &[
-            "Подсвечивать ~с~троку курсора",
-            "Подсвечивать с~т~олбец курсора",
-            "~r~ustfmt при сохранении (.rs)",
-            "~З~акрывать скобки и кавычки",
-            "~П~одсказки при наборе",
-            "Вставлять пробелы вместо ~T~ab",
-            "~В~изуальный перенос строк",
+            tr("Подсвечивать ~с~троку курсора", "Highlight cursor ~l~ine"),
+            tr("Подсвечивать с~т~олбец курсора", "Highlight cursor col~u~mn"),
+            tr("~r~ustfmt при сохранении (.rs)", "~r~ustfmt on save (.rs)"),
+            tr("~З~акрывать скобки и кавычки", "~C~lose brackets and quotes"),
+            tr("~П~одсказки при наборе", "Completion while ~t~yping"),
+            tr("Вставлять пробелы вместо ~T~ab", "Insert s~p~aces instead of Tab"),
+            tr("~В~изуальный перенос строк", "Wrap long lin~e~s"),
         ],
     );
     editor.value = u32::from(cfg.hl_line)
@@ -636,11 +644,22 @@ pub fn options_dialog(cfg: &Config) -> PagedDialog {
         | (u32::from(cfg.wrap_lines) << 6);
     d.add(editor);
     let width = d.add(SpinBox::new(Rect::new(27, 12, 35, 13), 1, 16).with_value(cfg.tab_width as i64));
-    d.add(Label::new(Rect::new(2, 12, 27, 13), "~Ш~ирина табуляции", Some(width)));
+    d.add(Label::new(Rect::new(2, 12, 27, 13), tr("~Ш~ирина табуляции", "Tab ~w~idth"), Some(width)));
     groups.push(pages::ids_since(&d, start));
-    d.add(StaticText::new(Rect::new(3, 17, 63, 18), "Ctrl+PgUp/PgDn — разделы."));
-    action_cancel(&mut d, 19, "Со~х~ранить");
-    PagedDialog::new(d, ["~1~ Общие", "~2~ Инструменты", "~3~ Серверы", "~4~ Редактор"].into_iter().zip(groups).collect())
+
+    let mut language = RadioButtons::radio_buttons(Rect::new(26, 12, 63, 14), &["~Р~усский", "~E~nglish"]);
+    language.value = u32::from(cfg.language == tvision::locale::Language::En);
+    language.sel = language.value as usize;
+    let language = d.add(language);
+    let label = d.add(Label::new(
+        Rect::new(2, 12, 26, 13),
+        tr("~Я~зык интерфейса", "Interface ~l~anguage"),
+        Some(language),
+    ));
+    groups[0].extend([language, label]);
+    d.add(StaticText::new(Rect::new(3, 17, 63, 18), tr("Ctrl+PgUp/PgDn — разделы.", "Ctrl+PgUp/PgDn switches pages.")));
+    action_cancel(&mut d, 19, tr("Со~х~ранить", "~S~ave"));
+    PagedDialog::new(d, [tr("~1~ Общие", "~1~ General"), tr("~2~ Инструменты", "~2~ Tools"), tr("~3~ Серверы", "~3~ Servers"), tr("~4~ Редактор", "~4~ Editor")].into_iter().zip(groups).collect())
 }
 
 /// Перенести значения из диалога [`options_dialog`] в настройки: пустые поля
@@ -673,6 +692,9 @@ pub fn read_options(cfg: &mut Config, v: &Value) {
     if let Some(width) = v.get(8).and_then(Value::as_int) {
         cfg.tab_width = width.clamp(1, 16) as usize;
     }
+    if let Some(language) = v.get(9).and_then(Value::as_u32) {
+        cfg.language = if language == 0 { tvision::locale::Language::Ru } else { tvision::locale::Language::En };
+    }
 }
 
 // ======================================================================
@@ -681,12 +703,12 @@ pub fn read_options(cfg: &mut Config, v: &Value) {
 
 /// Диалог «Недавние проекты»: список каталогов и его номер для чтения выбора.
 pub fn recent_dialog(recent: &[String]) -> (Dialog, ViewId) {
-    let mut d = Dialog::centered(70, 16, "Недавние проекты");
+    let mut d = Dialog::centered(70, 16, tr("Недавние проекты", "Recent Projects"));
     let sb = d.add(ScrollBar::new(Rect::new(66, 2, 67, 12)));
     let mut l = ListBox::new(Rect::new(2, 2, 66, 12), 1, Some(sb));
     l.set_items(recent.to_vec());
     let id = d.add(l);
-    action_cancel(&mut d, 13, "~О~ткрыть");
+    action_cancel(&mut d, 13, tr("~О~ткрыть", "~O~pen"));
     d.select(id);
     (d, id)
 }

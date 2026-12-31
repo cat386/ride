@@ -1,5 +1,6 @@
 //! Результаты стандартного тестового раннера Cargo.
 
+use crate::i18n::tr;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -180,17 +181,17 @@ impl TestRun {
 
     pub fn report(&self) -> Report {
         let summary = if self.stopped {
-            "Прогон остановлен"
+            tr("Прогон остановлен", "Run stopped")
         } else if !self.finished {
-            "Тесты выполняются…"
+            tr("Тесты выполняются…", "Running tests…")
         } else if self.suites.is_empty() {
             if self.failed_job {
-                "Сбой запуска тестов · Ctrl+Alt+2 — сообщения"
+                tr("Сбой запуска тестов · Ctrl+Alt+2 — сообщения", "Couldn't launch tests · Ctrl+Alt+2 — messages")
             } else {
-                "Тесты не найдены"
+                tr("Тесты не найдены", "No tests found")
             }
         } else {
-            "Прогон завершён"
+            tr("Прогон завершён", "Run finished")
         };
         use crate::toolwins::result_groups::Group;
         let mut report = Report::default();
@@ -198,11 +199,11 @@ impl TestRun {
         let failed = self.suites.values().flatten().filter(|(_, case)| case.status == Status::Failed).count();
         let ignored = self.suites.values().flatten().filter(|(_, case)| case.status == Status::Ignored).count();
         let summary =
-            if total > 0 { format!("{summary} · всего {total}, упало {failed}, пропущено {ignored}") } else { summary.into() };
+            if total > 0 { crate::ui_format!("{summary} · всего {total}, упало {failed}, пропущено {ignored}", "{summary} · {total} total, {failed} failed, {ignored} ignored") } else { summary.into() };
         let rows = &mut report.rows;
         rows.push((summary, None));
         if self.suites.iter().any(|(suite, tests)| suite.kind == "doc" && tests.values().any(|case| case.status == Status::Failed)) {
-            rows.push(("Упавшие доктесты можно повторить через cargo test --doc.".into(), None));
+            rows.push((tr("Упавшие доктесты можно повторить через cargo test --doc.", "Use cargo test --doc to rerun failed doctests.").into(), None));
         }
         let mut package: Option<(&str, usize)> = None;
         for (suite, tests) in &self.suites {
@@ -217,9 +218,9 @@ impl TestRun {
             rows.push((format!("  {} · {}", suite.kind, suite.target), None));
             for (name, case) in tests {
                 let status = match case.status {
-                    Status::Passed => "прошёл",
-                    Status::Failed => "упал",
-                    Status::Ignored => "пропущен",
+                    Status::Passed => tr("прошёл", "passed"),
+                    Status::Failed => tr("упал", "failed"),
+                    Status::Ignored => tr("пропущен", "ignored"),
                 };
                 let location = case.location.clone().or_else(|| {
                     if suite.kind != "doc" || case.status != Status::Failed {

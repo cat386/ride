@@ -13,7 +13,6 @@ use tvision::*;
 /// тема из переменной окружения, файлы и проект из командной строки, цикл
 /// событий.
 fn main() -> std::io::Result<()> {
-    locale::set_language(locale::Language::Ru);
     let mut ide = Ide::new(Config::load(), false);
     let backend = ride::hover::HoverBackend::new(tvision::platform::default_backend()?, ide.lsp_state.pointer.clone());
     let mut app = Program::new(Box::new(backend), Some(menu_bar()), Some(status_line()));

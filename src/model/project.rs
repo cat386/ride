@@ -96,7 +96,7 @@ impl Project {
         let s = std::fs::read_to_string(path).map_err(|e| format!("{}: {}", path.display(), e))?;
         let j = crate::yaml::parse(&s).map_err(|e| format!("{}: {}", path.display(), e))?;
         if j.str("format") != FORMAT {
-            return Err(format!("{}: это не файл проекта RIDE", path.display()));
+            return Err(crate::ui_format!("{}: это не файл проекта RIDE", "{} is not a RIDE project file", path.display()));
         }
         let dir = Self::dir_of(&tvision::widgets::editor::absolute(path));
         let cursor = j.get("cursor").and_then(|cursor| {
@@ -153,11 +153,11 @@ impl Project {
     /// Каталог нового проекта `parent/name` (имя и отсутствие проекта проверены).
     fn new_dir(parent: &Path, name: &str) -> Result<PathBuf, String> {
         if !is_crate_name(name) {
-            return Err(format!("«{}» не годится как имя пакета (латинские буквы, цифры, _ и -)", name));
+            return Err(crate::ui_format!("«{}» не годится как имя пакета (латинские буквы, цифры, _ и -)", "“{}” is not a valid package name. Use ASCII letters, digits, _ and -.", name));
         }
         let dir = tvision::widgets::editor::absolute(&parent.join(name));
         if dir.join("Cargo.toml").exists() {
-            return Err(format!("в каталоге {} уже есть проект Cargo", dir.display()));
+            return Err(crate::ui_format!("в каталоге {} уже есть проект Cargo", "{} already contains a Cargo project", dir.display()));
         }
         Ok(dir)
     }
@@ -191,7 +191,7 @@ impl Project {
     pub fn adopt(dir: &Path) -> Result<Self, String> {
         let dir = tvision::widgets::editor::absolute(dir);
         let cargo = dir.join("Cargo.toml");
-        let text = std::fs::read_to_string(&cargo).map_err(|_| format!("Нет Cargo.toml в каталоге:\n{}", dir.display()))?;
+        let text = std::fs::read_to_string(&cargo).map_err(|_| crate::ui_format!("Нет Cargo.toml в каталоге:\n{}", "No Cargo.toml found in:\n{}", dir.display()))?;
         let name = cargo_package_name(&text)
             .or_else(|| dir.file_name().map(|n| n.to_string_lossy().to_string()))
             .filter(|n| !n.is_empty())
@@ -208,7 +208,7 @@ impl Project {
             .unwrap_or_default();
         let p = Project { dir, name, open_files, cursor: None, build: BuildOptions::default(), breakpoints: Vec::new() };
         if p.file().exists() {
-            return Err(format!("файл проекта {} уже есть", p.file().display()));
+            return Err(crate::ui_format!("файл проекта {} уже есть", "project file {} already exists", p.file().display()));
         }
         p.save()?;
         Ok(p)

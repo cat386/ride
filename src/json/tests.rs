@@ -17,6 +17,7 @@ fn roundtrip() {
 
 #[test]
 fn errors_have_line() {
+    tvision::locale::set_language(tvision::locale::Language::Ru);
     let e = parse("{\n\"a\": }").unwrap_err();
     assert!(e.contains("строка 2"), "{}", e);
 }

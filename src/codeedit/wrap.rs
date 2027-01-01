@@ -10,7 +10,7 @@ use tvision::{
 
 use crate::highlight::{highlight_line, Class, Lang, State};
 
-use super::CodeEditor;
+use super::{folds::Folds, CodeEditor};
 
 pub(super) struct Cluster {
     pub cols: Range<usize>,
@@ -193,6 +193,7 @@ pub(super) struct Wrap {
     pub enabled: bool,
     lang: Lang,
     cache: RefCell<LineCache>,
+    folds: RefCell<Folds>,
     anchor: VisualRow,
     pub resize_top: Option<Pos>,
     pub drag: Option<Pos>,
@@ -201,7 +202,7 @@ pub(super) struct Wrap {
 
 impl Wrap {
     pub fn new(lang: Lang) -> Self {
-        Self { enabled: true, lang, cache: RefCell::default(), anchor: VisualRow::default(), resize_top: None, drag: None, goal: None }
+        Self { enabled: true, lang, cache: RefCell::default(), folds: RefCell::default(), anchor: VisualRow::default(), resize_top: None, drag: None, goal: None }
     }
 
     pub fn line(&self, editor: &Editor, index: usize) -> Rc<WrappedLine> {
@@ -220,6 +221,9 @@ impl Wrap {
 
     fn top(&self, editor: &Editor) -> VisualRow {
         let line = (editor.delta.y.max(0) as usize).min(editor.line_count() - 1);
+        let mut folds = self.folds.borrow_mut();
+        folds.ensure(editor, self.lang);
+        let line = folds.header(line);
         let part = if self.anchor.line == line { self.anchor.part.min(self.line(editor, line).fragments.len() - 1) } else { 0 };
         VisualRow { line, part }
     }
@@ -232,7 +236,8 @@ impl Wrap {
         if row.part + 1 < self.line(editor, row.line).fragments.len() {
             Some(VisualRow { part: row.part + 1, ..row })
         } else {
-            (row.line + 1 < editor.line_count()).then_some(VisualRow { line: row.line + 1, part: 0 })
+            let line = self.folds.borrow().next(row.line);
+            (line < editor.line_count()).then_some(VisualRow { line, part: 0 })
         }
     }
 
@@ -240,7 +245,7 @@ impl Wrap {
         if row.part > 0 {
             Some(VisualRow { part: row.part - 1, ..row })
         } else if row.line > 0 {
-            let line = row.line - 1;
+            let line = self.folds.borrow().header(row.line - 1);
             Some(VisualRow { line, part: self.line(editor, line).fragments.len() - 1 })
         } else {
             None
@@ -276,6 +281,11 @@ impl Wrap {
     }
 
     pub fn sync(&mut self, editor: &mut Editor, reveal: bool) {
+        if reveal {
+            let folds = self.folds.get_mut();
+            folds.ensure(editor, self.lang);
+            folds.reveal(editor.cursor().line);
+        }
         if reveal && !self.enabled {
             editor.track_cursor(false);
         }
@@ -308,6 +318,91 @@ impl Wrap {
 }
 
 impl CodeEditor {
+    pub(super) fn fold_mark(&self, line: usize) -> Option<char> {
+        self.wrap.folds.borrow().mark(line)
+    }
+
+    pub(crate) fn toggle_fold(&mut self, line: usize, nearest: bool) -> bool {
+        let editor = &mut self.fe.editor;
+        let folds = self.wrap.folds.get_mut();
+        folds.ensure(editor, self.lang);
+        if !folds.toggle(editor, line, nearest) {
+            return false;
+        }
+        self.sync_fold_action();
+        true
+    }
+
+    pub(super) fn set_all_folds(&mut self, close: bool) -> bool {
+        let editor = &mut self.fe.editor;
+        let folds = self.wrap.folds.get_mut();
+        folds.ensure(editor, self.lang);
+        let changed = folds.set_all(editor, close);
+        if changed {
+            self.sync_fold_action();
+        }
+        changed
+    }
+
+    fn sync_fold_action(&mut self) {
+        let editor = &mut self.fe.editor;
+        let cursor = editor.cursor();
+        let header = self.wrap.folds.get_mut().header(cursor.line);
+        if header != cursor.line {
+            let at = Pos::new(header, 0);
+            editor.set_select(at, at);
+        }
+        self.hover = None;
+        self.wrap.goal = None;
+        self.wrap.sync(editor, true);
+    }
+
+    pub(crate) fn restore_folds(&mut self, anchors: Vec<crate::model::FoldAnchor>) {
+        if anchors.is_empty() {
+            return;
+        }
+        let editor = &mut self.fe.editor;
+        let folds = self.wrap.folds.get_mut();
+        folds.ensure(editor, self.lang);
+        folds.restore(editor, anchors);
+        self.wrap.sync(editor, true);
+    }
+
+    pub(crate) fn apply_folding_ranges(&mut self, ranges: Vec<(usize, usize)>) {
+        let editor = &mut self.fe.editor;
+        let folds = self.wrap.folds.get_mut();
+        folds.ensure(editor, self.lang);
+        folds.set_server(editor, ranges);
+        if folds.close_new {
+            self.sync_fold_action();
+        } else {
+            self.wrap.sync(editor, true);
+        }
+    }
+
+    pub(super) fn poll_folds(&mut self) -> bool {
+        let editor = &mut self.fe.editor;
+        let folds = self.wrap.folds.get_mut();
+        if folds.poll(editor, self.lang) {
+            if folds.close_new {
+                self.sync_fold_action();
+            } else {
+                self.wrap.sync(editor, true);
+            }
+            return true;
+        }
+        false
+    }
+
+    pub(crate) fn take_fold_changes(&mut self) -> Option<Vec<crate::model::FoldAnchor>> {
+        let folds = self.wrap.folds.get_mut();
+        if !std::mem::take(&mut folds.dirty) {
+            return None;
+        }
+        folds.ensure(&self.fe.editor, self.lang);
+        Some(folds.saved())
+    }
+
     pub(super) fn visual_rows(&self) -> Vec<VisualRow> {
         self.wrap.rows(&self.fe.editor)
     }

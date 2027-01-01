@@ -45,7 +45,7 @@ impl Ide {
                 if let Some(w) = self.lsp_state.wait.remove(&(srv, id)) {
                     if matches!(w, Wait::Symbols) {
                         self.lsp_state.symbol_replies.push(((srv, id), Err(message)));
-                    } else if !matches!(w, Wait::Completion { .. } | Wait::Hover { .. }) && !message.contains("content modified") {
+                    } else if !matches!(w, Wait::Completion { .. } | Wait::Hover { .. } | Wait::Folds { .. }) && !message.contains("content modified") {
                         self.say(app, &format!("{}: {}", srv.title(), message));
                     }
                 }
@@ -72,6 +72,16 @@ impl Ide {
                 Some(Wait::References { word }) => self.show_references(app, srv, &word, items),
                 _ => {}
             },
+            LspEvent::FoldingRanges { id, ranges } => {
+                if let Some(Wait::Folds { win, path, revision }) = self.lsp_state.wait.remove(&(srv, id)) {
+                    if let Some(window) = app.find_mut::<CodeWindow>(win) {
+                        if window.path() == path && window.editor().fe.editor.revision() == revision {
+                            window.apply_folding_ranges(ranges);
+                            app.request_redraw();
+                        }
+                    }
+                }
+            }
             LspEvent::InlayHints { id, items } => {
                 if let Some(Wait::Hints { path }) = self.lsp_state.wait.remove(&(srv, id)) {
                     self.lsp_state.inlay.insert(path, items);

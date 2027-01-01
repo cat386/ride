@@ -68,6 +68,9 @@ impl Ide {
                     w.set_marks(m.clone());
                 }
                 self.editor_cfg(w.editor_mut());
+                if let Some(anchors) = self.project.as_ref().and_then(|p| p.folds.get(&p.rel(&abs))) {
+                    w.editor_mut().restore_folds(anchors.clone());
+                }
                 self.lsp_state.diags_dirty = true;
                 dialogs::insert(app, w)
             }

@@ -33,7 +33,7 @@ impl Ide {
             if !lsp.is_open(path) {
                 let text = ed.text();
                 lsp.did_open(path, &text);
-                self.lsp_state.docs.insert(path.clone(), DocSync { sent: text, checked: Some(version), changed: None, modified });
+                self.lsp_state.docs.insert(path.clone(), DocSync { sent: text, checked: Some(version), modified, ..DocSync::default() });
                 if *srv == Srv::Toml {
                     self.lsp_state.inlay_want.insert(path.clone());
                 }
@@ -52,6 +52,11 @@ impl Ide {
                 lsp.did_save(path);
             }
             doc.modified = modified;
+            if lsp.ready && lsp.has_folding_ranges && doc.checked == Some(version) && doc.fold_revision != Some(version) {
+                doc.fold_revision = Some(version);
+                let rid = lsp.folding_ranges(path);
+                self.lsp_state.wait.insert((*srv, rid), Wait::Folds { win: *id, path: path.clone(), revision: version.1 });
+            }
         }
         // Закрытые окна.
         for lsp in [self.lsp.as_mut(), self.lsp_toml.as_mut()].into_iter().flatten() {

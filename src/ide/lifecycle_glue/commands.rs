@@ -39,6 +39,9 @@ impl Ide {
         }
         let code = Self::current_window(app).map(|id| app.find::<CodeWindow>(id).is_some()).unwrap_or(false);
         set(app, CM_GOTO, code);
+        set(app, CM_TOGGLE_FOLD, code);
+        set(app, CM_FOLD_ALL, code);
+        set(app, CM_UNFOLD_ALL, code);
         for c in [CM_COMPLETE, CM_GOTO_DEF, CM_FIND_REFS, CM_CODE_ACTIONS, CM_SYMBOL_FILE, CM_RENAME] {
             set(app, c, code && self.any_lsp());
         }

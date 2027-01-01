@@ -38,7 +38,9 @@ pub fn with_bg_of(a: Attr, src: Attr) -> Attr {
 }
 
 /// Ширина полосы номеров строк.
-pub const GUTTER_W: i32 = 7;
+pub const GUTTER_W: i32 = 7 + gutter::FOLD_ICON_CELLS;
+
+mod folds;
 
 /// Цвет класса лексемы на фоне обычного текста `normal`.
 pub fn class_attr(normal: Attr, c: Class) -> Attr {

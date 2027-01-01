@@ -119,6 +119,16 @@ impl View for CodeEditor {
                 let layout = self.wrap.line(ed, li);
                 let fragment = &layout.fragments[visual.part];
                 if highlighted != Some(li) {
+                    if let Some(previous) = highlighted {
+                        if previous + 1 != li {
+                            let mut cache = self.hl_cache.borrow_mut();
+                            if !synced {
+                                cache.sync(self.lang, ed.revision(), || ed.text());
+                                synced = true;
+                            }
+                            state = cache.state_at(li);
+                        }
+                    }
                     let before = state;
                     classes = highlight_line(&layout.chars, &mut state, self.lang);
                     comment_notes.clear();
@@ -182,7 +192,10 @@ impl View for CodeEditor {
                 if visual.part + 1 == layout.fragments.len() && fragment.screen_end() >= left {
                     let eol = layout.chars.len();
                     let x = fragment.screen_end() - left;
-                    if let Some((_, hint)) = self.hints.iter().find(|(line, _)| *line == li) {
+                    if self.fold_mark(li) == Some('+') && w > 0 {
+                        let at = (x + 1).min(w - 1);
+                        b.move_str(at, "…", normal);
+                    } else if let Some((_, hint)) = self.hints.iter().find(|(line, _)| *line == li) {
                         let at = x + 2;
                         if at < w {
                             let dim = if wide { with_fg256(normal, 244) } else { with_fore(normal, 8) };

@@ -9,6 +9,31 @@ impl Ide {
         Self::windows::<CodeWindow>(app).into_iter().any(|id| app.find::<CodeWindow>(id).map(|w| w.editor().fe.editor.modified).unwrap_or(false))
     }
 
+    pub(in crate::ide) fn sync_fold_settings(&mut self, app: &mut Program) {
+        let Some(project) = &mut self.project else { return };
+        let mut changed = false;
+        for id in Self::windows::<CodeWindow>(app) {
+            let Some(window) = app.find_mut::<CodeWindow>(id) else { continue };
+            let path = window.path();
+            if !path.starts_with(&project.dir) {
+                continue;
+            }
+            let Some(anchors) = window.editor_mut().take_fold_changes() else { continue };
+            let path = project.rel(&path);
+            if anchors.is_empty() {
+                changed |= project.folds.remove(&path).is_some();
+            } else if project.folds.get(&path) != Some(&anchors) {
+                project.folds.insert(path, anchors);
+                changed = true;
+            }
+        }
+        if changed {
+            if let Err(error) = project.save() {
+                self.say(app, &error);
+            }
+        }
+    }
+
     pub(in crate::ide) fn save_open_files(&mut self, app: &Program) {
         if let Some(p) = &mut self.project {
             let files: Vec<String> = Self::windows::<CodeWindow>(app)

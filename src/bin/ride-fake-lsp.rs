@@ -209,7 +209,7 @@ fn main() {
                 let offered = p.get("capabilities").and_then(|c| c.get("general")).map(|g| g.strings("positionEncodings")).unwrap_or_default();
                 let enc = if offered.iter().any(|e| e == "utf-32") { "utf-32" } else { "utf-16" };
                 let caps = json::parse(&format!(
-                    r#"{{"positionEncoding":"{}","textDocumentSync":1,"completionProvider":{{"triggerCharacters":[".",":"]}},"hoverProvider":true,"definitionProvider":true,"referencesProvider":true,"inlayHintProvider":true,"documentSymbolProvider":true,"workspaceSymbolProvider":true,"renameProvider":true,"signatureHelpProvider":{{"triggerCharacters":["(",","]}},"codeActionProvider":{{"codeActionKinds":["quickfix"]}}}}"#,
+                    r#"{{"positionEncoding":"{}","textDocumentSync":1,"completionProvider":{{"triggerCharacters":[".",":"]}},"hoverProvider":true,"definitionProvider":true,"referencesProvider":true,"inlayHintProvider":true,"foldingRangeProvider":true,"documentSymbolProvider":true,"workspaceSymbolProvider":true,"renameProvider":true,"signatureHelpProvider":{{"triggerCharacters":["(",","]}},"codeActionProvider":{{"codeActionKinds":["quickfix"]}}}}"#,
                     enc
                 ))
                 .unwrap();
@@ -405,6 +405,26 @@ fn main() {
                     ]));
                 }
                 reply(id.as_ref().unwrap(), Json::Arr(v));
+            }
+            "textDocument/foldingRange" => {
+                let text = docs.get(&doc_uri).map_or("", String::as_str);
+                let mut start = None;
+                let mut ranges = Vec::new();
+                for (line, text) in text.lines().enumerate() {
+                    match text.trim() {
+                        "// LSP fold start" => start = Some(line),
+                        "// LSP fold end" => {
+                            if let Some(first) = start.take() {
+                                ranges.push(Json::obj(vec![
+                                    ("startLine", Json::i(first as i64)),
+                                    ("endLine", Json::i(line as i64)),
+                                ]));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                reply(id.as_ref().unwrap(), Json::Arr(ranges));
             }
             "textDocument/documentSymbol" => {
                 let text = docs.get(&doc_uri).cloned().unwrap_or_default();

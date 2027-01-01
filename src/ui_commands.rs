@@ -49,6 +49,7 @@ pub fn commands() -> Vec<CommandSpec> {
     add(CM_SYMBOL_FILE, tr("Си~м~вол в файле...", "File s~y~mbols..."), kb::ctrl_f(12), "Ctrl+F12", "");
     add(CM_SYMBOL_PROJECT, tr("Символ в п~р~оекте...", "~P~roject symbols..."), ctrl('N'), "Ctrl+N", "");
     add(CM_RENAME, tr("Переимено~в~ать...", "Rena~m~e..."), kb::ctrl_f(6), "Ctrl+F6", "");
+    add(CM_TOGGLE_FOLD, tr("Свернуть / раскрыть б~л~ок", "Toggle code f~o~ld"), kb::ctrl_f(3), "Ctrl+F3", "");
     add(CM_CODE_ACTIONS, tr("~Б~ыстрые исправления", "~Q~uick fixes"), KeyEvent::new(Key::Enter, Mods::ALT), "Alt+Enter", "");
     add(CM_GOTO, tr("~П~ерейти к строке...", "~G~o to line..."), kb::alt('G'), "Alt+G", "");
     add(CM_CHECK, tr("~П~роверить код", "~C~heck code"), kb::alt_f(9), "Alt+F9", "");

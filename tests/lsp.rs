@@ -978,6 +978,25 @@ fn quick_search_previews_both_symbol_modes_and_jumps_on_enter_at_80x24() {
 }
 
 #[test]
+fn code_folding_uses_server_ranges_and_reveals_the_destination_at_80x24() {
+    let mut t = T::with_size("server_folding", 80, 24);
+    let text = "// LSP fold start\nconst LSP_HIDDEN_FIRST: i32 = 1;\nconst LSP_HIDDEN_SECOND: i32 = 2;\n// LSP fold end\nconst LSP_VISIBLE: i32 = 3;\n";
+    t.app.find_mut::<CodeWindow>(t.win).unwrap().editor_mut().replace_text(text);
+    t.goto(1, 1);
+    assert!(t.wait(|t| t.app.screen_text().contains("➖│// LSP fold start")), "{}", t.app.screen_text());
+    t.key(kb::ctrl_f(3));
+    let screen = t.app.screen_text();
+    assert!(screen.contains("➕│// LSP fold start") && screen.contains("LSP_VISIBLE"), "{screen}");
+    assert!(!screen.contains("LSP_HIDDEN_FIRST"), "{screen}");
+
+    t.ide.open_file(&mut t.app, &t.file, Some((3, 7)));
+    t.pump();
+    assert_eq!(t.ed().fe.editor.cursor(), Pos::new(2, 6));
+    assert!(t.app.screen_text().contains("LSP_HIDDEN_SECOND"));
+    assert_eq!(t.ed().fe.editor.text(), text);
+}
+
+#[test]
 fn quick_search_file_outline_follows_cursor_collapses_and_filters_at_80x24() {
     let mut t = T::with_size("file_outline", 80, 24);
     let source = "fn earlier() {}\nmod outer {\n    fn sibling() {}\n    fn nested() {\n        let sample = 42;\n    }\n}\nfn later() {}\n";

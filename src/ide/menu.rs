@@ -99,6 +99,7 @@ pub fn menu_bar() -> Menu {
                 .command(CM_GOTO_DEF)
                 .command(CM_FIND_REFS)
                 .command(CM_NAV_BACK)
+                .command(CM_TOGGLE_FOLD)
                 .command(CM_CODE_ACTIONS)
                 .command(CM_RENAME),
         )

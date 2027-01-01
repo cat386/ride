@@ -41,6 +41,7 @@ pub struct DocSync {
     sent: String,
     /// Окно и ревизия последнего текста, сверенного с сервером.
     checked: Option<(ViewId, u64)>,
+    fold_revision: Option<(ViewId, u64)>,
     /// Когда обнаружена ещё не сверенная ревизия.
     changed: Option<Instant>,
     /// Флаг «изменён» на прошлой проверке (true → false значит «сохранён»).
@@ -133,6 +134,7 @@ pub enum Wait {
     Hints {
         path: PathBuf,
     },
+    Folds { win: ViewId, path: PathBuf, revision: u64 },
     /// Быстрые исправления.
     Actions,
     /// Символы файла или (`project`) проекта.

@@ -60,6 +60,7 @@ impl Ide {
         for c in [self.lsp.take(), self.lsp_toml.take()].into_iter().flatten() {
             c.stop();
         }
+        self.sync_fold_settings(app);
         self.save_open_files(app);
         if !self.headless {
             self.cfg.save();

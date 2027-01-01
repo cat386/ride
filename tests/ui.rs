@@ -110,6 +110,193 @@ impl T {
 }
 
 #[test]
+fn compact_code_folding_uses_gutter_keyboard_and_reveals_nested_targets() {
+    let mut t = T::compact("folding");
+    let file = t.dir.join("src/main.rs");
+    let source = "fn outer() {\n    if true {\n        let hidden_nested = 42;\n    }\n    let outer_body = 7;\n}\nfn after() {}\n";
+    std::fs::write(&file, source).unwrap();
+    let id = t.ide.open_file(&mut t.app, &file, None).unwrap();
+    t.pump();
+
+    use emojis_rs::{EMOJI_MINUS, EMOJI_PLUS};
+
+    let project = t.ide.project.as_mut().unwrap();
+    project.breakpoints.push((project.rel(&file), 2));
+    t.pump();
+    let gutter = t.screen().lines().enumerate().find_map(|(y, row)| {
+        let (before, after) = row.split_once(EMOJI_MINUS)?;
+        after.starts_with("│    if true").then(|| Point::new(tvision::text::str_width(before) as i32, y as i32))
+    }).unwrap_or_else(|| panic!("{}", t.screen()));
+    let check_gutter = |t: &T, icon: &str| {
+        let screen = t.app.screen();
+        let (x, y) = (gutter.x as usize, gutter.y as usize);
+        assert_eq!(screen.get(x - 6, y).ch, '♦');
+        assert_eq!(screen.get(x - 1, y).ch, '2');
+        assert_eq!(screen.get(x, y).ch, icon.chars().next().unwrap());
+        assert!(screen.get(x + 1, y).is_wide_tail());
+        assert_eq!(screen.get(x + 2, y).ch, '│');
+    };
+    check_gutter(&t, EMOJI_MINUS);
+    for (cell, icon) in [(0, EMOJI_PLUS), (1, EMOJI_MINUS), (1, EMOJI_PLUS)] {
+        let pos = gutter + Point::new(cell, 0);
+        let mouse = MouseEvent { pos, buttons: tvision::event::MB_LEFT, double: false, mods: Mods::NONE, wheel: 0 };
+        t.app.put_event(Event::MouseDown(mouse));
+        t.app.put_event(Event::MouseUp(mouse));
+        t.pump();
+        check_gutter(&t, icon);
+        assert_eq!(t.screen().contains("hidden_nested"), icon == EMOJI_MINUS);
+    }
+    assert!(t.screen().contains("➕│    if true { …"), "{}", t.screen());
+    assert!(t.screen().contains("outer_body"));
+
+    t.key(kb::ctrl_f(3));
+    assert!(t.screen().contains("➕│fn outer() { …"), "{}", t.screen());
+    assert!(!t.screen().contains("outer_body"));
+    t.key(kb::key(Key::Down));
+    assert_eq!(t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor.cursor().line, 6);
+
+    t.ide.open_file(&mut t.app, &file, Some((3, 13)));
+    t.pump();
+    let window = t.app.find::<CodeWindow>(id).unwrap();
+    assert_eq!(window.editor().fe.editor.cursor(), Pos::new(2, 12));
+    assert_eq!(window.editor().fe.editor.text(), source);
+    assert!(!window.editor().fe.editor.modified);
+    assert!(t.screen().contains("hidden_nested") && t.screen().contains("outer_body"));
+}
+
+#[test]
+fn compact_code_folding_finds_comments_and_blocks_in_large_files_without_lsp() {
+    let mut t = T::compact("folding_large");
+    let file = t.dir.join("src/main.rs");
+    let source = format!("/* documentation\n   comment_body {{ ignored }}\n*/\nstruct Record {{\n    field: u32,\n}}\n{}", "const LINE: i32 = 0;\n".repeat(3_000));
+    std::fs::write(&file, &source).unwrap();
+    let id = t.ide.open_file(&mut t.app, &file, None).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !t.screen().contains("➖│/* documentation") {
+        assert!(std::time::Instant::now() < deadline, "{}", t.screen());
+        t.pump();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    t.key(kb::ctrl_f(3));
+    assert!(!t.screen().contains("comment_body"));
+    assert!(t.screen().contains("➖│struct Record"), "{}", t.screen());
+    t.key(kb::key(Key::Down));
+    t.key(kb::ctrl_f(3));
+    assert!(t.screen().contains("➕│struct Record") && !t.screen().contains("field: u32"), "{}", t.screen());
+    assert_eq!(t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor.text(), source);
+}
+
+#[test]
+fn compact_code_folding_survives_restart_and_ignores_ambiguous_anchors() {
+    let mut t = T::compact("persist_folding");
+    let file = t.dir.join("src/main.rs");
+    let header = format!("fn long_signature({}: u8) {{", "parameter_".repeat(10));
+    let source = format!("{header}\n    let wrapped_body = 42;\n}}\nfn after() {{}}\n");
+    std::fs::write(&file, &source).unwrap();
+    let id = t.ide.open_file(&mut t.app, &file, None).unwrap();
+    t.pump();
+    t.key(kb::ctrl_f(3));
+    assert!(t.screen().contains("➕│fn long_signature(") && t.screen().contains('…'), "{}", t.screen());
+    assert!(!t.screen().contains("wrapped_body"));
+    assert!(t.screen().contains("fn after"));
+    assert_eq!(t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor.text(), source);
+    let project_file = t.ide.project.as_ref().unwrap().file();
+    t.ide.shutdown(&mut t.app);
+
+    let start = |wrap_lines| {
+        let mut backend = HeadlessBackend::new(80, 24);
+        backend.esc_budget = 0;
+        let mut app = Program::new(Box::new(backend), Some(menu_bar()), Some(status_line()));
+        let cfg = Config { language: tvision::locale::Language::Ru, lsp_enabled: false, wrap_lines, ..Config::default() };
+        let mut ide = Ide::new(cfg, true);
+        ide.startup(&mut app, vec![project_file.display().to_string()]);
+        app.pump(&mut ide);
+        (app, ide)
+    };
+    let (app, _) = start(false);
+    let screen = app.screen_text();
+    assert!(screen.contains("➕│fn long_signature("), "{screen}");
+    assert!(!screen.contains("wrapped_body"), "{screen}");
+    assert!(screen.contains("fn after"));
+
+    std::fs::write(&file, format!("{source}{source}")).unwrap();
+    let (app, _) = start(true);
+    let screen = app.screen_text();
+    assert!(!screen.contains("➕│fn long_signature("), "{screen}");
+    assert!(screen.contains("wrapped_body"), "{screen}");
+}
+
+#[test]
+fn compact_folding_context_menu_persists_all_nested_folds_and_preserves_cursor() {
+    let mut t = T::compact("fold_all_menu");
+    let file = t.dir.join("src/main.rs");
+    let source = "fn outer() {\n    if true {\n        let inner_body = 1;\n    }\n    let outer_body = 2;\n}\nfn sibling() {\n    let sibling_body = 3;\n}\n";
+    std::fs::write(&file, source).unwrap();
+    let id = t.ide.open_file(&mut t.app, &file, Some((3, 15))).unwrap();
+    t.pump();
+
+    let context = KeyEvent::new(Key::F(10), Mods::SHIFT);
+    t.key(context);
+    assert!(t.screen().contains("Свернуть все") && t.screen().contains("Развернуть все"), "{}", t.screen());
+    t.key(kb::key(Key::Char('с')));
+    let folded = t.screen();
+    assert!(folded.contains("➕│fn outer()") && folded.contains("➕│fn sibling()"), "{folded}");
+    assert!(!folded.contains("inner_body") && !folded.contains("sibling_body"), "{folded}");
+    assert_eq!(t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor.cursor(), Pos::new(0, 0));
+
+    let project = t.ide.project.as_ref().unwrap().file();
+    t.ide.shutdown(&mut t.app);
+    let restart = |t: &mut T| {
+        let mut backend = HeadlessBackend::new(80, 24);
+        backend.esc_budget = 0;
+        t.app = Program::new(Box::new(backend), Some(menu_bar()), Some(status_line()));
+        t.ide = Ide::new(Config { language: tvision::locale::Language::Ru, lsp_enabled: false, ..Config::default() }, true);
+        t.ide.startup(&mut t.app, vec![project.display().to_string()]);
+        t.pump();
+    };
+    restart(&mut t);
+    assert!(t.screen().contains("➕│fn outer()") && t.screen().contains("➕│fn sibling()"), "{}", t.screen());
+    t.key(kb::ctrl_f(3));
+    assert!(t.screen().contains("➕│    if true") && !t.screen().contains("inner_body"), "{}", t.screen());
+
+    let id = t.ide.open_file(&mut t.app, &file, Some((2, 7))).unwrap();
+    let cursor = t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor.cursor();
+    t.key(context);
+    t.key(kb::key(Key::Char('р')));
+    let unfolded = t.screen();
+    assert!(unfolded.contains("inner_body") && unfolded.contains("sibling_body"), "{unfolded}");
+    let editor = &t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor;
+    assert_eq!(editor.cursor(), cursor);
+    assert_eq!(editor.text(), source);
+    assert!(!editor.modified);
+
+    t.ide.shutdown(&mut t.app);
+    restart(&mut t);
+    assert!(t.screen().contains("inner_body") && t.screen().contains("sibling_body"), "{}", t.screen());
+    assert!(!std::fs::read_to_string(project).unwrap().contains("folds:"));
+}
+
+#[test]
+fn compact_fold_all_applies_to_ranges_from_background_scan() {
+    let mut t = T::compact("fold_all_pending");
+    let file = t.dir.join("src/main.rs");
+    let source = format!("fn outer() {{\n    let background_body = 1;\n}}\n{}", "const LINE: i32 = 0;\n".repeat(3_000));
+    std::fs::write(&file, source).unwrap();
+    let id = t.ide.open_file(&mut t.app, &file, Some((2, 9))).unwrap();
+    t.cmd(CM_FOLD_ALL);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !t.screen().contains("➕│fn outer()") {
+        assert!(std::time::Instant::now() < deadline, "{}", t.screen());
+        t.pump();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(!t.screen().contains("background_body"), "{}", t.screen());
+    assert_eq!(t.app.find::<CodeWindow>(id).unwrap().editor().fe.editor.cursor(), Pos::new(0, 0));
+    t.cmd(CM_UNFOLD_ALL);
+    assert!(t.screen().contains("background_body"), "{}", t.screen());
+}
+
+#[test]
 fn closing_project_preserves_untitled_document_when_save_is_cancelled() {
     let mut t = T::new("close_untitled_cancel");
     let id = t.ide.open_file(&mut t.app, std::path::Path::new(""), None).unwrap();

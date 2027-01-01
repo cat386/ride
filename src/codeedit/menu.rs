@@ -27,6 +27,9 @@ pub fn context_menu() -> Menu {
         .separator()
         .command(CM_CODE_ACTIONS)
         .item_key(tr("Пере~и~меновать...", "Rena~m~e..."), CM_RENAME, rename.key, rename.shortcut)
+        .separator()
+        .item(tr("~С~вернуть все", "~F~old All"), CM_FOLD_ALL)
+        .item(tr("~Р~азвернуть все", "~U~nfold All"), CM_UNFOLD_ALL)
 }
 
 impl CodeEditor {

@@ -222,6 +222,9 @@ pub(crate) const CM_PROJECT_NOTE_GOTO: u16 = 1296;
 pub const CM_SHOW_SEARCH_RESULTS: u16 = 233;
 /// Вернуться к последнему активному окну редактора.
 pub const CM_FOCUS_EDITOR: u16 = 234;
+pub const CM_TOGGLE_FOLD: u16 = 235;
+pub const CM_FOLD_ALL: u16 = 236;
+pub const CM_UNFOLD_ALL: u16 = 237;
 pub(crate) const CM_TEST_GOTO: u16 = 1293;
 
 /// «Пустое» оповещение: его никто не обрабатывает, но после любого события

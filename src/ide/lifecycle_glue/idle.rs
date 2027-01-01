@@ -8,6 +8,10 @@ impl Ide {
         self.remember_editor(app);
         MenuClock::sync(app);
         self.sync_layout(app);
+        if Self::current_window(app).and_then(|id| app.find_mut::<CodeWindow>(id)).is_some_and(CodeWindow::poll_folds) {
+            app.request_redraw();
+        }
+        self.sync_fold_settings(app);
         self.poll_job(app);
         self.refresh_build_window(app);
         self.poll_metadata(app);

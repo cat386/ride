@@ -26,6 +26,7 @@ pub enum ReqKind {
     Definition,
     References,
     InlayHint,
+    FoldingRange,
     CodeAction,
     DocumentSymbol,
     WorkspaceSymbol,
@@ -63,6 +64,7 @@ pub struct LspClient {
     pub stderr_tail: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     /// Сервер умеет подсказки в тексте (`inlayHintProvider`).
     pub has_inlay_hints: bool,
+    pub(crate) has_folding_ranges: bool,
     /// Сервер умеет быстрые исправления (`codeActionProvider`).
     pub has_code_actions: bool,
     /// Сервер умеет всплывающие подсказки (`hoverProvider`).
@@ -216,6 +218,7 @@ impl LspClient {
             progress: HashMap::new(),
             stderr_tail: tail,
             has_inlay_hints: false,
+            has_folding_ranges: false,
             has_code_actions: false,
             has_hover: false,
         };
@@ -236,6 +239,7 @@ impl LspClient {
                 "references": {},
                 "hover": {"contentFormat": ["markdown", "plaintext"]},
                 "inlayHint": {"dynamicRegistration": false},
+                "foldingRange": {"lineFoldingOnly": true},
                 "documentSymbol": {"hierarchicalDocumentSymbolSupport": true},
                 "rename": {"prepareSupport": false},
                 "signatureHelp": {"signatureInformation": {"parameterInformation": {"labelOffsetSupport": true}}},
@@ -446,6 +450,10 @@ impl LspClient {
     }
 
     /// Символы документа (иерархия или плоский список).
+    pub(crate) fn folding_ranges(&mut self, path: &Path) -> i64 {
+        self.request("textDocument/foldingRange", Json::obj(vec![("textDocument", Self::doc_id(path))]), ReqKind::FoldingRange)
+    }
+
     pub fn document_symbols(&mut self, p: &Path) -> i64 {
         let id = self.request("textDocument/documentSymbol", Json::obj(vec![("textDocument", Self::doc_id(p))]), ReqKind::DocumentSymbol);
         self.symbol_files.insert(id, p.to_path_buf());
@@ -585,6 +593,7 @@ impl LspClient {
                 };
                 let has = |k: &str| matches!(caps.get(k), Some(Json::Bool(true)) | Some(Json::Obj(_)));
                 self.has_inlay_hints = has("inlayHintProvider");
+                self.has_folding_ranges = has("foldingRangeProvider");
                 self.has_code_actions = has("codeActionProvider");
                 self.has_hover = has("hoverProvider");
                 self.ready = true;
@@ -605,6 +614,17 @@ impl LspClient {
             }
             ReqKind::CompletionResolve => out.push(LspEvent::CompletionResolved { id, edits: parse_text_edits(result.arr("additionalTextEdits")) }),
             ReqKind::Definition | ReqKind::References => out.push(LspEvent::Locations { id, items: parse_locations(&result) }),
+            ReqKind::FoldingRange => {
+                let ranges = match &result {
+                    Json::Arr(items) => items.iter().filter_map(|item| {
+                        let start = usize::try_from(item.get("startLine")?.as_i64()?).ok()?;
+                        let end = usize::try_from(item.get("endLine")?.as_i64()?).ok()?;
+                        (start < end).then_some((start, end))
+                    }).collect(),
+                    _ => Vec::new(),
+                };
+                out.push(LspEvent::FoldingRanges { id, ranges });
+            }
             ReqKind::InlayHint => out.push(LspEvent::InlayHints { id, items: parse_inlay_hints(&result) }),
             ReqKind::CodeAction => out.push(LspEvent::CodeActions { id, items: parse_code_actions(&result) }),
             ReqKind::DocumentSymbol => {

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use crate::toolwins::MsgKind;
 
-use super::{disk_stamp, CodeEditor, Gutter, GUTTER_W};
+use super::{disk_stamp, gutter::fold_columns, CodeEditor, Gutter, GUTTER_W};
 
 /// Окно редактора кода.
 pub struct CodeWindow {
@@ -65,6 +65,35 @@ impl CodeWindow {
         e.track_cursor(true);
         let editor = self.editor_mut();
         editor.wrap.sync(&mut editor.fe.editor, true);
+        self.sync();
+    }
+
+    pub(crate) fn toggle_fold(&mut self, line: usize, nearest: bool) -> bool {
+        let changed = self.editor_mut().toggle_fold(line, nearest);
+        if changed {
+            self.sync();
+        }
+        changed
+    }
+
+    pub(crate) fn set_all_folds(&mut self, close: bool) -> bool {
+        let changed = self.editor_mut().set_all_folds(close);
+        if changed {
+            self.sync();
+        }
+        changed
+    }
+
+    pub(crate) fn poll_folds(&mut self) -> bool {
+        if self.editor_mut().poll_folds() {
+            self.sync();
+            return true;
+        }
+        false
+    }
+
+    pub(crate) fn apply_folding_ranges(&mut self, ranges: Vec<(usize, usize)>) {
+        self.editor_mut().apply_folding_ranges(ranges);
         self.sync();
     }
 
@@ -148,7 +177,7 @@ impl View for CodeWindow {
     fn draw(&self, dc: &mut DrawCtx) {
         if let Some(gutter) = self.win.group.find::<Gutter>(self.gutter_id) {
             let rows = self.editor().visual_rows();
-            gutter.visual.replace(rows.into_iter().map(|row| (row.line, row.part == 0)).collect());
+            gutter.visual.replace(rows.into_iter().map(|row| (row.line, row.part == 0, self.editor().fold_mark(row.line))).collect());
         }
         self.win.draw_window(dc);
     }
@@ -169,6 +198,19 @@ impl View for CodeWindow {
         {
             ev.clear();
             return;
+        }
+        if let Event::MouseDown(mouse) = ev {
+            if mouse.buttons & tvision::event::MB_LEFT != 0 && self.vs().is_active() {
+                let local = self.vs().make_local(mouse.pos);
+                if fold_columns(GUTTER_W).contains(&(local.x - 1)) && local.y > 0 {
+                    if let Some(row) = self.editor().visual_rows().get((local.y - 1) as usize) {
+                        if row.part == 0 && self.toggle_fold(row.line, false) {
+                            ev.clear();
+                            return;
+                        }
+                    }
+                }
+            }
         }
         let width = self.editor().vs().size.x;
         self.win.handle_window_event(ev, ctx);

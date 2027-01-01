@@ -1,7 +1,7 @@
 //! Проект RIDE: каталог с `Cargo.toml` и состояние среды в
 //! `.ride/project.yaml` (открытые файлы, параметры сборки, точки останова).
 
-use std::path::{Path, PathBuf};
+use std::{collections::BTreeMap, path::{Path, PathBuf}};
 
 use crate::json::Json;
 
@@ -13,6 +13,9 @@ pub const STATE_DIR: &str = ".ride";
 pub const PROJECT_FILE: &str = "project.yaml";
 /// Значение поля `format` в файле проекта.
 const FORMAT: &str = "ride-project";
+
+/// Строки начала и конца свёрнутого блока.
+pub type FoldAnchor = (String, String);
 
 /// Проект RIDE.
 #[derive(Clone, Debug)]
@@ -29,6 +32,7 @@ pub struct Project {
     pub build: BuildOptions,
     /// Точки останова: (путь от каталога проекта через «/», строка с 1).
     pub breakpoints: Vec<(String, usize)>,
+    pub(crate) folds: BTreeMap<String, Vec<FoldAnchor>>,
 }
 
 impl Project {
@@ -81,6 +85,13 @@ impl Project {
                 let list: Vec<String> = self.breakpoints.iter().map(|(f, l)| format!("{f}:{l}")).collect();
                 v.push(("breakpoints".into(), Json::from_strings(&list)));
             }
+            if !self.folds.is_empty() {
+                let files = self.folds.iter().map(|(file, blocks)| {
+                    let blocks = blocks.iter().map(|(start, end)| Json::obj(vec![("start", Json::s(start)), ("end", Json::s(end))])).collect();
+                    Json::obj(vec![("file", Json::s(file)), ("blocks", Json::Arr(blocks))])
+                }).collect();
+                v.push(("folds".into(), Json::Arr(files)));
+            }
             if let Some((file, line, col)) = &self.cursor {
                 v.push((
                     "cursor".into(),
@@ -115,6 +126,13 @@ impl Project {
             open_files: j.strings("open_files"),
             cursor,
             build: BuildOptions::from_json(j.get("build").unwrap_or(&Json::Null)),
+            folds: j.arr("folds").iter().filter_map(|entry| {
+                let file = entry.str("file");
+                let blocks: Vec<_> = entry.arr("blocks").iter().filter_map(|block| {
+                    Some((block.get("start")?.as_str()?.into(), block.get("end")?.as_str()?.into()))
+                }).collect();
+                (!file.is_empty() && !blocks.is_empty()).then_some((file, blocks))
+            }).collect(),
             breakpoints: j
                 .strings("breakpoints")
                 .iter()
@@ -179,6 +197,7 @@ impl Project {
             cursor: None,
             build: BuildOptions::default(),
             breakpoints: Vec::new(),
+            folds: Default::default(),
         };
         p.save()?;
         Ok(p)
@@ -206,7 +225,7 @@ impl Project {
             .and_then(|f| f.strip_prefix(&dir).ok().map(|r| r.to_string_lossy().replace('\\', "/")))
             .map(|f| vec![f])
             .unwrap_or_default();
-        let p = Project { dir, name, open_files, cursor: None, build: BuildOptions::default(), breakpoints: Vec::new() };
+        let p = Project { dir, name, open_files, cursor: None, build: BuildOptions::default(), breakpoints: Vec::new(), folds: Default::default() };
         if p.file().exists() {
             return Err(crate::ui_format!("файл проекта {} уже есть", "project file {} already exists", p.file().display()));
         }

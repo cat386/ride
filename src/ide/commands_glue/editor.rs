@@ -8,6 +8,23 @@ impl Ide {
     /// `false` — команда не из этой группы.
     pub(in crate::ide::commands_glue) fn command_editor(&mut self, app: &mut Program, c: u16, info: &Info) -> bool {
         match c {
+            CM_TOGGLE_FOLD => {
+                if let Some(window) = Self::current_window(app).and_then(|id| app.find_mut::<CodeWindow>(id)) {
+                    let line = window.editor().fe.editor.cursor().line;
+                    if window.toggle_fold(line, true) {
+                        app.request_redraw();
+                    }
+                }
+                true
+            }
+            CM_FOLD_ALL | CM_UNFOLD_ALL => {
+                if let Some(window) = Self::current_window(app).and_then(|id| app.find_mut::<CodeWindow>(id)) {
+                    if window.set_all_folds(c == CM_FOLD_ALL) {
+                        app.request_redraw();
+                    }
+                }
+                true
+            }
             CM_CANCEL_SEARCH => {
                 self.cancel_file_search(app);
                 true

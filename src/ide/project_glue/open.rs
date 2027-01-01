@@ -21,6 +21,7 @@ impl Ide {
                 _ => return false,
             }
         }
+        self.sync_fold_settings(app);
         self.save_open_files(app);
         self.search = None;
         if let Some(id) = self.build_window.take() {

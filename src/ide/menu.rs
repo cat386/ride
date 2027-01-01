@@ -19,11 +19,26 @@ pub fn menu_bar() -> Menu {
         .submenu(
             tr("~Ф~айл", "~F~ile"),
             Menu::new()
-                .item(tr("~Н~овый проект...", "~N~ew project..."), CM_NEW_PROJECT)
-                .item(tr("~О~ткрыть проект...", "Open pro~j~ect..."), CM_OPEN_PROJECT)
-                .item(tr("~К~лонировать репозиторий...", "~C~lone repository..."), CM_GIT_CLONE)
-                .item(tr("Н~е~давние проекты...", "~R~ecent projects..."), CM_RECENT)
-                .item(tr("~З~акрыть проект", "C~l~ose project"), CM_CLOSE_PROJECT)
+                .item(
+                    tr("~Н~овый проект...", "~N~ew project..."),
+                    CM_NEW_PROJECT,
+                )
+                .item(
+                    tr("~О~ткрыть проект...", "Open pro~j~ect..."),
+                    CM_OPEN_PROJECT,
+                )
+                .item(
+                    tr("~К~лонировать репозиторий...", "~C~lone repository..."),
+                    CM_GIT_CLONE,
+                )
+                .item(
+                    tr("Н~е~давние проекты...", "~R~ecent projects..."),
+                    CM_RECENT,
+                )
+                .item(
+                    tr("~З~акрыть проект", "C~l~ose project"),
+                    CM_CLOSE_PROJECT,
+                )
                 .separator()
                 .item(tr("Новый ~ф~айл", "New f~i~le"), cm::NEW)
                 .command(cm::OPEN)
@@ -35,7 +50,12 @@ pub fn menu_bar() -> Menu {
                 .separator()
                 .item(tr("~П~араметры среды...", "S~e~ttings..."), CM_OPTIONS)
                 .separator()
-                .item_key(tr("В~ы~ход", "E~x~it"), cm::QUIT, kb::ALT_X, "Alt+X"),
+                .item_key(
+                    tr("В~ы~ход", "E~x~it"),
+                    cm::QUIT,
+                    kb::ALT_X,
+                    "Alt+X",
+                ),
         )
         .submenu(
             tr("~П~равка", "~E~dit"),
@@ -57,14 +77,23 @@ pub fn menu_bar() -> Menu {
                 .command(cm::SEARCH_AGAIN)
                 .separator()
                 .command(CM_GOTO)
-                .item(tr("Найти в ~ф~айлах...", "Find in f~i~les..."), CM_FIND_FILES)
-                .item(tr("Заменить в фа~й~лах...", "Replace in file~s~..."), CM_REPLACE_FILES)
+                .item(
+                    tr("Найти в ~ф~айлах...", "Find in f~i~les..."),
+                    CM_FIND_FILES,
+                )
+                .item(
+                    tr("Заменить в фа~й~лах...", "Replace in file~s~..."),
+                    CM_REPLACE_FILES,
+                )
                 .item(tr("Остановить поиск", "Stop search"), CM_CANCEL_SEARCH)
                 .command(CM_GOTO_FILE)
                 .command(CM_SYMBOL_FILE)
                 .command(CM_SYMBOL_PROJECT)
                 .separator()
-                .item(tr("~T~ODO и FIX...", "~T~ODO and FIX..."), CM_PROJECT_NOTES)
+                .item(
+                    tr("~T~ODO и FIX...", "~T~ODO and FIX..."),
+                    CM_PROJECT_NOTES,
+                )
                 .separator()
                 .command(CM_COMPLETE)
                 .command(CM_GOTO_DEF)
@@ -74,18 +103,27 @@ pub fn menu_bar() -> Menu {
                 .command(CM_RENAME),
         )
         .submenu(
-            tr("С~е~рверы LSP", "LSP ser~v~ers"),
-            Menu::new()
-                .item(tr("~Д~иагностика", "~D~iagnostics"), CM_DIAGNOSTICS)
-                .item(tr("~П~ерезапустить серверы", "~R~estart servers"), CM_LSP_RESTART),
-        )
-        .submenu(
             tr("Проек~т~", "~P~roject"),
             Menu::new()
                 .command(CM_SHOW_PROJECT)
-                .item(tr("~З~ависимости...", "~D~ependencies..."), CM_DEPENDENCIES)
+                .item(
+                    tr("~З~ависимости...", "~D~ependencies..."),
+                    CM_DEPENDENCIES,
+                )
                 .separator()
-                .submenu("~G~it", git_glue::menu()),
+                .submenu("~G~it", git_glue::menu())
+                .separator()
+                .item(
+                    tr(
+                        "~Д~иагностика LSP серверов",
+                        "~D~iagnostics LSP servers",
+                    ),
+                    CM_DIAGNOSTICS,
+                )
+                .item(
+                    tr("~П~ерезапустить серверы LSP", "~R~estart LSP servers"),
+                    CM_LSP_RESTART,
+                ),
         )
         .submenu(
             tr("~С~борка", "~B~uild"),
@@ -100,12 +138,18 @@ pub fn menu_bar() -> Menu {
                 //.command(CM_BREAKPOINT)
                 //.item("~У~брать точки останова", CM_BREAKPOINTS_CLEAR)
                 .separator()
-                .item(tr("Параметры с~б~орки...", "Build ~o~ptions..."), CM_BUILD_OPTS)
+                .item(
+                    tr("Параметры с~б~орки...", "Build ~o~ptions..."),
+                    CM_BUILD_OPTS,
+                )
                 .item(tr("О~ч~истить сборку", "C~l~ean build"), CM_CLEAN)
                 .separator()
                 .item(tr("Запустить ~т~есты", "Run ~t~ests"), CM_TEST)
                 .command(CM_TEST_RESULTS)
-                .item(tr("Повторить ~у~павшие тесты", "Rerun fa~i~led tests"), CM_TEST_FAILED)
+                .item(
+                    tr("Повторить ~у~павшие тесты", "Rerun fa~i~led tests"),
+                    CM_TEST_FAILED,
+                )
                 .command(CM_TEST_HERE)
                 .command(CM_TEST_AGAIN)
                 .separator()
@@ -120,7 +164,10 @@ pub fn menu_bar() -> Menu {
                 .command(CM_DEBUG_WINDOW)
                 .command(CM_BREAKPOINT)
                 .separator()
-                .item(tr("~У~брать точки останова", "~R~emove breakpoints"), CM_BREAKPOINTS_CLEAR)
+                .item(
+                    tr("~У~брать точки останова", "~R~emove breakpoints"),
+                    CM_BREAKPOINTS_CLEAR,
+                )
                 .separator()
                 .command(CM_DEBUG_CONTINUE)
                 .command(CM_DEBUG_NEXT)
@@ -152,26 +199,47 @@ pub fn menu_bar() -> Menu {
                         .command(CM_TEST_RESULTS)
                         .command(CM_DEBUG_WINDOW),
                 )
-                .item(tr("Раскладка по ~у~молчанию", "~D~efault layout"), CM_LAYOUT)
+                .item(
+                    tr("Раскладка по ~у~молчанию", "~D~efault layout"),
+                    CM_LAYOUT,
+                )
                 .separator()
                 .item(tr("~М~озаика", "T~i~le"), cm::TILE)
                 .item(tr("~К~аскад", "Ca~s~cade"), cm::CASCADE)
                 .item_key(tr("Сле~д~ующее", "~N~ext"), cm::NEXT, kb::F6, "F6")
-                .item_key(tr("Пр~е~дыдущее", "Pre~v~ious"), cm::PREV, kb::SHIFT_F6, "Shift+F6")
+                .item_key(
+                    tr("Пр~е~дыдущее", "Pre~v~ious"),
+                    cm::PREV,
+                    kb::SHIFT_F6,
+                    "Shift+F6",
+                )
                 .item_key(
                     tr("Размер/переме~щ~ение", "Resi~z~e / move"),
                     cm::RESIZE,
                     kb::CTRL_F5,
                     "Ctrl+F5",
                 )
-                .item_key(tr("Р~а~звернуть", "Ma~x~imize"), cm::ZOOM, kb::F5, "F5")
+                .item_key(
+                    tr("Р~а~звернуть", "Ma~x~imize"),
+                    cm::ZOOM,
+                    kb::F5,
+                    "F5",
+                )
                 .command(cm::CLOSE)
-                .item(tr("Закрыть ~в~се окна", "Close ~a~ll windows"), cm::CLOSE_ALL),
+                .item(
+                    tr("Закрыть ~в~се окна", "Close ~a~ll windows"),
+                    cm::CLOSE_ALL,
+                ),
         )
         .submenu(
             tr("Спр~а~вка", "~H~elp"),
             Menu::new()
-                .item_key(tr("~С~одержание", "~C~ontents"), cm::HELP, kb::F1, "F1")
+                .item_key(
+                    tr("~С~одержание", "~C~ontents"),
+                    cm::HELP,
+                    kb::F1,
+                    "F1",
+                )
                 .item(tr("~К~лавиши", "~K~eyboard shortcuts"), CM_KEYS)
                 .item(tr("~О~ RIDE", "~A~bout RIDE"), CM_ABOUT),
         )
@@ -238,7 +306,8 @@ fn status_line_for(stepping: bool, stoppable: bool) -> Vec<StatusDef> {
         StatusItem::new("", kb::alt('G'), CM_GOTO),
         StatusItem::new(tr("~F8~ Ошибка", "~F8~ Error"), kb::f(8), CM_NEXT_ERR),
     ];
-    let mut debugger = vec![hint_item(tr("~Enter~ К кадру", "~Enter~ Frame")), back()];
+    let mut debugger =
+        vec![hint_item(tr("~Enter~ К кадру", "~Enter~ Frame")), back()];
     if stoppable {
         let stop = short_status(CM_DEBUG_STOP, tr("Стоп", "Stop"));
         let actions = if stepping {
@@ -275,10 +344,26 @@ fn status_line_for(stepping: bool, stoppable: bool) -> Vec<StatusDef> {
                 back(),
             ]),
         ),
-        tool(HC_MESSAGES, &[tr("~Enter~ К месту ошибки", "~Enter~ Go to error")]),
-        tool(HC_PROBLEMS, &[tr("~Enter~ К месту ошибки", "~Enter~ Go to error"), tr("~Tab~ Фильтр", "~Tab~ Filter")]),
+        tool(
+            HC_MESSAGES,
+            &[tr("~Enter~ К месту ошибки", "~Enter~ Go to error")],
+        ),
+        tool(
+            HC_PROBLEMS,
+            &[
+                tr("~Enter~ К месту ошибки", "~Enter~ Go to error"),
+                tr("~Tab~ Фильтр", "~Tab~ Filter"),
+            ],
+        ),
         tool(HC_SEARCH_RESULTS, &["", tr("~Пробел~ Группа", "~Space~ Group")]),
-        tool(HC_TEST_RESULTS, &["", tr("~Пробел~ Группа", "~Space~ Group"), tr("~Tab~ Фильтр", "~Tab~ Filter")]),
+        tool(
+            HC_TEST_RESULTS,
+            &[
+                "",
+                tr("~Пробел~ Группа", "~Space~ Group"),
+                tr("~Tab~ Фильтр", "~Tab~ Filter"),
+            ],
+        ),
         StatusDef::range(HC_DEBUG_WINDOW, HC_DEBUG_WINDOW, with(debugger)),
         StatusDef::range(HC_QUICK_SEARCH, HC_QUICK_SEARCH, Vec::new()),
         StatusDef::range(HC_EDITOR, HC_EDITOR, with(editor)),
@@ -289,15 +374,31 @@ fn status_line_for(stepping: bool, stoppable: bool) -> Vec<StatusDef> {
                 hint_item(tr("~Enter~ Подтвердить", "~Enter~ Confirm")),
                 hint_item(tr("~Esc~ Отмена", "~Esc~ Cancel")),
                 hint_item(tr("~Tab~ Поле", "~Tab~ Field")),
-                StatusItem::new(tr("~F1~ Справка", "~F1~ Help"), kb::F1, cm::HELP),
+                StatusItem::new(
+                    tr("~F1~ Справка", "~F1~ Help"),
+                    kb::F1,
+                    cm::HELP,
+                ),
             ],
         ),
         StatusDef::all(with(vec![
             StatusItem::new(tr("~F1~ Справка", "~F1~ Help"), kb::F1, cm::HELP),
-            StatusItem::new(tr("~F9~ Собрать", "~F9~ Build"), kb::f(9), CM_BUILD),
-            StatusItem::new(tr("~Ctrl+F9~ Запустить", "~Ctrl+F9~ Run"), kb::ctrl_f(9), CM_RUN),
+            StatusItem::new(
+                tr("~F9~ Собрать", "~F9~ Build"),
+                kb::f(9),
+                CM_BUILD,
+            ),
+            StatusItem::new(
+                tr("~Ctrl+F9~ Запустить", "~Ctrl+F9~ Run"),
+                kb::ctrl_f(9),
+                CM_RUN,
+            ),
             StatusItem::new(tr("~F10~ Меню", "~F10~ Menu"), kb::F10, cm::MENU),
-            StatusItem::new(tr("~Alt+X~ Выход", "~Alt+X~ Exit"), kb::ALT_X, cm::QUIT),
+            StatusItem::new(
+                tr("~Alt+X~ Выход", "~Alt+X~ Exit"),
+                kb::ALT_X,
+                cm::QUIT,
+            ),
         ])),
     ]
 }
@@ -325,7 +426,11 @@ pub(super) fn sync_status_hints(
     for (ctx, available) in
         [(HC_SEARCH_RESULTS, search_source), (HC_TEST_RESULTS, test_source)]
     {
-        let text = if available { tr("~Enter~ К исходнику", "~Enter~ Source") } else { "" };
+        let text = if available {
+            tr("~Enter~ К исходнику", "~Enter~ Source")
+        } else {
+            ""
+        };
         if let Some(item) = status
             .defs
             .iter_mut()

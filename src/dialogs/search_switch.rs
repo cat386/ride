@@ -22,17 +22,43 @@ impl SearchMode {
     }
 }
 
+pub(crate) const PREVIEW_LINES: usize = 5;
+
+struct PreviewPane {
+    vs: ViewState,
+    lines: Vec<String>,
+}
+
+impl View for PreviewPane {
+    tvision::impl_view_basics!();
+
+    fn draw(&self, dc: &mut DrawCtx) {
+        let width = self.vs.size.x.max(0) as usize;
+        let mut row = DrawBuffer::new(width);
+        for y in 0..self.vs.size.y {
+            let text = self.lines.get(y as usize).map_or("", String::as_str);
+            let color = dc.color(1);
+            row.move_char(0, ' ', color, width);
+            row.move_str(0, text, color);
+            dc.write_line(0, y, self.vs.size.x, 1, &row);
+        }
+    }
+}
+
 pub(crate) struct QuickSearch {
     dialog: Dialog,
     pub mode: SearchMode,
     lists: [ViewId; 4],
     header: ViewId,
+    footer: ViewId,
+    preview: ViewId,
+    pub(crate) preview_enabled: bool,
     loading: [bool; 4],
     pub accept_when_ready: bool,
 }
 
 impl QuickSearch {
-    pub fn new(area: Rect, mode: SearchMode, word: &str) -> Self {
+    pub fn new(area: Rect, mode: SearchMode, word: &str, preview_enabled: bool) -> Self {
         let w = (area.width() - 4).clamp(38, 100);
         let h = (area.height() - 2).clamp(9, 24);
         let mut dialog = Dialog::centered(w, h, tr("Быстрый поиск", "Quick Search"));
@@ -48,8 +74,9 @@ impl QuickSearch {
             list.set_source(Vec::new(), tr("Загрузка…", "Loading…"));
             dialog.add(list)
         });
-        dialog.add(StaticText::new(Rect::new(1, h - 2, w - 1, h - 1), tr("Tab / Shift+Tab — режим   Enter — выбрать   Esc — закрыть", "Tab / Shift+Tab — mode   Enter — select   Esc — close")));
-        let mut view = Self { dialog, mode, lists, header, loading: [true; 4], accept_when_ready: false };
+        let footer = dialog.add(StaticText::new(Rect::new(1, h - 2, w - 1, h - 1), ""));
+        let preview = dialog.add(PreviewPane { vs: ViewState::new(Rect::default()), lines: Vec::new() });
+        let mut view = Self { dialog, mode, lists, header, footer, preview, preview_enabled, loading: [true; 4], accept_when_ready: false };
         view.show(mode);
         view
     }
@@ -72,6 +99,44 @@ impl QuickSearch {
             }
         }
         self.dialog.select(self.lists[mode.index()]);
+        self.layout_preview();
+    }
+
+    pub(crate) fn previews_selection(&self) -> bool {
+        self.preview_enabled && self.mode != SearchMode::Commands
+    }
+
+    fn layout_preview(&mut self) {
+        let show = self.previews_selection();
+        let size = self.dialog.vs().size;
+        let bottom = size.y - 2;
+        let split = if show { (bottom - PREVIEW_LINES as i32 - 1).max(5) } else { bottom };
+        if let Some(list) = self.dialog.win.group.find_mut::<QuickList>(self.lists[self.mode.index()]) {
+            list.change_bounds(Rect::new(1, 2, size.x - 1, split));
+            list.fit_selection();
+        }
+        if let Some(pane) = self.dialog.win.group.find_mut::<PreviewPane>(self.preview) {
+            pane.change_bounds(Rect::new(1, split, size.x - 1, bottom));
+            pane.set_state(sf::VISIBLE, show);
+        }
+        if let Some(footer) = self.dialog.win.group.find_mut::<StaticText>(self.footer) {
+            footer.text = if self.mode == SearchMode::Commands {
+                tr("Tab / Shift+Tab — режим   Enter — выбрать   Esc — закрыть", "Tab / Shift+Tab — mode   Enter — select   Esc — close")
+            } else if self.mode == SearchMode::FileSymbols {
+                tr("Tab / Shift+Tab — режим  ←/→ ветви  Enter — переход  Esc — закрыть  F4 вид", "Tab / Shift+Tab — mode  ←/→ branches  Enter — go  Esc — close  F4 preview")
+            } else {
+                tr("Tab / Shift+Tab — режим  Enter — выбрать  Esc — закрыть  F4 — просмотр", "Tab / Shift+Tab — mode  Enter — select  Esc — close  F4 — preview")
+            }.into();
+        }
+    }
+
+    pub(crate) fn set_preview(&mut self, lines: Vec<String>) -> bool {
+        let Some(pane) = self.dialog.win.group.find_mut::<PreviewPane>(self.preview) else { return false };
+        if pane.lines == lines {
+            return false;
+        }
+        pane.lines = lines;
+        true
     }
 
     pub fn query(&self, mode: SearchMode) -> &str {
@@ -80,6 +145,14 @@ impl QuickSearch {
 
     pub fn selected(&self) -> Option<usize> {
         self.dialog.win.group.find::<QuickList>(self.lists[self.mode.index()])?.selected()
+    }
+
+    pub fn set_outline(&mut self, items: Vec<PickItem>, parents: Vec<Option<usize>>, active: Option<usize>) {
+        let mode = SearchMode::FileSymbols;
+        self.loading[mode.index()] = false;
+        if let Some(list) = self.dialog.win.group.find_mut::<QuickList>(self.lists[mode.index()]) {
+            list.set_outline(items, parents, active, tr("Символы не найдены.", "No symbols found."));
+        }
     }
 
     pub fn set_source(&mut self, mode: SearchMode, items: Vec<PickItem>, empty: &str, loading: bool) {
@@ -115,6 +188,12 @@ impl View for QuickSearch {
 
     fn handle_event(&mut self, ev: &mut Event, ctx: &mut Ctx) {
         if let Event::KeyDown(key) = ev {
+            if self.mode != SearchMode::Commands && key.is(kb::f(4)) {
+                self.preview_enabled = !self.preview_enabled;
+                self.layout_preview();
+                ev.clear();
+                return;
+            }
             let direct = [
                 (kb::ctrl('P'), SearchMode::Files),
                 (kb::ctrl_f(12), SearchMode::FileSymbols),
@@ -170,7 +249,7 @@ mod tests {
         backend.esc_budget = 0;
         let mut app = Program::new(Box::new(backend), Some(crate::ide::menu_bar()), Some(crate::ide::status_line()));
         let extent = app.desktop().group.vs.extent();
-        let start = QuickSearch::new(extent, SearchMode::Files, "");
+        let start = QuickSearch::new(extent, SearchMode::Files, "", false);
         for key in [
             kb::key(Key::Char('m')),
             kb::key(Key::Tab),

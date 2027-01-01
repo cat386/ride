@@ -411,15 +411,25 @@ fn main() {
                 // Иерархия: функции верхнего уровня и модули с функциями внутри.
                 let mut top: Vec<Json> = Vec::new();
                 let mut module: Option<(String, usize, Vec<Json>)> = None;
-                for (li, line) in text.lines().enumerate() {
+                let lines: Vec<_> = text.lines().collect();
+                for (li, line) in lines.iter().enumerate() {
                     let t = line.trim_start();
                     let col = line.chars().count() - t.chars().count();
+                    let end = if t.contains('{') && !t.contains('}') {
+                        lines.iter().enumerate().skip(li + 1).find(|(_, next)| {
+                            let trimmed = next.trim_start();
+                            trimmed.starts_with('}') && next.len() - trimmed.len() == col
+                        }).map_or(li, |(end, _)| end)
+                    } else {
+                        li
+                    };
                     let item = |name: &str, kind: i64, start: usize, children: Vec<Json>| {
                         let r = range(li, start, start + name.chars().count());
+                        let body = Json::obj(vec![("start", pos(li, col)), ("end", pos(end, lines[end].chars().count()))]);
                         Json::obj(vec![
                             ("name", Json::s(name)),
                             ("kind", Json::i(kind)),
-                            ("range", r.clone()),
+                            ("range", body),
                             ("selectionRange", r),
                             ("children", Json::Arr(children)),
                         ])
@@ -437,10 +447,11 @@ fn main() {
                     } else if t.starts_with('}') && col == 0 {
                         if let Some((name, at, kids)) = module.take() {
                             let r = range(at, 4, 4 + name.chars().count());
+                            let body = Json::obj(vec![("start", pos(at, 0)), ("end", pos(li, 1))]);
                             top.push(Json::obj(vec![
                                 ("name", Json::s(&name)),
                                 ("kind", Json::i(2)),
-                                ("range", r.clone()),
+                                ("range", body),
                                 ("selectionRange", r),
                                 ("children", Json::Arr(kids)),
                             ]));

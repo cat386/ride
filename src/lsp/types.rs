@@ -127,6 +127,10 @@ pub struct Symbol {
     pub container: String,
     /// Где объявлен.
     pub location: Location,
+    /// Полный диапазон объявления, включая тело, если сервер прислал его.
+    pub(crate) body: Option<LRange>,
+    /// Индекс родителя в ответе, развёрнутом в порядке обхода дерева.
+    pub(crate) parent: Option<usize>,
 }
 
 /// Вид символа LSP (`SymbolKind`) — словом Rust.

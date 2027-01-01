@@ -121,3 +121,20 @@ fn code_actions_parse() {
     );
     assert_eq!(a[2].edits[0].1[0].text, "");
 }
+
+#[test]
+fn outline_symbols_keep_distinct_parents_and_declaration_ranges() {
+    let data = crate::json::parse(r#"[
+        {"name":"outer","kind":2,"range":{"start":{"line":0,"character":0},"end":{"line":12,"character":1}},"children":[
+            {"name":"impl Item","kind":19,"children":[{"name":"same","kind":6}]},
+            {"name":"impl Item","kind":19,"children":[{"name":"same","kind":6,
+                "range":{"start":{"line":7,"character":4},"end":{"line":9,"character":5}},
+                "selectionRange":{"start":{"line":7,"character":7},"end":{"line":7,"character":11}}}]}
+        ]}
+    ]"#).unwrap();
+    let symbols = super::parse::parse_symbols(&data, Some(std::path::Path::new("src/lib.rs")));
+    assert_eq!(symbols.iter().map(|s| s.parent).collect::<Vec<_>>(), [None, Some(0), Some(1), Some(0), Some(3)]);
+    assert_eq!(symbols[2].container, symbols[4].container);
+    assert_eq!(symbols[4].location.range.start, LPos { line: 7, col: 7 });
+    assert_eq!(symbols[4].body.unwrap().end, LPos { line: 9, col: 5 });
+}

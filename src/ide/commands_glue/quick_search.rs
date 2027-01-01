@@ -1,6 +1,8 @@
 //! Источники быстрого поиска. Файлы читаются в фоне, символы приходят
 //! от LSP в тот же диалог, в котором набирается запрос.
 
+mod preview;
+
 use crate::i18n::tr;
 use std::{
     sync::{
@@ -15,7 +17,7 @@ use super::{imports::*, search::collect_files};
 use crate::{
     dialogs::{self, PickItem, QuickSearch, SearchMode},
     ide::lsp_glue::{Srv, Wait},
-    lsp::{Location, Symbol},
+    lsp::{LPos, Location, Symbol},
 };
 
 const SYMBOL_TIMEOUT: Duration = Duration::from_secs(8);
@@ -32,7 +34,7 @@ type SymbolKey = (Srv, i64);
 
 struct Sources {
     dir: Option<PathBuf>,
-    document: Option<(Srv, PathBuf)>,
+    document: Option<(Srv, PathBuf, LPos)>,
     choices: [Vec<Choice>; 4],
     file_scan: Option<Receiver<Rows>>,
     cancel_scan: Arc<AtomicBool>,
@@ -106,7 +108,7 @@ impl Sources {
     fn symbols(&mut self, ide: &mut Ide, view: &mut QuickSearch) {
         if view.mode == SearchMode::FileSymbols && !self.doc_started {
             self.doc_started = true;
-            let request = self.document.as_ref().and_then(|(srv, path)| {
+            let request = self.document.as_ref().and_then(|(srv, path, _)| {
                 let client = ide.client_mut(*srv)?;
                 Some((*srv, client.document_symbols(path)))
             });
@@ -155,6 +157,16 @@ impl Sources {
                 continue;
             };
             match result {
+                Ok(items) if mode == SearchMode::FileSymbols => {
+                    let parents = items.iter().map(|item| item.parent).collect();
+                    let active = self.document.as_ref().and_then(|(_, _, pos)| symbol_at(&items, *pos));
+                    let (rows, choices) = items.into_iter().map(|item| {
+                        let row = format!("{:<7} {}   :{}", item.kind, item.name, item.location.range.start.line + 1);
+                        (PickItem::new(row, item.name), Choice::Symbol(key.0, item.location))
+                    }).unzip();
+                    self.choices[mode.index()] = choices;
+                    view.set_outline(rows, parents, active);
+                }
                 Ok(items) => {
                     let rows = symbol_rows(key.0, items, self.dir.as_deref());
                     self.replace(view, mode, rows, tr("Символы не найдены.", "No symbols found."), false);
@@ -172,6 +184,26 @@ impl Sources {
             }
         }
     }
+}
+
+fn symbol_at(items: &[Symbol], pos: LPos) -> Option<usize> {
+    let mut depths = Vec::with_capacity(items.len());
+    let mut containing = None;
+    let mut preceding = None;
+    for (i, item) in items.iter().enumerate() {
+        let depth = item.parent.map_or(0, |parent| depths[parent] + 1);
+        depths.push(depth);
+        let start = item.location.range.start;
+        let body = item.body.unwrap_or(item.location.range);
+        if body.start <= pos && pos < body.end {
+            let key = (depth, start, i);
+            containing = containing.max(Some(key));
+        }
+        if start <= pos {
+            preceding = preceding.max(Some((start, i)));
+        }
+    }
+    containing.map(|(_, _, i)| i).or_else(|| preceding.map(|(_, i)| i))
 }
 
 fn symbol_rows(srv: Srv, items: Vec<Symbol>, dir: Option<&Path>) -> Rows {
@@ -201,11 +233,14 @@ impl Ide {
     }
 
     pub(in crate::ide) fn quick_search(&mut self, app: &mut Program, mode: SearchMode) {
-        let editor = Self::current_window(app).and_then(|id| app.find::<CodeWindow>(id));
+        let editor_id = Self::current_window(app);
+        let editor = editor_id.and_then(|id| app.find::<CodeWindow>(id));
         let word = editor.map(|w| w.editor().word_at_cursor().0).unwrap_or_default();
         let document = editor.and_then(|w| {
             let path = w.path();
-            Some((Srv::for_path(&path)?, path))
+            let srv = Srv::for_path(&path)?;
+            let pos = self.lsp_pos(app, srv, editor_id?, w.editor().fe.editor.cursor());
+            Some((srv, path, pos))
         });
         let from = editor.map(|w| {
             let at = w.editor().fe.editor.cursor();
@@ -227,7 +262,7 @@ impl Ide {
             sent_query: None,
         };
         let area = app.desktop().group.vs.extent();
-        let mut view = QuickSearch::new(area, mode, &word);
+        let mut view = QuickSearch::new(area, mode, &word, self.quick_preview);
         let commands = tvision::CommandPalette::collect(app)
             .into_iter()
             .filter(|cmd| cmd.command != cm::COMMAND_PALETTE)
@@ -240,14 +275,21 @@ impl Ide {
         sources.files(&mut view);
         sources.symbols(self, &mut view);
 
+        let mut preview = preview::Preview::default();
         let mut deferred = Vec::new();
         let (command, view) = app.exec_dialog_idle(dialogs::flat(view), |app, id| {
             self.poll_lsp_events(app, Some(&mut deferred));
             let view = app.find_mut::<QuickSearch>(id)?;
             sources.files(view);
             sources.symbols(self, view);
-            (view.accept_when_ready && view.selected().is_some()).then_some(cm::OK)
+            let selected = view.selected();
+            let accept = view.accept_when_ready && selected.is_some();
+            let choice = selected.filter(|_| view.previews_selection()).and_then(|index| sources.choices[view.mode.index()].get(index));
+            preview.sync(app, id, choice);
+            accept.then_some(cm::OK)
         });
+        self.quick_preview = view.preview_enabled;
+        drop(preview);
         for (key, _) in [sources.pending_doc.take(), sources.pending_project.take()].into_iter().flatten() {
             self.cancel_quick_symbols(key);
         }

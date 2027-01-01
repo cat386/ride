@@ -64,6 +64,14 @@ pub fn other_layout(s: &str) -> String {
     s.chars().map(tvision::text::swap_layout).collect()
 }
 
+#[derive(Default)]
+struct OutlineNode {
+    parent: Option<usize>,
+    depth: usize,
+    branch: bool,
+    expanded: bool,
+}
+
 /// Строка запроса и отфильтрованный список.
 pub struct QuickList {
     /// Состояние представления.
@@ -78,6 +86,7 @@ pub struct QuickList {
     empty: String,
     replace_query: bool,
     server_filtered: bool,
+    outline: Option<Vec<OutlineNode>>,
 }
 
 impl QuickList {
@@ -95,6 +104,7 @@ impl QuickList {
             empty: tr("Ничего не найдено", "No results").into(),
             replace_query: false,
             server_filtered: false,
+            outline: None,
         };
         l.refilter();
         l
@@ -103,6 +113,10 @@ impl QuickList {
     /// Перестроить список по запросу: лучшие совпадения первыми; если ничего
     /// не нашлось — повторить в другой раскладке.
     fn refilter(&mut self) {
+        if self.outline.is_some() {
+            self.refilter_outline(self.selected());
+            return;
+        }
         if self.server_filtered {
             self.shown = (0..self.items.len()).collect();
             self.focused = 0;
@@ -125,9 +139,82 @@ impl QuickList {
     }
 
     pub(super) fn set_source(&mut self, items: Vec<PickItem>, empty: &str) {
+        self.outline = None;
         self.items = items;
         self.empty = empty.into();
         self.refilter();
+    }
+
+    pub(super) fn set_outline(&mut self, items: Vec<PickItem>, parents: Vec<Option<usize>>, active: Option<usize>, empty: &str) {
+        let mut nodes: Vec<OutlineNode> = Vec::with_capacity(parents.len());
+        for parent in parents {
+            let depth = parent.map_or(0, |parent| {
+                nodes[parent].branch = true;
+                nodes[parent].depth + 1
+            });
+            nodes.push(OutlineNode { parent, depth, ..OutlineNode::default() });
+        }
+        let mut selected = active;
+        while let Some(index) = selected {
+            nodes[index].expanded = true;
+            selected = nodes[index].parent;
+        }
+        self.items = items;
+        self.empty = empty.into();
+        self.outline = Some(nodes);
+        self.refilter_outline(active);
+    }
+
+    fn refilter_outline(&mut self, mut preferred: Option<usize>) {
+        let Some(nodes) = &self.outline else { return };
+        if self.query.is_empty() {
+            let mut visible = Vec::with_capacity(nodes.len());
+            for node in nodes {
+                visible.push(node.parent.is_none_or(|parent| visible[parent] && nodes[parent].expanded));
+            }
+            self.shown = visible.iter().enumerate().filter_map(|(i, &show)| show.then_some(i)).collect();
+            while let Some(i) = preferred.filter(|&i| !visible[i]) {
+                preferred = nodes[i].parent;
+            }
+        } else {
+            let scores = |query: &str| self.items.iter().map(|item| score(query, item)).collect::<Vec<_>>();
+            let mut matches = scores(&self.query);
+            if matches.iter().all(Option::is_none) {
+                matches = scores(&other_layout(&self.query));
+            }
+            let best = matches.iter().flatten().min().copied();
+            if best.is_some() && preferred.is_none_or(|i| matches[i] != best) {
+                preferred = matches.iter().position(|&score| score == best);
+            }
+            let mut visible: Vec<_> = matches.iter().map(Option::is_some).collect();
+            for (i, node) in nodes.iter().enumerate().rev() {
+                if let Some(parent) = node.parent.filter(|_| visible[i]) {
+                    visible[parent] = true;
+                }
+            }
+            self.shown = visible.iter().enumerate().filter_map(|(i, &show)| show.then_some(i)).collect();
+        }
+        self.top = self.top.min(self.shown.len().saturating_sub(self.rows()));
+        let row = preferred.and_then(|i| self.shown.iter().position(|&visible| visible == i)).unwrap_or(0);
+        self.focused = 0;
+        self.move_to(row as isize);
+    }
+
+    fn outline_arrow(&mut self, right: bool) {
+        let Some(index) = self.selected() else { return };
+        let Some(nodes) = &mut self.outline else { return };
+        let node = &mut nodes[index];
+        if self.query.is_empty() && node.branch && node.expanded != right {
+            node.expanded = right;
+            self.refilter_outline(Some(index));
+        } else if right {
+            let next = self.focused + 1;
+            if self.shown.get(next).is_some_and(|&child| nodes[child].parent == Some(index)) {
+                self.move_to(next as isize);
+            }
+        } else if let Some(row) = node.parent.and_then(|parent| self.shown.iter().position(|&i| i == parent)) {
+            self.move_to(row as isize);
+        }
     }
 
     pub(super) fn server_filtered(&mut self, replace_query: bool) {
@@ -142,6 +229,10 @@ impl QuickList {
         } else {
             false
         }
+    }
+
+    pub(super) fn fit_selection(&mut self) {
+        self.move_to(self.focused as isize);
     }
 
     /// Подходящие строки по порядку (номера в исходном списке).
@@ -199,7 +290,18 @@ impl View for QuickList {
             let attr = if i == self.focused && i < self.shown.len() { focused } else { normal };
             b.move_char(0, ' ', attr, w);
             if let Some(&k) = self.shown.get(i) {
-                b.move_str(1, &self.items[k].text, attr);
+                let mut x = 1;
+                if let Some(nodes) = &self.outline {
+                    let node = &nodes[k];
+                    x += 2 * node.depth.min(w / 6);
+                    let next_is_child = self.shown.get(i + 1).is_some_and(|&next| {
+                        nodes[next].parent == Some(k)
+                    });
+                    let marker = if next_is_child { "▾" } else if node.branch { "▸" } else { " " };
+                    b.move_str(x, marker, attr);
+                    x += 2;
+                }
+                b.move_str(x, &self.items[k].text, attr);
             } else if i == 0 {
                 b.move_str(1, &self.empty, normal);
             }
@@ -229,6 +331,7 @@ impl View for QuickList {
                         }
                         self.refilter();
                     }
+                    (Key::Left | Key::Right, false) if self.outline.is_some() => self.outline_arrow(k.key == Key::Right),
                     (Key::Up, _) => self.move_to(f - 1),
                     (Key::Down, _) => self.move_to(f + 1),
                     (Key::PgUp, _) => self.move_to(f - page),

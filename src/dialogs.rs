@@ -16,7 +16,7 @@ mod pick;
 pub use pick::{browse_directory, choose_indexed, list_actions};
 mod quick;
 mod search_switch;
-pub(crate) use search_switch::{QuickSearch, SearchMode};
+pub(crate) use search_switch::{QuickSearch, SearchMode, PREVIEW_LINES};
 pub use quick::{quick_pick, score, PickItem, QuickList};
 
 // ======================================================================

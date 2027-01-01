@@ -36,7 +36,7 @@ impl Ide {
     }
 
     /// Позиция для сервера.
-    pub(in crate::ide::lsp_glue) fn lsp_pos(&self, app: &Program, srv: Srv, id: ViewId, pos: Pos) -> LPos {
+    pub(in crate::ide) fn lsp_pos(&self, app: &Program, srv: Srv, id: ViewId, pos: Pos) -> LPos {
         let line = app.find::<CodeWindow>(id).map(|w| w.editor().fe.editor.line(pos.line)).unwrap_or_default();
         LPos { line: pos.line, col: col_to_lsp(&line, pos.col, self.encoding(srv)) }
     }

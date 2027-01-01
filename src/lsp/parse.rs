@@ -189,14 +189,16 @@ pub fn parse_workspace_edit(e: &Json) -> Vec<(PathBuf, Vec<TextEdit>)> {
 /// путь файла берётся из запроса — в ответе его нет.
 pub(super) fn parse_symbols(result: &Json, file: Option<&Path>) -> Vec<Symbol> {
     /// Обойти иерархию символов документа, собирая полные имена `внешний::внутренний`.
-    fn walk(list: &[Json], file: &Path, container: &str, out: &mut Vec<Symbol>) {
+    fn walk(list: &[Json], file: &Path, container: &str, parent: Option<usize>, out: &mut Vec<Symbol>) {
         for s in list {
             let name = s.str("name");
             let kind = symbol_kind(s.int("kind", 0));
-            let range = s.get("selectionRange").or_else(|| s.get("range")).map(parse_range).unwrap_or_default();
-            out.push(Symbol { name: name.clone(), kind, container: container.to_string(), location: Location { path: file.to_path_buf(), range } });
+            let body = s.get("range").map(parse_range);
+            let range = s.get("selectionRange").map(parse_range).or(body).unwrap_or_default();
+            let index = out.len();
+            out.push(Symbol { name: name.clone(), kind, container: container.to_string(), location: Location { path: file.to_path_buf(), range }, body, parent });
             let inner = if container.is_empty() { name } else { format!("{container}::{name}") };
-            walk(s.arr("children"), file, &inner, out);
+            walk(s.arr("children"), file, &inner, Some(index), out);
         }
     }
     let Json::Arr(a) = result else { return Vec::new() };
@@ -210,9 +212,11 @@ pub(super) fn parse_symbols(result: &Json, file: Option<&Path>) -> Vec<Symbol> {
                 kind: symbol_kind(s.int("kind", 0)),
                 container: s.str("containerName"),
                 location: Location { path, range },
+                body: None,
+                parent: None,
             });
         } else if let Some(f) = file {
-            walk(std::slice::from_ref(s), f, "", &mut out);
+            walk(std::slice::from_ref(s), f, "", None, &mut out);
         }
     }
     out

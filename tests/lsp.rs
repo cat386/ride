@@ -92,17 +92,30 @@ fn stalled_server_does_not_block_and_queue_overflow_is_reported() {
     assert!(events.contains(&LspEvent::Exited));
 }
 
+type FrameInput = Rc<RefCell<Option<Box<dyn FnMut(&str) -> Option<KeyEvent>>>>>;
+
 // Очередь реальных сырых событий проходит через тот же HoverBackend, что и приложение.
 struct InputBackend {
     inner: HeadlessBackend,
     input: Rc<RefCell<VecDeque<RawEvent>>>,
+    frame_input: FrameInput,
 }
 impl Backend for InputBackend {
     fn size(&self) -> Point {
         self.inner.size()
     }
     fn read(&mut self, timeout: Duration) -> Option<RawEvent> {
-        self.input.borrow_mut().pop_front().or_else(|| self.inner.read(timeout))
+        if let Some(event) = self.input.borrow_mut().pop_front() {
+            return Some(event);
+        }
+        if let Some(callback) = self.frame_input.borrow_mut().as_mut() {
+            if let Some(frame) = self.inner.last_frame() {
+                if let Some(key) = callback(&frame.to_text()) {
+                    return Some(RawEvent::Key(key));
+                }
+            }
+        }
+        self.inner.read(timeout)
     }
     fn flush(&mut self, screen: &ScreenBuffer, cursor: Option<Point>, insert: bool) {
         self.inner.flush(screen, cursor, insert);
@@ -118,6 +131,7 @@ struct T {
     win: ViewId,
     file: PathBuf,
     input: Rc<RefCell<VecDeque<RawEvent>>>,
+    frame_input: FrameInput,
 }
 
 impl T {
@@ -141,14 +155,45 @@ impl T {
         let input = Rc::new(RefCell::new(VecDeque::new()));
         let cfg = Config { language: tvision::locale::Language::Ru, lsp_command: env!("CARGO_BIN_EXE_ride-fake-lsp").into(), toml_lsp_command: String::new(), ..Config::default() };
         let mut ide = Ide::new(cfg, true);
-        let backend = ride::hover::HoverBackend::new(Box::new(InputBackend { inner: b, input: input.clone() }), ide.lsp_state.pointer.clone());
+        let frame_input: FrameInput = Rc::default();
+        let backend = ride::hover::HoverBackend::new(
+            Box::new(InputBackend { inner: b, input: input.clone(), frame_input: frame_input.clone() }),
+            ide.lsp_state.pointer.clone(),
+        );
         let mut app = Program::new(Box::new(backend), Some(menu_bar()), Some(status_line()));
         ide.startup(&mut app, vec![p.file().display().to_string()]);
         app.pump(&mut ide);
         let win = ide.open_file(&mut app, &file, None).unwrap();
-        let mut t = T { app, ide, win, file, input };
+        let mut t = T { app, ide, win, file, input, frame_input };
         assert!(t.wait(|t| t.ide.lsp.as_ref().map(|c| c.ready).unwrap_or(false)), "сервер не ответил на initialize");
         t
+    }
+
+    fn quick_search_steps(&mut self, keys: Vec<KeyEvent>, steps: &[(&'static str, KeyEvent)]) {
+        let pending = Rc::new(RefCell::new(VecDeque::from(steps.to_vec())));
+        let active = pending.clone();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let last_frame = Rc::new(RefCell::new(String::new()));
+        let captured = last_frame.clone();
+        *self.frame_input.borrow_mut() = Some(Box::new(move |frame| {
+            if !frame.contains("Быстрый поиск") {
+                return None;
+            }
+            *captured.borrow_mut() = frame.into();
+            let mut active = active.borrow_mut();
+            if active.front().is_some_and(|(marker, _)| {
+                if marker.is_empty() { !frame.contains("─ Предпросмотр ─") } else { frame.contains(marker) }
+            }) {
+                return active.pop_front().map(|(_, key)| key);
+            }
+            (Instant::now() >= deadline).then_some(kb::key(Key::Esc))
+        }));
+        for key in keys {
+            self.app.put_event(Event::KeyDown(key));
+        }
+        self.pump();
+        self.frame_input.borrow_mut().take();
+        assert!(pending.borrow().is_empty(), "{:?}:\n{}", pending.borrow(), last_frame.borrow());
     }
 
     fn mouse(&mut self, pos: Point, wheel: i8) {
@@ -414,7 +459,7 @@ fn toml_server_for_cargo_toml() {
     app.pump(&mut ide);
     let rs_win = ide.open_file(&mut app, &rs, None).unwrap();
     let win = ide.open_file(&mut app, &cargo, None).unwrap();
-    let mut t = T { app, ide, win, file: cargo.clone(), input: Rc::default() };
+    let mut t = T { app, ide, win, file: cargo.clone(), input: Rc::default(), frame_input: Rc::default() };
     assert!(t.wait(|t| t.ide.lsp.as_ref().map(|c| c.ready).unwrap_or(false) && t.ide.lsp_toml.as_ref().map(|c| c.ready).unwrap_or(false)));
 
     // Каждый файл — своему серверу, с правильным languageId.
@@ -494,7 +539,7 @@ fn cargo_toml_hints_and_quick_fixes() {
     ide.startup(&mut app, vec![p.file().display().to_string()]);
     app.pump(&mut ide);
     let win = ide.open_file(&mut app, &cargo, None).unwrap();
-    let mut t = T { app, ide, win, file: cargo.clone(), input: Rc::default() };
+    let mut t = T { app, ide, win, file: cargo.clone(), input: Rc::default(), frame_input: Rc::default() };
     let hint = |t: &T, line: usize| t.ed().hints.iter().find(|(l, _)| *l == line).map(|(_, h)| h.clone());
 
     // Подсказки: строки с «= "» (name, serde, legacy, bad); у legacy — из частей.
@@ -883,6 +928,75 @@ fn quick_search_switches_sources_in_one_dialog_at_80x24() {
     assert_eq!(t.ed().fe.editor.cursor(), Pos::new(0, 3));
     t.key(KeyEvent::new(Key::Left, Mods::ALT));
     assert_eq!(t.ed().fe.editor.cursor(), Pos::new(5, 5));
+}
+
+#[test]
+fn quick_search_file_preview_uses_unsaved_text_and_escape_preserves_editor_at_80x24() {
+    let mut t = T::with_size("quick_preview_files", 80, 24);
+    let file = t.file.with_file_name("demo-next.rs");
+    std::fs::write(&file, "// disk-preview-token\n").unwrap();
+    let editor = &mut t.app.find_mut::<CodeWindow>(t.win).unwrap().editor_mut().fe.editor;
+    editor.set_text(&format!("// unsaved-preview-token\n{SRC}{}", "// filler\n".repeat(45)));
+    editor.modified = true;
+    t.goto(39, 3);
+    t.key(KeyEvent::new(Key::Right, Mods::SHIFT));
+    let state = (t.ed().fe.editor.cursor(), t.ed().fe.editor.delta, t.ed().fe.editor.selection());
+    assert!(state.1.y > 0);
+    assert!(state.2.is_some());
+
+    let mut keys = vec![kb::ctrl('P')];
+    keys.extend("demo".chars().map(|c| kb::key(Key::Char(c))));
+    t.quick_search_steps(keys, &[
+        ("src/demo.rs", kb::f(4)),
+        ("unsaved-preview-token", kb::key(Key::Down)),
+        ("disk-preview-token", kb::f(4)),
+        // Escape only after the toggle has removed the preview from the frame.
+        ("", kb::key(Key::Esc)),
+    ]);
+    assert_eq!(Ide::current_window(&t.app), Some(t.win));
+    assert_eq!((t.ed().fe.editor.cursor(), t.ed().fe.editor.delta, t.ed().fe.editor.selection()), state);
+    assert_eq!(std::fs::read_to_string(&t.file).unwrap(), SRC);
+    assert!(t.ed().fe.editor.modified);
+    assert_eq!(Ide::windows::<CodeWindow>(&t.app), [t.win]);
+}
+
+#[test]
+fn quick_search_previews_both_symbol_modes_and_jumps_on_enter_at_80x24() {
+    let mut t = T::with_size("quick_preview_symbols", 80, 24);
+    let editor = &mut t.app.find_mut::<CodeWindow>(t.win).unwrap().editor_mut().fe.editor;
+    editor.set_text(&SRC.replace("fn helper() -> i32 {", "fn helper() -> i32 { // unsaved-symbol-body"));
+    editor.modified = true;
+    t.goto(8, 26);
+    t.quick_search_steps(vec![kb::ctrl_f(12), kb::key(Key::Char('h')), kb::f(4)], &[
+        ("›    1  fn helper() -> i32 { // unsaved-symbol-body", kb::ctrl('N')),
+        ("[Символы проекта]", kb::key(Key::Char('h'))),
+        ("›    1  fn helper() -> i32 { // unsaved-symbol-body", kb::ENTER),
+    ]);
+    assert_eq!(Ide::current_window(&t.app), Some(t.win));
+    assert_eq!(t.ed().fe.editor.cursor(), Pos::new(0, 3));
+    assert!(t.ed().fe.editor.modified);
+}
+
+#[test]
+fn quick_search_file_outline_follows_cursor_collapses_and_filters_at_80x24() {
+    let mut t = T::with_size("file_outline", 80, 24);
+    let source = "fn earlier() {}\nmod outer {\n    fn sibling() {}\n    fn nested() {\n        let sample = 42;\n    }\n}\nfn later() {}\n";
+    t.app.find_mut::<CodeWindow>(t.win).unwrap().editor_mut().replace_text(source);
+    t.goto(5, 18);
+    t.quick_search_steps(vec![kb::ctrl_f(12)], &[
+        ("fn      nested", kb::ENTER),
+    ]);
+    assert_eq!(t.ed().fe.editor.cursor(), Pos::new(3, 7), "Enter должен выбрать функцию под курсором, а не первую строку");
+
+    t.quick_search_steps(vec![kb::ctrl_f(12)], &[
+        ("▾ mod     outer", kb::key(Key::Left)),
+        ("▾ mod     outer", kb::key(Key::Left)),
+        ("▸ mod     outer", kb::key(Key::Right)),
+        ("▾ mod     outer", kb::key(Key::Left)),
+        ("▸ mod     outer", kb::key(Key::Char('n'))),
+        ("▾ mod     outer", kb::ENTER),
+    ]);
+    assert_eq!(t.ed().fe.editor.cursor(), Pos::new(3, 7), "фильтр должен выбрать совпадение внутри свёрнутой ветви");
 }
 
 /// Ctrl+F6 — переименование: все вхождения во всех открытых файлах.

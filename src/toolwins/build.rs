@@ -152,9 +152,39 @@ pub struct BuildWindow {
 }
 
 impl BuildWindow {
+    pub(crate) fn centered_bounds(desktop: Rect) -> Rect {
+        let width = desktop.width().min(52);
+        let height = desktop.height().min(14);
+        let x = desktop.a.x + (desktop.width() - width) / 2;
+        let y = desktop.a.y + (desktop.height() - height) / 2;
+        Rect::new(x, y, x + width, y + height)
+    }
+
+    pub(crate) fn center(&mut self, desktop: Rect) {
+        let bounds = Self::centered_bounds(desktop);
+        if self.vs().bounds() != bounds {
+            self.change_bounds(bounds);
+        }
+        if let Some(list) = self.win.group.find_mut::<ListBox>(self.crates) {
+            let rows = list.vs.size.y.max(1);
+            list.top_item =
+                list.top_item.min(list.range().saturating_sub(rows as usize));
+            list.focus_item(list.focused);
+            let focused = list.focused as i32;
+            let last = list.range().saturating_sub(1) as i32;
+            let scroll = list.v_scroll;
+            if let Some(bar) =
+                scroll.and_then(|id| self.win.group.find_mut::<ScrollBar>(id))
+            {
+                bar.set_params(focused, 0, last, (rows - 1).max(1), 1);
+            }
+        }
+    }
+
     pub(crate) fn new(bounds: Rect) -> Self {
         let mut win = Window::new(bounds, tr("Сборка", "Build"), 0);
         win.palette = tool_palette();
+        win.group.vs.grow_mode = 0;
         let area = win.interior();
         let mut text = |y| {
             let mut view =

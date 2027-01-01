@@ -1,6 +1,7 @@
 //! Раскладка панелей и поиск окон на рабочем столе.
 
 use super::imports::*;
+use crate::toolwins::BuildWindow;
 
 use std::collections::HashMap;
 use tvision::Point;
@@ -72,7 +73,6 @@ impl Ide {
             (self.problems, wide[1]),
             (self.search_results, result_area(wide[2])),
             (self.notes_window, result_area(wide[2])),
-            (self.build_window, result_area(wide[2])),
             (self.test_results, result_area(wide[2])),
             (self.debug_window, debugger_area(wide[2])),
         ];
@@ -88,6 +88,13 @@ impl Ide {
     pub(in crate::ide) fn sync_layout(&mut self, app: &mut Program) {
         let size = app.desktop().group.vs.size;
         let old = self.layout_state.size.replace(size);
+        if old != Some(size) {
+            let desktop = app.desktop().group.vs.extent();
+            if let Some(window) = self.build_window.and_then(|id| app.find_mut::<BuildWindow>(id)) {
+                window.center(desktop);
+                app.request_redraw();
+            }
+        }
         if old != Some(size) && !self.cfg.wrap_lines && !Self::windows::<CodeWindow>(app).is_empty() {
             app.put_event(tvision::Event::Broadcast(tvision::Message::new(crate::cmds::CM_REFRESH)));
         }

@@ -367,6 +367,80 @@ fn main() {
 }
 
 #[test]
+fn build_window_centers_on_resize_and_keeps_crate_selection() {
+    use ride::toolwins::BuildWindow;
+    use std::{cell::Cell, rc::Rc, time::Duration};
+    use tvision::platform::{Backend, RawEvent};
+
+    struct Resizable {
+        inner: HeadlessBackend,
+        resize: Rc<Cell<Option<Point>>>,
+    }
+
+    impl Backend for Resizable {
+        fn size(&self) -> Point {
+            self.inner.size()
+        }
+
+        fn read(&mut self, timeout: Duration) -> Option<RawEvent> {
+            self.resize.take().map(RawEvent::Resize).or_else(|| self.inner.read(timeout))
+        }
+
+        fn flush(&mut self, screen: &ScreenBuffer, cursor: Option<Point>, insert: bool) {
+            self.inner.flush(screen, cursor, insert);
+        }
+
+        fn last_frame(&self) -> Option<&ScreenBuffer> {
+            self.inner.last_frame()
+        }
+    }
+
+    let resize = Rc::new(Cell::new(None));
+    let mut inner = HeadlessBackend::new(80, 24);
+    inner.esc_budget = 0;
+    let mut t = T::with_backend("build_resize", Box::new(Resizable { inner, resize: resize.clone() }));
+    t.cmd(CM_BUILD_WINDOW);
+    let id = Ide::current_window(&t.app).unwrap();
+    let get_bounds = |t: &T| t.app.find::<BuildWindow>(id).unwrap().vs().bounds();
+    let original = get_bounds(&t);
+    assert_eq!(original, Rect::new(14, 4, 66, 18));
+    let window = t.app.find_mut::<BuildWindow>(id).unwrap();
+    let list_id = window.win.group.children.iter().find(|child| child.as_any().is::<ListBox>()).unwrap().vs().id;
+    let list = window.win.group.find_mut::<ListBox>(list_id).unwrap();
+    list.set_items((1..=15).map(|n| format!("crate-{n:02}")).collect());
+    t.key(KeyEvent::new(Key::End, Mods::CTRL));
+    let get_list = |t: &T| {
+        let list = t.app.find::<BuildWindow>(id).unwrap().win.group.find::<ListBox>(list_id).unwrap();
+        (list.focused, list.top_item, list.vs.size.y as usize)
+    };
+    let initial_scroll = get_list(&t);
+    assert_eq!(initial_scroll.0, 14);
+    assert!(initial_scroll.1 > 0);
+
+    for size in [Point::new(120, 40), Point::new(48, 14), Point::new(80, 24)] {
+        resize.set(Some(size));
+        t.pump();
+        let bounds = get_bounds(&t);
+        let desktop = t.app.desktop().group.vs.size;
+        assert_eq!(desktop, Point::new(size.x, size.y - 2));
+        assert_eq!(bounds.a.x, (desktop.x - bounds.width()) / 2);
+        assert_eq!(bounds.a.y, (desktop.y - bounds.height()) / 2);
+        assert!(bounds.b.x <= desktop.x && bounds.b.y <= desktop.y);
+        assert_eq!(Ide::current_window(&t.app), Some(id));
+        let (focused, top, rows) = get_list(&t);
+        assert_eq!(focused, 14);
+        assert!((top..top + rows).contains(&focused));
+
+        let screen = t.screen();
+        for label in ["Сборка", "Время 00:00:00", "Ошибки: 0", "Предупреждения: 0", "Объём неизвестен", "crate-15", "Остановить"] {
+            assert!(screen.contains(label), "{label}:\n{screen}");
+        }
+    }
+    assert_eq!(get_bounds(&t), original);
+    assert_eq!(get_list(&t), initial_scroll);
+}
+
+#[test]
 fn compact_build_window_keeps_warning_on_success() {
     let mut t = T::compact("build_progress_success");
     std::fs::write(t.dir.join("src/main.rs"), "fn main() { let unused = 42; }\n").unwrap();

@@ -84,11 +84,15 @@ fn build_output(
 
 impl Ide {
     pub(in crate::ide) fn show_build_window(&mut self, app: &mut Program) {
+        let desktop = app.desktop().group.vs.extent();
         let id = self.build_window.filter(|id| app.find::<BuildWindow>(*id).is_some()).unwrap_or_else(|| {
-            let id = dialogs::insert(app, BuildWindow::new(self.result_bounds(app)));
+            let id = dialogs::insert(app, BuildWindow::new(BuildWindow::centered_bounds(desktop)));
             self.build_window = Some(id);
             id
         });
+        if let Some(window) = app.find_mut::<BuildWindow>(id) {
+            window.center(desktop);
+        }
         self.refresh_build_window(app);
         app.focus(id);
         app.request_redraw();

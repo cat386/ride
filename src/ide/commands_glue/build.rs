@@ -83,6 +83,10 @@ impl Ide {
                 self.build_options(app);
                 true
             }
+            CM_BUILD_WINDOW => {
+                self.show_build_window(app);
+                true
+            }
             CM_STOP => {
                 self.metadata.command = None;
                 if let Some(j) = &self.job {

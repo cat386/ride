@@ -324,7 +324,8 @@ impl View for Relay {
 
 /// Общие методы окон-инструментов (окно + группа).
 macro_rules! tool_window_view {
-    () => {
+    () => { tool_window_view!(16, 5); };
+    ($min_width:expr, $min_height:expr) => {
         tvision::impl_group_basics!(win.group);
 
         fn as_window(&self) -> Option<&Window> {
@@ -348,7 +349,7 @@ macro_rules! tool_window_view {
         }
 
         fn size_limits(&self, owner_size: Point) -> (Point, Point) {
-            (Point::new(16, 5), owner_size)
+            (Point::new($min_width, $min_height), owner_size)
         }
     };
 }
@@ -1145,6 +1146,10 @@ impl View for SearchResultsWindow {
         self.win.handle_window_event(ev, ctx);
     }
 }
+
+mod build;
+pub(crate) use build::BuildProgress;
+pub use build::BuildWindow;
 
 /// Пометки TODO и FIX в файлах проекта.
 pub struct NotesWindow {

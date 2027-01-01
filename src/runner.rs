@@ -52,6 +52,7 @@ pub struct Job {
     pub after: After,
     /// Процесс завершился (сообщение `Done` получено).
     pub finished: bool,
+    pub(crate) cargo_progress: bool,
     /// Остановлена пользователем (итог — «остановлено», а не «с ошибками»).
     stopped: Arc<AtomicBool>,
 }
@@ -82,17 +83,52 @@ fn pump<R: Read + Send + 'static>(r: R, tx: Sender<JobBatch>) -> std::thread::Jo
     })
 }
 
+const CARGO_PROGRESS_WIDTH: usize = 120;
+
+fn pump_cargo_stderr(r: impl Read + Send + 'static, tx: Sender<JobBatch>) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(r);
+        let mut frame = Vec::new();
+        while let Ok(bytes) = reader.fill_buf() {
+            if bytes.is_empty() {
+                break;
+            }
+            let end = bytes.iter().position(|&b| b == b'\r' || b == b'\n');
+            let len = end.unwrap_or(bytes.len());
+            frame.extend_from_slice(&bytes[..len]);
+            reader.consume(len + usize::from(end.is_some()));
+            // Cargo pads Building frames to the configured width minus two.
+            // There may be no further stderr output until a long compile finishes.
+            let padded = frame.len() >= CARGO_PROGRESS_WIDTH - 2 && frame.starts_with(b"    Building [");
+            if (end.is_some() || padded) && !frame.is_empty() {
+                let line = String::from_utf8_lossy(&frame).into_owned();
+                if tx.send(JobBatch::Lines(vec![line])).is_err() {
+                    return;
+                }
+                frame.clear();
+            }
+        }
+        if !frame.is_empty() {
+            let _ = tx.send(JobBatch::Lines(vec![String::from_utf8_lossy(&frame).into_owned()]));
+        }
+    })
+}
+
 impl Job {
     /// Запустить `program args…` в каталоге `dir`.
     pub fn start(dir: &Path, program: &str, args: &[&str], what: &str, after: After) -> Result<Job, String> {
-        Self::start_job(dir, program, args, what, after, false)
+        Self::start_job(dir, program, args, what, after, false, false)
+    }
+
+    pub(crate) fn start_build(dir: &Path, program: &str, args: &[&str], what: &str, after: After) -> Result<Job, String> {
+        Self::start_job(dir, program, args, what, after, false, true)
     }
 
     pub(crate) fn start_test(dir: &Path, program: &str, args: &[&str]) -> Result<Job, String> {
-        Self::start_job(dir, program, args, tr("Тесты", "Tests"), After::Nothing, true)
+        Self::start_job(dir, program, args, tr("Тесты", "Tests"), After::Nothing, true, false)
     }
 
-    fn start_job(dir: &Path, program: &str, args: &[&str], what: &str, after: After, merged: bool) -> Result<Job, String> {
+    fn start_job(dir: &Path, program: &str, args: &[&str], what: &str, after: After, merged: bool, cargo_progress: bool) -> Result<Job, String> {
         let mut cmd = Command::new(program);
         cmd.args(args).current_dir(dir).stdin(Stdio::null());
         // Cargo пишет название цели в stderr, а libtest — результаты в stdout.
@@ -106,11 +142,22 @@ impl Job {
         };
         // Цветной вывод в окно сообщений не нужен.
         cmd.env("CARGO_TERM_COLOR", "never");
+        if cargo_progress {
+            cmd.env("CARGO_TERM_PROGRESS_WHEN", "always")
+                .env("CARGO_TERM_PROGRESS_WIDTH", CARGO_PROGRESS_WIDTH.to_string())
+                .env("CARGO_TERM_PROGRESS_TERM_INTEGRATION", "false");
+        }
         let (mut child, tree) = ProcessTree::spawn(&mut cmd).map_err(|e| crate::ui_format!("не удалось запустить «{}»: {}", "couldn't start “{}”: {}", program, e))?;
         drop(cmd);
         let (tx, rx) = channel();
         let out = if let Some(reader) = reader { Some(pump(reader, tx.clone())) } else { child.stdout.take().map(|o| pump(o, tx.clone())) };
-        let err = child.stderr.take().map(|e| pump(e, tx.clone()));
+        let err = child.stderr.take().map(|e| {
+            if cargo_progress {
+                pump_cargo_stderr(e, tx.clone())
+            } else {
+                pump(e, tx.clone())
+            }
+        });
         let stopped = Arc::new(AtomicBool::new(false));
         let stop = stopped.clone();
         let worker = std::thread::spawn(move || {
@@ -151,6 +198,7 @@ impl Job {
             started: Instant::now(),
             after,
             finished: false,
+            cargo_progress,
             stopped,
         })
     }

@@ -271,9 +271,113 @@ fn build_options_dialog_sets_release() {
     t.pump();
     assert!(t.ide.job.is_some(), "явное действие запускает сборку");
     let first = t.ide.messages.and_then(|id| t.app.find::<ride::toolwins::MessagesWindow>(id)).map(|m| m.entries[0].text.clone()).unwrap();
-    assert!(first.contains("(Release)") && first.contains("build --message-format=short --release"), "{}", first);
+    assert!(first.contains("(Release)") && first.contains("build --release --message-format=json-diagnostic-short"), "{}", first);
     t.cmd(CM_STOP);
 }
+
+#[test]
+fn compact_build_window_tracks_progress_and_stops_on_first_error() {
+    use ride::toolwins::BuildWindow;
+    use std::time::{Duration, Instant};
+
+    let mut t = T::compact("build_progress");
+    let source = t.dir.join("src/main.rs");
+    std::fs::write(&source, "fn main() {\n    invalid();\n}\n").unwrap();
+    let editor = t.ide.open_file(&mut t.app, &source, None).unwrap();
+
+    // The test subprocess continues working after its first error until RIDE
+    // terminates it. A real rustc can exit too soon to distinguish this from
+    // Cargo's default failure handling.
+    let fixture = t.dir.join("fake_cargo.rs");
+    std::fs::write(&fixture, r###"
+use std::{io::{self, Write}, path::Path, thread, time::{Duration, Instant}};
+
+fn main() {
+    if std::env::args().nth(1).as_deref() != Some("build") {
+        return;
+    }
+    assert_eq!(std::env::var("CARGO_TERM_PROGRESS_WHEN").as_deref(), Ok("always"));
+    let width: usize = std::env::var("CARGO_TERM_PROGRESS_WIDTH").unwrap().parse().unwrap();
+    eprintln!("   Compiling alpha v0.1.0");
+    eprint!("{:<width$}", "    Building [========>                     ] 2/6: alpha(lib), beta(bin)", width = width - 2);
+    io::stderr().flush().unwrap();
+    println!(r#"{{"reason":"compiler-message","message":{{"level":"warning","rendered":"src/main.rs:1:1: warning: fixture warning\n"}}}}"#);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !Path::new("fail-now").exists() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(10));
+    }
+    println!(r#"{{"reason":"compiler-message","message":{{"level":"error","rendered":"src/main.rs:2:5: error[E0425]: deliberate failure\n"}}}}"#);
+    io::stdout().flush().unwrap();
+    thread::sleep(Duration::from_secs(10));
+    println!("unexpected late output");
+}
+"###).unwrap();
+    let mut cargo = t.dir.join("fake_cargo");
+    cargo.set_extension(std::env::consts::EXE_EXTENSION);
+    let result = std::process::Command::new("rustc").arg(&fixture).arg("-o").arg(&cargo).output().unwrap();
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    t.ide.cfg.cargo = cargo.to_string_lossy().into_owned();
+
+    t.cmd(CM_BUILD_WINDOW);
+    assert!(t.screen().contains("Объём неизвестен"), "{}", t.screen());
+    let first = Ide::current_window(&t.app).unwrap();
+    t.cmd(CM_BUILD);
+    t.wait_for_message("fixture warning");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !t.screen().contains("00:00:01") && !t.screen().contains("00:00:02") {
+        assert!(Instant::now() < deadline, "{}", t.screen());
+        t.pump();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(Ide::windows::<BuildWindow>(&t.app), [first]);
+    let screen = t.screen();
+    for label in ["2/6", "Осталось 4", "alpha(lib)", "beta(bin)", "Ошибки: 0", "Предупреждения: 1", "Остановить"] {
+        assert!(screen.contains(label), "{label}:\n{screen}");
+    }
+
+    t.cmd(CM_FOCUS_EDITOR);
+    assert_eq!(Ide::current_window(&t.app), Some(editor));
+    t.cmd(CM_BUILD_WINDOW);
+    t.key(kb::ALT_F3);
+    assert!(Ide::windows::<BuildWindow>(&t.app).is_empty());
+    assert!(t.ide.job.is_some());
+    t.cmd(CM_BUILD_WINDOW);
+    assert!(t.screen().contains("Предупреждения: 1"), "{}", t.screen());
+
+    std::fs::write(t.dir.join("fail-now"), "").unwrap();
+    t.wait_for_message("Сборка: остановлено из-за ошибки");
+    assert!(t.ide.job.is_none());
+    assert!(t.screen().contains("Ошибки: 1"), "{}", t.screen());
+    assert!(!messages(&t).iter().any(|line| line.contains("unexpected late output")));
+    t.cmd(CM_SHOW_MESSAGES);
+    t.key(kb::ENTER);
+    let active = Ide::current_window(&t.app).unwrap();
+    let editor = t.app.find::<CodeWindow>(active).unwrap();
+    assert!(ride::ide::same_file(&editor.path(), &source));
+    assert_eq!(editor.editor().fe.editor.cursor().line, 1);
+
+    std::fs::remove_file(t.dir.join("fail-now")).unwrap();
+    t.cmd(CM_BUILD);
+    t.wait_for_message("fixture warning");
+    t.key(kb::TAB);
+    t.key(kb::ENTER);
+    t.wait_for_message("Сборка: остановлено");
+    assert!(!t.screen().contains("Остановлено из-за ошибки"), "{}", t.screen());
+    assert!(t.screen().contains("Ошибки: 0"), "{}", t.screen());
+}
+
+#[test]
+fn compact_build_window_keeps_warning_on_success() {
+    let mut t = T::compact("build_progress_success");
+    std::fs::write(t.dir.join("src/main.rs"), "fn main() { let unused = 42; }\n").unwrap();
+    t.cmd(CM_BUILD);
+    t.wait_for_message("Сборка: успешно");
+    let screen = t.screen();
+    assert!(screen.contains("Завершено"), "{screen}");
+    assert!(screen.contains("Ошибки: 0") && screen.contains("Предупреждения: 1"), "{screen}");
+    assert!(messages(&t).iter().any(|line| line.contains("unused variable")));
+}
+
 
 /// Полный цикл: проект собирается cargo, ошибка в main.rs находится,
 /// F8 открывает файл на строке ошибки, в полосе номеров — пометка.
@@ -293,7 +397,7 @@ fn build_finds_error_and_jumps() {
     }
     assert!(t.ide.job.is_none(), "cargo не завершился");
     let s = t.screen();
-    assert!(s.contains("с ошибками"), "итог сборки:\n{}", s);
+    assert!(s.contains("Остановлено из-за ошибки"), "итог сборки:\n{}", s);
     t.cmd(CM_NEXT_ERR);
     let ids = Ide::windows::<CodeWindow>(&t.app);
     let msgs: Vec<String> = t
@@ -2311,7 +2415,7 @@ fn compact_diagnostics_shortcut_jumps_to_the_build_error() {
     std::fs::write(&path, "fn main() {\n    let _: u32 = \"ошибка\";\n}\n").unwrap();
     let editor = t.ide.open_file(&mut t.app, &path, None).unwrap();
     t.cmd(CM_CHECK);
-    t.wait_for_message("Проверка: с ошибками");
+    t.wait_for_message("Проверка: остановлено из-за ошибки");
     t.key(panel_key('3'));
     assert_eq!(Ide::current_window(&t.app), t.ide.problems);
     assert!(t.ide.problems.is_some());

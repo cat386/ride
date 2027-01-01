@@ -62,6 +62,7 @@ fn reading_part_of_a_batch_preserves_order_and_done() {
         started: Instant::now(),
         after: After::Nothing,
         finished: false,
+        cargo_progress: false,
         stopped: Arc::new(AtomicBool::new(false)),
     };
     assert_eq!(job.next_message(), Some(JobMsg::Line("first".into())));

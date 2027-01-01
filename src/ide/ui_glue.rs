@@ -53,6 +53,7 @@ impl Ide {
         self.relabel_search_results(app);
         self.relabel_test_results(app);
         self.refresh_debugger(app);
+        self.refresh_build_window(app);
         self.update_commands(app);
         app.request_redraw();
     }

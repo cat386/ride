@@ -255,13 +255,21 @@ fn guide_screenshots() {
     s.wait_jobs();
     s.shot("tests");
 
-    // --- Найти в файлах: места — в «Сообщениях» --------------------------
+    // --- Найти в файлах: отдельное окно результатов --------------------
     s.app.clear_toasts();
     s.cmd(CM_FIND_FILES);
     s.keys("double");
-    s.key(KeyEvent::new(Key::Enter, Mods::NONE));
-    s.wait_jobs();
-    s.wait(|s| s.app.screen_text().contains("›"));
+    s.cmd(cm::OK);
+    s.wait(|s| {
+        s.ide.search_results
+            .and_then(|id| s.app.find::<ride::toolwins::SearchResultsWindow>(id))
+            .is_some_and(|window| window.entries.iter().any(|entry| entry.loc.is_some() && entry.text.contains("fn double")))
+    });
+    s.cmd(CM_SHOW_SEARCH_RESULTS);
+    s.wait(|s| {
+        let screen = s.app.screen_text();
+        screen.contains("Результаты поиска") && screen.contains("fn double")
+    });
     s.app.clear_toasts();
     s.shot("find_files");
 
@@ -325,7 +333,12 @@ fn guide_screenshots() {
         "fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n\nfn helper() -> i32 {\n    1\n}\n\nfn main() {\n    let x = helper();\n    \n}\n",
     )
     .unwrap();
-    let cfg = Config { lsp_command: env!("CARGO_BIN_EXE_ride-fake-lsp").into(), toml_lsp_command: String::new(), ..Config::default() };
+    let cfg = Config {
+        lsp_enabled: true,
+        lsp_command: env!("CARGO_BIN_EXE_ride-fake-lsp").into(),
+        toml_lsp_command: String::new(),
+        ..config()
+    };
     let mut s = Studio::new(vec![p.file().display().to_string()], cfg);
     let win = s.ide.open_file(&mut s.app, &file, None).unwrap();
     s.wait(|s| s.ide.lsp.as_ref().is_some_and(|c| c.ready));
@@ -339,6 +352,6 @@ fn guide_screenshots() {
     s.wait(|s| s.ide.lsp_state.hint.borrow().contains("‹b: i32›"));
     s.shot("signature");
     s.key(kb::ctrl_f(12));
-    s.modal_until("symbols", "Символ в файле");
+    s.modal_until("symbols", "Символы файла");
     s.ide.shutdown(&mut s.app);
 }

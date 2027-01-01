@@ -116,7 +116,7 @@ pub fn menu_bar() -> Menu {
                 .item(
                     tr(
                         "~Д~иагностика LSP серверов",
-                        "~D~iagnostics LSP servers",
+                        "D~i~agnostics LSP servers",
                     ),
                     CM_DIAGNOSTICS,
                 )
@@ -155,7 +155,8 @@ pub fn menu_bar() -> Menu {
                 .separator()
                 .command(CM_SHOW_PROBLEMS)
                 .separator()
-                .item(tr("Остано~в~ить", "~S~top"), CM_STOP),
+                .item(tr("Остано~в~ить", "~S~top"), CM_STOP)
+                .item(tr("~Х~од сборки", "Build pro~g~ress"), CM_BUILD_WINDOW),
         )
         .submenu(
             tr("Отла~д~ка", "~D~ebug"),

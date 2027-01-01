@@ -72,6 +72,7 @@ impl Ide {
             (self.problems, wide[1]),
             (self.search_results, result_area(wide[2])),
             (self.notes_window, result_area(wide[2])),
+            (self.build_window, result_area(wide[2])),
             (self.test_results, result_area(wide[2])),
             (self.debug_window, debugger_area(wide[2])),
         ];

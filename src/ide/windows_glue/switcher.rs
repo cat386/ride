@@ -2,7 +2,7 @@
 
 use crate::i18n::tr;
 use super::imports::*;
-use crate::toolwins::{DebugWindow, NotesWindow, SearchResultsWindow, TestResultsWindow};
+use crate::toolwins::{BuildWindow, DebugWindow, NotesWindow, SearchResultsWindow, TestResultsWindow};
 
 /// Строка списка открытых файлов.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -82,6 +82,7 @@ impl Ide {
                         .downcast_ref::<SearchResultsWindow>()
                         .map(|w| &w.win.title)
                         .or_else(|| c.as_any().downcast_ref::<NotesWindow>().map(|w| &w.win.title))
+                        .or_else(|| c.as_any().downcast_ref::<BuildWindow>().map(|w| &w.win.title))
                         .or_else(|| c.as_any().downcast_ref::<TestResultsWindow>().map(|w| &w.win.title))
                         .or_else(|| c.as_any().downcast_ref::<DebugWindow>().map(|w| &w.win.title))
                         .map(|title| OpenFile { id, name: title.clone(), path: String::new(), modified: false })

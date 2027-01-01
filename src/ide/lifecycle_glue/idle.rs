@@ -9,6 +9,7 @@ impl Ide {
         MenuClock::sync(app);
         self.sync_layout(app);
         self.poll_job(app);
+        self.refresh_build_window(app);
         self.poll_metadata(app);
         self.poll_git(app);
         self.poll_search(app);

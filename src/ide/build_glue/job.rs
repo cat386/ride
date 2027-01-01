@@ -1,6 +1,7 @@
 //! Запуск cargo и опрос фоновой задачи.
 
 use crate::i18n::tr;
+use crate::toolwins::{BuildProgress, BuildWindow};
 use super::imports::*;
 use std::time::{Duration, Instant};
 
@@ -29,26 +30,78 @@ fn append_build_line(
     entries.push(entry);
 }
 
-fn debug_output(line: String, launch: &mut Launch) -> Option<String> {
-    let Ok(value) = crate::json::parse(&line) else { return Some(line) };
+fn build_output(
+    line: String,
+    launch: Option<&mut Launch>,
+    progress: Option<&mut BuildProgress>,
+    job: Option<&Job>,
+) -> Option<String> {
+    let mut progress = progress;
+    if progress.as_mut().is_some_and(|p| p.observe(&line)) {
+        return None;
+    }
+    let Ok(value) = crate::json::parse(&line) else {
+        // Cargo itself reports failures such as a failed build script on stderr.
+        // rustc diagnostics arrive as JSON; the human "could not compile"
+        // summary is redundant and may arrive before stdout is drained.
+        if let (Some(progress), Some(job)) = (progress, job) {
+            let text = line.trim_start();
+            if text.starts_with("error:") && !text.starts_with("error: could not compile ") {
+                if progress.diagnostic("error", job.stopped()) {
+                    job.kill();
+                }
+            } else if text.starts_with("warning:") && !text.contains(" generated ") {
+                progress.diagnostic("warning", job.stopped());
+            }
+        }
+        return Some(line);
+    };
     match value.str("reason").as_str() {
         "compiler-artifact" => {
-            if let (Some((package, kind, name)), Some(target), Some(path)) =
-                (&launch.debug_target, value.get("target"), value.get("executable").and_then(crate::json::Json::as_str))
-            {
-                if value.str("package_id") == *package && target.str("name") == *name && target.strings("kind").contains(kind) {
-                    launch.executable = Some(PathBuf::from(path));
+            if let Some(launch) = launch {
+                if let (Some((package, kind, name)), Some(target), Some(path)) =
+                    (&launch.debug_target, value.get("target"), value.get("executable").and_then(crate::json::Json::as_str))
+                {
+                    if value.str("package_id") == *package && target.str("name") == *name && target.strings("kind").contains(kind) {
+                        launch.executable = Some(PathBuf::from(path));
+                    }
                 }
             }
             None
         }
-        "compiler-message" => value.get("message").map(|msg| msg.str("rendered")),
+        "compiler-message" => value.get("message").map(|msg| {
+            if let (Some(progress), Some(job)) = (progress, job) {
+                if progress.diagnostic(&msg.str("level"), job.stopped()) {
+                    job.kill();
+                }
+            }
+            msg.str("rendered")
+        }),
         "build-script-executed" | "build-finished" => None,
         _ => Some(line),
     }
 }
 
 impl Ide {
+    pub(in crate::ide) fn show_build_window(&mut self, app: &mut Program) {
+        let id = self.build_window.filter(|id| app.find::<BuildWindow>(*id).is_some()).unwrap_or_else(|| {
+            let id = dialogs::insert(app, BuildWindow::new(self.result_bounds(app)));
+            self.build_window = Some(id);
+            id
+        });
+        self.refresh_build_window(app);
+        app.focus(id);
+        app.request_redraw();
+    }
+
+    pub(in crate::ide) fn refresh_build_window(&self, app: &mut Program) {
+        if let Some(window) = self.build_window.and_then(|id| app.find_mut::<BuildWindow>(id)) {
+            if window.update(self.build_progress.as_ref(), self.cfg.language) {
+                app.request_redraw();
+            }
+        }
+    }
+
     /// Запустить cargo с аргументами.
     pub fn cargo(&mut self, app: &mut Program, args: &[&str], what: &str, after: After) {
         let Some(dir) = self.base_dir() else { return };
@@ -141,7 +194,8 @@ impl Ide {
             }
             Launch { args, program_args, executable: None, debug_target }
         });
-        if after == After::Debug || tests.is_some() {
+        let track_build = matches!(args.first(), Some(&("build" | "check" | "clippy")));
+        if track_build || tests.is_some() {
             all.retain(|arg| arg != "--message-format=short");
             extra.push("--message-format=json-diagnostic-short".into());
             if tests.is_some() && !extra.iter().any(|arg| arg == "--no-fail-fast") {
@@ -156,11 +210,22 @@ impl Ide {
         self.build_diags.clear();
         self.problems_dirty = true;
         self.say(app, &format!("— {} ({}): {} {}", what, opts.profile_title(), self.cfg.cargo, args.join(" ")));
-        let job = if tests.is_some() { Job::start_test(&dir, &self.cfg.cargo, &args) } else { Job::start(&dir, &self.cfg.cargo, &args, what, after) };
+        let job = if tests.is_some() {
+            Job::start_test(&dir, &self.cfg.cargo, &args)
+        } else if track_build {
+            Job::start_build(&dir, &self.cfg.cargo, &args, what, after)
+        } else {
+            Job::start(&dir, &self.cfg.cargo, &args, what, after)
+        };
         match job {
             Ok(j) => {
+                let started = j.started;
                 self.job = Some(j);
                 self.launch = launch;
+                if track_build {
+                    self.build_progress = Some(BuildProgress::new(started));
+                    self.show_build_window(app);
+                }
                 if let Some(tests) = tests {
                     self.test_run = Some(tests);
                     self.test_counts = Some(Default::default());
@@ -201,8 +266,8 @@ impl Ide {
                     let testing = self.test_counts.is_some();
                     let l = if testing {
                         self.test_run.as_mut().and_then(|run| run.consume(l)).unwrap_or_default()
-                    } else if job.after == After::Debug && l.starts_with('{') {
-                        self.launch.as_mut().and_then(|launch| debug_output(l, launch)).unwrap_or_default()
+                    } else if job.cargo_progress {
+                        build_output(l, self.launch.as_mut(), self.build_progress.as_mut(), Some(job)).unwrap_or_default()
                     } else {
                         l
                     };
@@ -215,7 +280,7 @@ impl Ide {
                         }
                         // Строка cargo разбирается на место (файл:строка:столбец) и вид; ошибки
                         // с местом запоминаются отдельно — для окна «Ошибки и предупреждения».
-                        if job.after != After::Debug && !testing {
+                        if !job.cargo_progress && !testing {
                             append_build_line(l, &mut self.build_diags, &mut entries, &mut shown);
                         } else {
                             for line in l.lines() {
@@ -256,6 +321,13 @@ impl Ide {
         let (what, after) = (job.what, job.after);
         let (errs, warns) = self.msgs(app).counts();
         let mut ok = code == Some(0) && !stopped;
+        let mut stopped_on_error = false;
+        let mut build_counts = None;
+        if let Some(progress) = self.build_progress.as_mut().filter(|_| job.cargo_progress) {
+            stopped_on_error = stopped && progress.stopping_on_error();
+            progress.finish(ok, stopped);
+            build_counts = Some((progress.errors, progress.warnings));
+        }
         let testing = self.test_counts.is_some();
         if testing {
             let missing = self.test_run.as_mut().and_then(|run| {
@@ -289,6 +361,8 @@ impl Ide {
         // «Сборка», «Тесты», «Очистка» — разного рода, поэтому итог отдельным словом.
         let [result_ru, result_en] = if ok {
             ["успешно", "succeeded"]
+        } else if stopped_on_error {
+            ["остановлено из-за ошибки", "stopped on error"]
         } else if stopped {
             ["остановлено", "stopped"]
         } else {
@@ -296,7 +370,10 @@ impl Ide {
         };
         let [details_ru, details_en] = match self.test_counts.take().filter(|t| t.seen) {
             Some(t) => crate::ui_variants!("тестов: прошло {}, упало {}, пропущено {}", "tests: {} passed, {} failed, {} ignored", t.passed, t.failed, t.ignored),
-            None => crate::ui_variants!("ошибок {errs}, предупреждений {warns}", "{errs} errors, {warns} warnings"),
+            None => {
+                let (errs, warns) = build_counts.unwrap_or((errs, warns));
+                crate::ui_variants!("ошибок {errs}, предупреждений {warns}", "{errs} errors, {warns} warnings")
+            }
         };
         let [what_ru, what_en] = match what.as_str() {
             "Проверка" | "Check" => ["Проверка", "Check"],
@@ -315,7 +392,7 @@ impl Ide {
         if !ok || after == After::Nothing {
             let level = if ok {
                 ToastLevel::Success
-            } else if stopped {
+            } else if stopped && !stopped_on_error {
                 ToastLevel::Info
             } else {
                 ToastLevel::Error
@@ -395,10 +472,10 @@ mod tests {
                 r#"{{"reason":"compiler-artifact","package_id":"{package}","target":{{"name":"console","kind":["{kind}"]}},"executable":"{path}"}}"#
             )
         };
-        assert!(debug_output(artifact("dependency", "bin", "wrong/console"), &mut launch).is_none());
-        assert!(debug_output(artifact("workspace-package", "example", "wrong/example"), &mut launch).is_none());
+        assert!(build_output(artifact("dependency", "bin", "wrong/console"), Some(&mut launch), None, None).is_none());
+        assert!(build_output(artifact("workspace-package", "example", "wrong/example"), Some(&mut launch), None, None).is_none());
         assert!(launch.executable.is_none());
-        assert!(debug_output(artifact("workspace-package", "bin", "custom-output/debug/console"), &mut launch).is_none());
+        assert!(build_output(artifact("workspace-package", "bin", "custom-output/debug/console"), Some(&mut launch), None, None).is_none());
         assert_eq!(launch.executable, Some(PathBuf::from("custom-output/debug/console")));
     }
 }

@@ -23,6 +23,13 @@ impl Ide {
         }
         self.save_open_files(app);
         self.search = None;
+        if let Some(id) = self.build_window.take() {
+            app.desktop_mut().group.remove(id);
+        }
+        self.build_progress = None;
+        if let Some(job) = self.job.as_ref().filter(|job| job.cargo_progress) {
+            job.kill();
+        }
         self.notes_task = None;
         self.search_entries = Default::default();
         self.search_captions = None;

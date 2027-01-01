@@ -29,6 +29,8 @@ pub struct Ide {
     pub(super) debug_status: String,
     pub(super) metadata: super::metadata::Metadata,
     pub(super) launch: Option<super::build_glue::Launch>,
+    pub(super) build_window: Option<ViewId>,
+    pub(super) build_progress: Option<crate::toolwins::BuildProgress>,
     /// Ускоряет опрос терминала, пока остались необработанные строки сборки.
     pub(super) job_output_timer: Option<tvision::TimerId>,
     pub(super) git: git_glue::State,
@@ -102,6 +104,8 @@ impl Ide {
             debug_status: String::new(),
             metadata: Default::default(),
             launch: None,
+            build_window: None,
+            build_progress: None,
             job_output_timer: None,
             git: git_glue::State::default(),
             help,

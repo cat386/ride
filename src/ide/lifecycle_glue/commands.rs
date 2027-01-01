@@ -28,6 +28,7 @@ impl Ide {
         let stoppable = self.debug_session.as_ref().is_some_and(|session| session.state != crate::dap::State::Closing);
         set(app, CM_DEBUG_STOP, stoppable);
         set(app, CM_TEST_RESULTS, has_p);
+        set(app, CM_BUILD_WINDOW, has_p || self.build_progress.is_some());
         set(app, CM_SHOW_SEARCH_RESULTS, has_p);
         set(app, CM_FOCUS_EDITOR, app.desktop().group.children.iter().any(|view| view.as_any().is::<CodeWindow>()));
         set(app, CM_TEST_FAILED, !running && self.test_run.as_ref().is_some_and(|run| run.can_retry()));

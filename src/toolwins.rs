@@ -324,7 +324,9 @@ impl View for Relay {
 
 /// Общие методы окон-инструментов (окно + группа).
 macro_rules! tool_window_view {
-    () => { tool_window_view!(16, 5); };
+    () => {
+        tool_window_view!(16, 5);
+    };
     ($min_width:expr, $min_height:expr) => {
         tvision::impl_group_basics!(win.group);
 
@@ -409,10 +411,12 @@ impl ProjectWindow {
     /// Перестроить дерево (сохраняя раскрытые узлы и курсор, где возможно).
     pub fn set_project(&mut self, p: Option<&Project>) {
         let roots = match p {
-            None => vec![TreeNode::new(tr("(нет проекта)", "(no project)")).data("")],
+            None => {
+                vec![TreeNode::new(tr("(нет проекта)", "(no project)")).data("")]
+            }
             Some(p) => {
                 let mut root = TreeNode::new(&p.name)
-                    .icon('◘')
+                    .icon('⚙') // ◘
                     .expanded(true)
                     .data("project");
                 // Узлы пакета и участников workspace, затем файлы корня.
@@ -532,12 +536,30 @@ impl ProjectWindow {
 /// поиск и замена идут по всему проекту.
 pub fn project_menu() -> Menu {
     Menu::new()
-        .item_key(tr("~Н~овый файл...", "~N~ew file..."), CM_TREE_NEW, kb::key(Key::Ins), "Ins")
-        .item_key(tr("~П~ереименовать...", "~R~ename..."), CM_TREE_RENAME, kb::ctrl('R'), "Ctrl+R")
-        .item_key(tr("~У~далить...", "~D~elete..."), CM_TREE_DELETE, kb::key(Key::Del), "Del")
+        .item_key(
+            tr("~Н~овый файл...", "~N~ew file..."),
+            CM_TREE_NEW,
+            kb::key(Key::Ins),
+            "Ins",
+        )
+        .item_key(
+            tr("~П~ереименовать...", "~R~ename..."),
+            CM_TREE_RENAME,
+            kb::ctrl('R'),
+            "Ctrl+R",
+        )
+        .item_key(
+            tr("~У~далить...", "~D~elete..."),
+            CM_TREE_DELETE,
+            kb::key(Key::Del),
+            "Del",
+        )
         .separator()
         .item(tr("Найти в ~ф~айлах...", "Find in f~i~les..."), CM_FIND_FILES)
-        .item(tr("Заменить в фа~й~лах...", "Replace in file~s~..."), CM_REPLACE_FILES)
+        .item(
+            tr("Заменить в фа~й~лах...", "Replace in file~s~..."),
+            CM_REPLACE_FILES,
+        )
 }
 
 /// Доступность команд дерева по данным выбранного узла `data`: создать —
@@ -861,7 +883,12 @@ impl MessagesWindow {
         list.vs.help_ctx = HC_MESSAGES;
         let list_id = win.add(list);
         win.add(Relay::new(list_id, CM_MSG_GOTO));
-        MessagesWindow { win, list_id, entries: Vec::new(), translations: Vec::new() }
+        MessagesWindow {
+            win,
+            list_id,
+            entries: Vec::new(),
+            translations: Vec::new(),
+        }
     }
 
     /// Список строк окна.
@@ -928,10 +955,17 @@ impl MessagesWindow {
         let mut ru = ru.lines().peekable();
         let mut en = en.lines().peekable();
         while ru.peek().is_some() || en.peek().is_some() {
-            let pair = [ru.next().unwrap_or_default().into(), en.next().unwrap_or_default().into()];
+            let pair = [
+                ru.next().unwrap_or_default().into(),
+                en.next().unwrap_or_default().into(),
+            ];
             let [ru, en]: &[String; 2] = &pair;
             let index = self.entries.len();
-            self.push(MsgEntry { text: tr(ru, en).into(), kind: MsgKind::Info, loc: None });
+            self.push(MsgEntry {
+                text: tr(ru, en).into(),
+                kind: MsgKind::Info,
+                loc: None,
+            });
             self.translations.push((index, pair));
         }
     }
@@ -939,7 +973,9 @@ impl MessagesWindow {
     fn relabel_messages(&mut self) {
         let list = self.win.group.find_mut::<ListBox>(self.list_id).unwrap();
         for (index, [ru, en]) in &self.translations {
-            if let (Some(entry), Some(label)) = (self.entries.get_mut(*index), list.items.get_mut(*index)) {
+            if let (Some(entry), Some(label)) =
+                (self.entries.get_mut(*index), list.items.get_mut(*index))
+            {
                 entry.text = tr(ru, en).into();
                 *label = entry.display_text();
             }
@@ -1026,7 +1062,8 @@ pub struct SearchResultsWindow {
 
 impl SearchResultsWindow {
     pub(crate) fn new(bounds: Rect) -> Self {
-        let mut win = Window::new(bounds, tr("Результаты поиска", "Search Results"), 0);
+        let mut win =
+            Window::new(bounds, tr("Результаты поиска", "Search Results"), 0);
         win.group.vs.help_ctx = HC_SEARCH_RESULTS;
         win.palette = tool_palette();
         let scroll = win.standard_scroll_bar(true);
@@ -1080,7 +1117,10 @@ impl SearchResultsWindow {
         self.render(first.unwrap_or(0));
     }
 
-    pub(crate) fn relabel_results(&mut self, captions: Option<(String, String)>) {
+    pub(crate) fn relabel_results(
+        &mut self,
+        captions: Option<(String, String)>,
+    ) {
         match (self.labels.as_mut_slice(), captions) {
             ([first, .., last], Some((heading, summary))) => {
                 *first = heading;
@@ -1088,14 +1128,25 @@ impl SearchResultsWindow {
             }
             ([status], _) => {
                 *status = match status.as_str() {
-                    "Поиск в файлах…" | "Searching files…" => tr("Поиск в файлах…", "Searching files…"),
-                    "Поиск остановлен." | "Search stopped." => tr("Поиск остановлен.", "Search stopped."),
-                    "Фоновый поиск прерван." | "Background search interrupted." => tr("Фоновый поиск прерван.", "Background search interrupted."),
-                    "Запустите «Найти в файлах» из меню «Код»." | "Choose Find in Files from the Code menu." => {
-                        tr("Запустите «Найти в файлах» из меню «Код».", "Choose Find in Files from the Code menu.")
+                    "Поиск в файлах…" | "Searching files…" => {
+                        tr("Поиск в файлах…", "Searching files…")
                     }
+                    "Поиск остановлен." | "Search stopped." => {
+                        tr("Поиск остановлен.", "Search stopped.")
+                    }
+                    "Фоновый поиск прерван."
+                    | "Background search interrupted." => tr(
+                        "Фоновый поиск прерван.",
+                        "Background search interrupted.",
+                    ),
+                    "Запустите «Найти в файлах» из меню «Код»."
+                    | "Choose Find in Files from the Code menu." => tr(
+                        "Запустите «Найти в файлах» из меню «Код».",
+                        "Choose Find in Files from the Code menu.",
+                    ),
                     _ => return,
-                }.into();
+                }
+                .into();
             }
             _ => return,
         }
@@ -1171,20 +1222,35 @@ impl NotesWindow {
         Self { win, list_id, locations: Vec::new() }
     }
 
-    pub(crate) fn set_results(&mut self, labels: Vec<String>, locations: Vec<(PathBuf, usize, usize)>) {
+    pub(crate) fn set_results(
+        &mut self,
+        labels: Vec<String>,
+        locations: Vec<(PathBuf, usize, usize)>,
+    ) {
         if locations.is_empty() {
-            self.set_status(tr("Пометки TODO и FIX не найдены", "No TODO or FIX markers found"));
+            self.set_status(tr(
+                "Пометки TODO и FIX не найдены",
+                "No TODO or FIX markers found",
+            ));
             return;
         }
-        let Some(list) = self.win.group.find_mut::<ListBox>(self.list_id) else { return };
+        let Some(list) = self.win.group.find_mut::<ListBox>(self.list_id)
+        else {
+            return;
+        };
         let row = list.focused;
         let top = list.top_item;
-        let focused = self.locations.get(row)
-            .and_then(|location| locations.iter().position(|candidate| candidate == location))
+        let focused = self
+            .locations
+            .get(row)
+            .and_then(|location| {
+                locations.iter().position(|candidate| candidate == location)
+            })
             .unwrap_or(row);
         self.locations = locations;
         list.set_items(labels);
-        list.top_item = top.min(list.range().saturating_sub(list.vs.size.y.max(1) as usize));
+        list.top_item = top
+            .min(list.range().saturating_sub(list.vs.size.y.max(1) as usize));
         list.focus_item(focused);
     }
 
@@ -1205,7 +1271,13 @@ impl View for NotesWindow {
     tool_window_view!();
 
     fn handle_event(&mut self, ev: &mut Event, ctx: &mut Ctx) {
-        enter_to_command(&self.win, self.list_id, ev, ctx, CM_PROJECT_NOTE_GOTO);
+        enter_to_command(
+            &self.win,
+            self.list_id,
+            ev,
+            ctx,
+            CM_PROJECT_NOTE_GOTO,
+        );
         self.win.handle_window_event(ev, ctx);
     }
 }
@@ -1472,7 +1544,10 @@ impl DebugWindow {
                 if stopped.is_some() {
                     tr("Ожидание стека…", "Waiting for stack…")
                 } else {
-                    tr("Стек доступен после остановки.", "Stack is available when paused.")
+                    tr(
+                        "Стек доступен после остановки.",
+                        "Stack is available when paused.",
+                    )
                 }
                 .into(),
             );
@@ -1488,9 +1563,15 @@ impl DebugWindow {
         if locals.is_empty() {
             locals.push(
                 if stopped.is_some() {
-                    tr("Нет доступных локальных переменных.", "No local variables available.")
+                    tr(
+                        "Нет доступных локальных переменных.",
+                        "No local variables available.",
+                    )
                 } else {
-                    tr("Переменные доступны после остановки.", "Variables are available when paused.")
+                    tr(
+                        "Переменные доступны после остановки.",
+                        "Variables are available when paused.",
+                    )
                 }
                 .into(),
             );
@@ -1593,7 +1674,8 @@ pub struct ProblemsWindow {
 impl ProblemsWindow {
     /// Пустое окно: фильтр «ошибки и предупреждения», список в фокусе.
     pub fn new(bounds: Rect) -> Self {
-        let mut win = Window::new(bounds, tr("Ошибки и предупреждения", "Problems"), 0);
+        let mut win =
+            Window::new(bounds, tr("Ошибки и предупреждения", "Problems"), 0);
         win.palette = tool_palette();
         win.group.vs.help_ctx = HC_PROBLEMS;
         let r = win.interior();
@@ -1684,7 +1766,8 @@ impl ProblemsWindow {
         self.shown =
             (0..self.all.len()).filter(|&i| want(self.all[i].kind)).collect();
         let items: Vec<String> = if self.all.is_empty() {
-            vec![tr("  Ошибок и предупреждений нет", "  No errors or warnings").to_string()]
+            vec![tr("  Ошибок и предупреждений нет", "  No errors or warnings")
+                .to_string()]
         } else {
             self.shown
                 .iter()
@@ -1703,7 +1786,12 @@ impl ProblemsWindow {
             .and_then(|k| self.shown.iter().position(|&i| self.all[i] == k))
             .unwrap_or(0);
         let (e, w) = self.counts();
-        self.win.title = crate::ui_format!("Ошибки и предупреждения: ■ {}  ▲ {}", "Problems: ■ {}  ▲ {}", e, w);
+        self.win.title = crate::ui_format!(
+            "Ошибки и предупреждения: ■ {}  ▲ {}",
+            "Problems: ■ {}  ▲ {}",
+            e,
+            w
+        );
         if let Some(l) = self.win.group.find_mut::<ListBox>(self.list_id) {
             l.set_items(items);
             l.focus_item(pos);
@@ -1740,7 +1828,9 @@ pub(crate) fn relabel(view: &mut dyn View, no_project: bool) {
     } else if let Some(w) = view.as_any_mut().downcast_mut::<MessagesWindow>() {
         w.win.title = tr("Сообщения", "Messages").into();
         w.relabel_messages();
-    } else if let Some(w) = view.as_any_mut().downcast_mut::<SearchResultsWindow>() {
+    } else if let Some(w) =
+        view.as_any_mut().downcast_mut::<SearchResultsWindow>()
+    {
         w.win.title = tr("Результаты поиска", "Search Results").into();
     } else if let Some(w) = view.as_any_mut().downcast_mut::<NotesWindow>() {
         w.win.title = tr("TODO и FIX", "TODO and FIX").into();
@@ -1748,14 +1838,23 @@ pub(crate) fn relabel(view: &mut dyn View, no_project: bool) {
             if let Some(list) = w.win.group.find_mut::<ListBox>(w.list_id) {
                 if let Some(text) = list.items.first_mut() {
                     *text = match text.as_str() {
-                        "Поиск пометок…" | "Finding markers…" => tr("Поиск пометок…", "Finding markers…"),
-                        "Пометки TODO и FIX не найдены" | "No TODO or FIX markers found" => tr("Пометки TODO и FIX не найдены", "No TODO or FIX markers found"),
+                        "Поиск пометок…" | "Finding markers…" => {
+                            tr("Поиск пометок…", "Finding markers…")
+                        }
+                        "Пометки TODO и FIX не найдены"
+                        | "No TODO or FIX markers found" => tr(
+                            "Пометки TODO и FIX не найдены",
+                            "No TODO or FIX markers found",
+                        ),
                         _ => return,
-                    }.into();
+                    }
+                    .into();
                 }
             }
         }
-    } else if let Some(w) = view.as_any_mut().downcast_mut::<TestResultsWindow>() {
+    } else if let Some(w) =
+        view.as_any_mut().downcast_mut::<TestResultsWindow>()
+    {
         w.win.title = tr("Тесты", "Tests").into();
         if let Some(filter) = w.win.group.find_mut::<CheckBoxes>(w.filter) {
             filter.strings[0] = tr("Только упа~в~шие", "Only ~f~ailed").into();
@@ -1763,29 +1862,40 @@ pub(crate) fn relabel(view: &mut dyn View, no_project: bool) {
         for child in &mut w.win.group.children {
             if let Some(button) = child.as_any_mut().downcast_mut::<Button>() {
                 if button.command == CM_TEST_FAILED {
-                    button.title = tr("Повторить упавшие", "Rerun failed").into();
+                    button.title =
+                        tr("Повторить упавшие", "Rerun failed").into();
                 }
             }
         }
     } else if let Some(w) = view.as_any_mut().downcast_mut::<ProblemsWindow>() {
         let (errors, warnings) = w.counts();
-        w.win.title = crate::ui_format!("Ошибки и предупреждения: ■ {errors}  ▲ {warnings}", "Problems: ■ {errors}  ▲ {warnings}");
+        w.win.title = crate::ui_format!(
+            "Ошибки и предупреждения: ■ {errors}  ▲ {warnings}",
+            "Problems: ■ {errors}  ▲ {warnings}"
+        );
         if let Some(filter) = w.win.group.find_mut::<CheckBoxes>(w.filter_id) {
             filter.strings[0] = tr("~О~шибки", "~E~rrors").into();
             filter.strings[1] = tr("~П~редупреждения", "~W~arnings").into();
         }
         if w.shown.is_empty() {
             if let Some(list) = w.win.group.find_mut::<ListBox>(w.list_id) {
-                list.items[0] = tr("  Ошибок и предупреждений нет", "  No errors or warnings").into();
+                list.items[0] = tr(
+                    "  Ошибок и предупреждений нет",
+                    "  No errors or warnings",
+                )
+                .into();
             }
         }
     } else if let Some(w) = view.as_any_mut().downcast_mut::<DebugWindow>() {
         w.win.title = tr("Отладка", "Debug").into();
-        w.set_header(w.tabs_id, if w.show_locals {
-            tr("Стек  [Переменные]  Tab", "Stack  [Variables]  Tab")
-        } else {
-            tr("[Стек]  Переменные  Tab", "[Stack]  Variables  Tab")
-        });
+        w.set_header(
+            w.tabs_id,
+            if w.show_locals {
+                tr("Стек  [Переменные]  Tab", "Stack  [Variables]  Tab")
+            } else {
+                tr("[Стек]  Переменные  Tab", "[Stack]  Variables  Tab")
+            },
+        );
     }
 }
 
